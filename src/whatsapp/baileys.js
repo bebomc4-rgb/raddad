@@ -1388,10 +1388,12 @@ export async function sendCopyButton(tenantId, jid, text, code, label = '📋 ن
   const gen = m.generateWAMessageFromContent ?? d.generateWAMessageFromContent;
   if (typeof gen !== 'function') return false;
   const { randomBytes } = await import('node:crypto');
-  const content = { interactiveMessage: {
+  // (1/12/2026) صاحب المتجر: «زر نسخ الكود كان شغّال قبل ساعتين»: رجعنا الشكل القديم بالضبط (viewOnceMessage + biz بسيط)،
+  // يلي كان شغّال لحد 18:45 UTC. التبديل يومها (abf670e) كان غلط: الكود ما وصل لأن البوت كان أطرش (التراكم، شوف offline_batch)، مو بسبب الزر
+  const content = { viewOnceMessage: { message: { messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2 }, interactiveMessage: {
     body: { text }, footer: { text: 'KO SPORT' },
     nativeFlowMessage: { buttons: [{ name: 'cta_copy', buttonParamsJson: JSON.stringify({ display_text: label, id: String(code), copy_code: String(code) }) }], messageParamsJson: '' },
-  } };
+  } } } };
   const msg = gen(jid, content, { userJid: s.sock.user?.id });
   const id = msg.key.id;
   // منسمع لرد واتساب على هالرسالة: إذا رجّع خطأ (status 0 = ERROR) منعرف إنها ما رح توصل
@@ -1399,10 +1401,7 @@ export async function sendCopyButton(tenantId, jid, text, code, label = '📋 ن
   const onUpd = (ups) => { for (const u of ups || []) if (u.key?.id === id && u.update && u.update.status != null) { if (u.update.status === 0) { verdict = 'rejected'; why = (u.update.messageStubParameters || []).join(','); } else if (!verdict) verdict = 'ok'; } };
   s.sock.ev.on('messages.update', onUpd);
   try {
-    await s.sock.relayMessage(jid, msg.message, { messageId: id, additionalNodes: [{ tag: 'biz', attrs: { actual_actors: '2', host_storage: '2', privacy_mode_ts: String(Math.floor(Date.now() / 1000)) }, content: [
-      { tag: 'interactive', attrs: { type: 'native_flow', v: '1' }, content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }] },
-      { tag: 'quality_control', attrs: { decision_id: randomBytes(20).toString('hex'), source_type: 'third_party' }, content: [{ tag: 'decision_source', attrs: { value: 'df' } }] },
-    ] }] });
+    await s.sock.relayMessage(jid, msg.message, { messageId: id, additionalNodes: [{ tag: 'biz', attrs: {}, content: [{ tag: 'interactive', attrs: { type: 'native_flow', v: '1' }, content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }] }] }] });
     for (let i = 0; i < 16 && !verdict; i++) await new Promise(r => setTimeout(r, 250)); // لحد 4 ثواني
   } finally { s.sock.ev.off('messages.update', onUpd); }
   console.log(`[copy-btn] ${jid.split('@')[0]}: ${verdict || 'no answer (counted as ok)'}${why ? ' error ' + why : ''}`);

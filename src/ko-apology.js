@@ -70,3 +70,16 @@ export function scheduleDeliveryProbe() {
     console.log('[dprobe] result', r);
   }, 75_000).unref?.();
 }
+
+// (1/12/2026 مسا) تجربة لمرة وحدة: كود تجريبي بزر «📋 نسخ الكود» (الشكل القديم) لرقم صاحب المتجر، بعد التشغيل بـ 60 ثانية. النتيجة بالسجل [copy-btn]
+const FLAG4 = path.join(DATA_DIR, 'copybtn-test-2026-12-01-v2.done');
+export function scheduleCopyBtnTest() {
+  if (fs.existsSync(FLAG4)) return;
+  setTimeout(async () => {
+    if (fs.existsSync(FLAG4)) return;
+    fs.writeFileSync(FLAG4, new Date().toISOString());
+    const { sendCopyFromPlatform } = await import('./notify.js');
+    const r = await sendCopyFromPlatform('963938986875', '🧪 تجربة زر النسخ\nبمتجر KO SPORT\n\n*TEST42*\n\nاكبس «📋 نسخ الكود».', 'TEST42').catch(e => 'err ' + e.message);
+    console.log('[copy-btn] test result', r);
+  }, 60_000).unref?.();
+}

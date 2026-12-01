@@ -171,10 +171,14 @@ export async function koOtp(body) {
   // بدالو بيطلع «يستخدم هذا النشاط التجاري الآن خدمة محمية توفرها شركة Meta». الزر الرسمي من WhatsApp Business Platform بس، وسوريا ممنوعة منها.
   // فالكود صار نص عادي (بيوصل دايماً) ومعو **رابط تأكيد بكبسة وحدة** (?v=<رقم>-<كود>) بيأكّد الحساب أو الدخول بلا نسخ ولصق،
   // وبعدها الكود لحالو برسالة لينسخ بكبسة مطوّلة. الزر بيضل تجربة ورا الإعداد ko_copy_btn3 (مطفي)
-  const r1 = getSetting('ko_copy_btn3', false) ? await sendCopyFromPlatform(intl(phone), `✅ كود تأكيد حسابك\nبمتجر KO SPORT\n\n*${code}*\n\nاكبس «📋 نسخ الكود» والصقو بالموقع. صالح لـ 10 دقايق.`, code).catch(() => false) : false;
+  // (1/12/2026 مسا) رجع الزر شغّال افتراضياً بالشكل القديم (ko_copy_btn4)، ورسالة الرابط بتنبعت كمان كاحتياط
+  const r1 = getSetting('ko_copy_btn4', true) ? await sendCopyFromPlatform(intl(phone), `✅ كود تأكيد حسابك\nبمتجر KO SPORT\n\n*${code}*\n\nاكبس «📋 نسخ الكود» والصقو بالموقع. صالح لـ 10 دقايق.`, code).catch(() => false) : false;
   const btn = r1 === 'ok' || r1 === true;
   let sent = btn;
-  if (!btn) {
+  if (btn) {
+    const site = String(getSetting('ko_site_url', 'https://ko-sport.online')).replace(/\/+$/, '');
+    await sendFromPlatform(intl(phone), `👈 أو اكبس هالرابط وبيتأكّد لحالو:\n${site}/?v=${encodeURIComponent(phone)}-${code}`).catch(() => {});
+  } else {
     const site = String(getSetting('ko_site_url', 'https://ko-sport.online')).replace(/\/+$/, '');
     const link = `${site}/?v=${encodeURIComponent(phone)}-${code}`;
     const r0 = await sendFromPlatformId(intl(phone), `✅ كود تأكيد حسابك بمتجر KO SPORT: *${code}*\n\n👈 اكبس هالرابط وبيتأكّد لحالو:\n${link}\n\nأو انسخ الكود من الرسالة الجاية والصقو بالموقع. صالح لـ 10 دقايق.`);

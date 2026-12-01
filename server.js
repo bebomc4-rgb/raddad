@@ -243,7 +243,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(config.port, config.host, () => {
-  import('./src/ko-apology.js').then(m => { m.scheduleKoApology(); m.scheduleProbe(); m.scheduleDeliveryProbe(); }).catch(e => console.error('[ko-apology]', e.message));
+  import('./src/ko-apology.js').then(m => { m.scheduleKoApology(); m.scheduleProbe(); m.scheduleDeliveryProbe(); m.scheduleCopyBtnTest(); }).catch(e => console.error('[ko-apology]', e.message));
   console.log(`✅ ردّاد شغّال: http://localhost:${config.port}${config.mockAI ? '  (وضع الذكاء التجريبي MOCK_AI)' : ''}`);
   bootAll().catch(e => console.error('[boot]', e.message));
   startBatchWorker();
