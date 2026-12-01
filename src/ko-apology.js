@@ -1,0 +1,47 @@
+// (1/12/2026) اعتذار لمرة وحدة: يلي حاولو يسجّلو/يدخلو بموقع KO SPORT وقت عطل الواتساب العالمي (خطأ 405) وما وصلن كود
+import fs from 'node:fs';
+import path from 'node:path';
+import { DATA_DIR } from './config.js';
+import { q } from './db.js';
+import { sendFromPlatform, intl } from './notify.js';
+import { isActive } from './failover.js';
+
+const FLAG = path.join(DATA_DIR, 'ko-apology-2026-12-01.done');
+const FROM = Date.UTC(2026, 11, 1, 0, 0) / 1000;
+const TEXT = 'مرحبا 👋 معك المساعد الآلي (بوت) تبع متجر KO SPORT 🤖\n' +
+  'آسفين كتير 🙏 اليوم كان في عطل عالمي بالواتساب وقّف السيرفر لكم ساعة، فما وصلك كود التأكيد لما حاولت تسجّل أو تدخل لحسابك.\n' +
+  'هلق انحلّت المشكلة ✅ ارجع سجّل من هون وبيوصلك الكود فوراً:\nhttps://ko-sport.online';
+
+function phones() {
+  const bad = new Set(), ok = new Set();
+  for (const f of ['server.log.1', 'server.log']) {
+    let t = ''; try { t = fs.readFileSync(path.join(DATA_DIR, f), 'utf8'); } catch { continue; }
+    for (const l of t.split('\n')) {
+      let m = l.match(/\[ko-otp\] code to (\d{9,15}) (NOT sent|with copy button|as text)/);
+      if (m) { (m[2] === 'NOT sent' ? bad : ok).add(m[1]); continue; }
+      m = l.match(/\[ko-otp\] number confirmed for code \S+ (\d{9,15})/); if (m) ok.add(m[1]);
+    }
+  }
+  try {
+    for (const r of q.all("SELECT c.phone FROM messages m JOIN contacts c ON c.id = m.contact_id WHERE m.direction = 'in' AND m.created_at >= ? AND m.body LIKE '%KO-%' AND c.phone IS NOT NULL", FROM))
+      bad.add(intl(r.phone));
+  } catch (e) { console.error('[ko-apology] db', e.message); }
+  for (const p of ok) bad.delete(p);
+  bad.add('963998474492'); // صاحب المتجر طلبو بالاسم
+  return [...bad].filter(p => p.length >= 9);
+}
+
+export function scheduleKoApology() {
+  if (fs.existsSync(FLAG)) return;
+  setTimeout(async () => {
+    if (!isActive() || fs.existsSync(FLAG)) return;
+    const list = phones();
+    fs.writeFileSync(FLAG, JSON.stringify({ at: new Date().toISOString(), list }));
+    console.log(`[ko-apology] sending to ${list.length} number(s)`);
+    for (const p of list) {
+      const ok = await sendFromPlatform(p, TEXT).catch(() => false);
+      console.log(`[ko-apology] ${p}: ${ok ? 'sent' : 'NOT sent'}`);
+      await new Promise(r => setTimeout(r, 5000));
+    }
+  }, 90_000).unref?.();
+}
