@@ -1578,6 +1578,15 @@ export async function postStatus(tenantId, { image, caption }) {
 
 // الجهاز صار هوي الشغّال (الكمبيوتر وقف): رسائل «سجّل بالواتساب» يلي وصلت وهوي ساكت، منأكّدها ومنرد عليها هلق
 export async function flushKoLater() { /* ملغى: ما منرد على رسائل قديمة */ }
+// (1/12/2026) هل الرقم عليه واتساب؟ true/false، أو null إذا ما قدرنا نعرف (البوت مو متصل أو واتساب ما رد خلال 5 ثواني)
+export async function hasWhatsApp(tenantId, phone, ms = 5000) {
+  const s = sessions.get(tenantId);
+  if (!s?.sock || s.status !== 'open') return null;
+  let t; const on = await Promise.race([Promise.resolve().then(() => s.sock.onWhatsApp(`${phone}@s.whatsapp.net`)).catch(() => null), new Promise(r => { t = setTimeout(() => r(null), ms); })]);
+  clearTimeout(t);
+  const rec = Array.isArray(on) ? on[0] : null;
+  return rec ? !!rec.exists : Array.isArray(on) ? false : null;
+}
 // (1/12/2026) فحص لمرة وحدة: رسالة لرقم معيّن ما وصلت — هل الرقم عالواتس؟ ومنعيد الإرسال لمعرّفو الصحيح ومنسجّل الوصول
 export async function probeSend(tenantId, phone, text) {
   const s = sessions.get(tenantId);

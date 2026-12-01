@@ -2,7 +2,7 @@
 // ما في أي مفتاح سري مشترك: الموقع بيوقّع الطلب بمفتاحه الخاص، ونحنا منتحقق بالمفتاح العام يلي بينشره الموقع نفسه.
 import crypto from 'node:crypto';
 import { getSetting } from './db.js';
-import { sendFromPlatform, sendCopyFromPlatform, sendDocFromPlatform, intl } from './notify.js';
+import { sendFromPlatform, sendCopyFromPlatform, sendDocFromPlatform, platformHasWa, intl } from './notify.js';
 import { rateLimit } from './security.js';
 import { HttpError } from './http.js';
 
@@ -139,6 +139,9 @@ export async function koOtp(body) {
   need((await ok(false)) || (await ok(true)), 403, 'توقيع غلط');
   seen.set(nonce, Date.now());
   need(rateLimit('koOtp:' + phone, 5, 3600_000), 429, 'كتير');
+  // (1/12/2026) صاحب المتجر: «إذا غيّر رقم الواتس… هاد الرقم ما انسجّل بالموقع، ضع نفس رقم الواتساب»: الرقم يلي ما عليه واتساب منرفضو برسالة واضحة
+  // (قبل كان الكود ما يوصل، والموقع يعمل الحساب بلا تأكيد على رقم ما عليه واتساب). null = ما منعرف (واتساب ما رد): منكمّل عادي
+  if ((await platformHasWa(phone)) === false) { console.log('[ko-otp] no WhatsApp on', intl(phone)); need(false, 404, 'nowa'); }
   // ✅ رسالة وحدة فيها الكود وزر «📋 نسخ الكود» (صاحب المتجر، 9 تشرين التاني 2026)
   // إذا الزر ما انبعت: الرسالتين العاديتين
   const btn = getSetting('ko_copy_btn', true) ? await sendCopyFromPlatform(intl(phone), `✅ كود تأكيد حسابك\nبمتجر KO SPORT\n\n*${code}*\n\nاكبس «نسخ الكود» والصقو بالموقع. صالح لـ 10 دقايق.`, code).catch(() => false) : false;
