@@ -157,12 +157,19 @@ export async function koOtp(body) {
   if ((await platformHasWa(phone)) === false) { console.log('[ko-otp] no WhatsApp on', intl(phone)); need(false, 404, 'nowa'); }
   // ✅ رسالة وحدة فيها الكود وزر «📋 نسخ الكود» (صاحب المتجر، 9 تشرين التاني 2026)
   // إذا الزر ما انبعت: الرسالتين العاديتين
-  // (1/12/2026) صاحب المتجر: «بدي رسالة فيها زر نسخ الكود إجباري»: رسالة وحدة فيها الكود وزر «📋 نسخ الكود» بالشكل الجديد يلي واتساب عم يوصّلو.
-  // إذا واتساب رفضها (خطأ خلال 4 ثواني) أو ما انبعتت: الكود بيروح نص عادي فوراً، لحتى ما يضل الزبون بلا كود
-  const r1 = getSetting('ko_copy_btn3', true) ? await sendCopyFromPlatform(intl(phone), `✅ كود تأكيد حسابك\nبمتجر KO SPORT\n\n*${code}*\n\nاكبس «📋 نسخ الكود» والصقو بالموقع. صالح لـ 10 دقايق.`, code).catch(() => false) : false;
+  // (1/12/2026، فحص [dprobe] لرقم صاحب المتجر) زر «📋 نسخ الكود» صار واتساب يوصّلو للموبايل بس ما يعرضو بأي شكل (القديم والجديد):
+  // بدالو بيطلع «يستخدم هذا النشاط التجاري الآن خدمة محمية توفرها شركة Meta». الزر الرسمي من WhatsApp Business Platform بس، وسوريا ممنوعة منها.
+  // فالكود صار نص عادي (بيوصل دايماً) ومعو **رابط تأكيد بكبسة وحدة** (?v=<رقم>-<كود>) بيأكّد الحساب أو الدخول بلا نسخ ولصق،
+  // وبعدها الكود لحالو برسالة لينسخ بكبسة مطوّلة. الزر بيضل تجربة ورا الإعداد ko_copy_btn3 (مطفي)
+  const r1 = getSetting('ko_copy_btn3', false) ? await sendCopyFromPlatform(intl(phone), `✅ كود تأكيد حسابك\nبمتجر KO SPORT\n\n*${code}*\n\nاكبس «📋 نسخ الكود» والصقو بالموقع. صالح لـ 10 دقايق.`, code).catch(() => false) : false;
   const btn = r1 === 'ok' || r1 === true;
   let sent = btn;
-  if (!btn) { sent = await sendFromPlatform(intl(phone), `✅ كود تأكيد حسابك بمتجر KO SPORT 👇\nاكبس مطوّل عالكود تحت واختار «نسخ»، والصقو بالموقع. صالح لـ 10 دقايق.`); if (sent) await sendFromPlatform(intl(phone), code); }
+  if (!btn) {
+    const site = String(getSetting('ko_site_url', 'https://ko-sport.online')).replace(/\/+$/, '');
+    const link = `${site}/?v=${encodeURIComponent(phone)}-${code}`;
+    sent = await sendFromPlatform(intl(phone), `✅ كود تأكيد حسابك بمتجر KO SPORT: *${code}*\n\n👈 اكبس هالرابط وبيتأكّد لحالو:\n${link}\n\nأو انسخ الكود من الرسالة الجاية والصقو بالموقع. صالح لـ 10 دقايق.`);
+    if (sent) await sendFromPlatform(intl(phone), code);
+  }
   console.log('[ko-otp] code to', intl(phone), btn ? 'with copy button' : sent ? 'as text' + (r1 === 'rejected' ? ' (button rejected)' : '') : 'NOT sent');
   need(sent, 503, 'الواتساب مو متصل هلق');
   return { ok: true };
