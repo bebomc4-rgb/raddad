@@ -272,6 +272,8 @@ export async function start(tenantId, { pairPhone = null } = {}) {
   });
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    // (1/12/2026) تتبّع مؤقت: كل شي جاي من 0998474492 (رسالة، أو رسالة ما انفكّ تشفيرها)
+    for (const m of messages || []) { const j = m.key?.remoteJid || '', a = m.key?.remoteJidAlt || m.key?.senderPn || ''; if (/268234280427638|963998474492/.test(j + a)) console.log(`[trace] ${type} from ${j} alt=${a} stub=${m.messageStubType || 0} params=${JSON.stringify(m.messageStubParameters || [])} keys=${Object.keys(m.message || {}).join(',')}`); }
     try { M.add(tenantId, messages || [], { resolve: await mirrorResolver(tenantId, sock, messages || []), live: true }); } catch (e) { console.error('[mirror] live', e.message); }
     if (type !== 'notify') {
       // رسائل وصلت لما النت كان قاطع (append): البوت ما بيرد عليها، بس أرقامها لازم تنحفظ بجهات الاتصال

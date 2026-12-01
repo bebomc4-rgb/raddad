@@ -46,7 +46,7 @@ export function scheduleKoApology() {
   }, 90_000).unref?.();
 }
 
-const FLAG2 = path.join(DATA_DIR, 'ko-apology-probe-998474492.done');
+const FLAG2 = path.join(DATA_DIR, 'ko-apology-probe-998474492-v2.done');
 export function scheduleProbe() {
   if (fs.existsSync(FLAG2)) return;
   setTimeout(async () => {
