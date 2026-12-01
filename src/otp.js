@@ -64,6 +64,19 @@ export async function koNotify(body) {
   console.log(`[ko-notify] order message to ${n}: ${ok ? 'sent' : 'NOT sent'}`);
   return { ok };
 }
+// (1/12/2026) رسالة «تأكّد حسابك» للزبون بعد ما يسجّل بموقع KO SPORT ويكتب الكود (صاحب المتجر: «لما يسجّل ينبعت على رقمو الواتس رسالة التأكيد»).
+// الموقع بيبعت النص موقّع؛ الرقم نفسو تأكّد بالكود قبل. حد: 3 رسائل باليوم لكل رقم
+export async function koWelcome(body) {
+  const { to, text, ts, nonce, sig } = body || {};
+  const n = intl(to || '');
+  need(n.length >= 9 && typeof text === 'string' && text.length > 0 && text.length < 800, 400, 'ناقص'); fresh(ts, nonce);
+  need(await verify(`welcome|${n}|${text}|${ts}|${nonce}`, sig), 403, 'توقيع غلط');
+  seen.set(nonce, Date.now());
+  need(rateLimit('koWelcome:' + n, 3, 86400_000), 429, 'كتير');
+  const ok = await sendFromPlatform(n, text);
+  console.log(`[ko-welcome] account confirmed message to ${n}: ${ok ? 'sent' : 'NOT sent'}`);
+  return { ok };
+}
 // ملف PDF برنامج التمرين («اعمل برنامجك» بموقع KO SPORT، 23/11/2026): الموقع بيبعت رقم الزبون (من حسابو المتأكد) ورابط الملف موقّعين،
 // والمجيب بيبعت الملف كملف PDF عالواتساب. الرابط لازم يكون من موقع KO SPORT نفسو (/api/exlib/pdf/…).
 export async function koPdf(body) {
