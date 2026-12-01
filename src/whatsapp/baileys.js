@@ -448,10 +448,11 @@ async function koSiteDone(t, phone) {
   }
   return null;
 }
-const koReply = (j) => j?.blocked ? 'الحساب على هالرقم موقوف. إذا في شي، احكينا هون 🙏'
+const koReply = (j, late) => j?.blocked ? 'الحساب على هالرقم موقوف. إذا في شي، احكينا هون 🙏'
   : j?.missing ? '✅ تأكّد رقمك، بس ما في حساب عليه لهلق.\nارجع لصفحة KO SPORT وكمّل اسمك والمحافظة وكلمة السر، وبينعمل حسابك فوراً.'
   : j?.created ? '✅ تأكّد رقمك وانعمل حسابك بـ KO SPORT.\nارجع لصفحة الموقع، حسابك جاهز وبتقدر تكمّل طلبك 🛒'
   : j?.existed ? '✅ تأكّد رقمك. ارجع لصفحة KO SPORT، حسابك جاهز وبتقدر تكمّل طلبك 🛒'
+  : late ? '⚠️ كان في تحديث على السيرفر لحظة ما وصل رمزك، وما وصّلناك رد. آسفين على الإزعاج 🙏\nارجع لصفحة KO SPORT وحاول مجدداً، أو ابعتلنا رمزك مرة ثانية هون.'
   : '✅ تأكّد رقمك. ارجع لموقع KO SPORT، حسابك جاهز وبتقدر تكمّل طلبك 🛒';
 // بيرجّع true إذا الرسالة كانت رمز تأكيد (البوت ما بيرد عليها كمحادثة). late: وصلت والبوت عم يعيد التشغيل
 async function koCode(tenantId, sock, m, jid, phone, text, late) {
@@ -484,7 +485,7 @@ async function koCode(tenantId, sock, m, jid, phone, text, late) {
   (async () => {
     const j = await koSiteDone(t, phone);
     if (late && j?.done) return; // جهاز تاني رد عليه من قبل
-    await reply(koReply(j));
+    await reply(koReply(j, late && !j));
   })().catch(e => console.error('[ko-otp] reply', e.message));
   return true;
 }
