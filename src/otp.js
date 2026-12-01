@@ -157,7 +157,9 @@ export async function koOtp(body) {
   if ((await platformHasWa(phone)) === false) { console.log('[ko-otp] no WhatsApp on', intl(phone)); need(false, 404, 'nowa'); }
   // ✅ رسالة وحدة فيها الكود وزر «📋 نسخ الكود» (صاحب المتجر، 9 تشرين التاني 2026)
   // إذا الزر ما انبعت: الرسالتين العاديتين
-  const btn = getSetting('ko_copy_btn', true) ? await sendCopyFromPlatform(intl(phone), `✅ كود تأكيد حسابك\nبمتجر KO SPORT\n\n*${code}*\n\nاكبس «نسخ الكود» والصقو بالموقع. صالح لـ 10 دقايق.`, code).catch(() => false) : false;
+  // (1/12/2026) صاحب المتجر: «ما عم ينرسل الكود، عم يطلع صح واحد بدون إرساله للطرف التاني»: رسالة زر «نسخ الكود» (رسالة تفاعلية)
+  // صار واتساب يقبلها من الجهاز المربوط ويعلّقها بصح واحد وما يوصّلها. الكود صار يروح نص عادي بس (رسالتين: شرح، وبعدها الكود لحالو لينسخ بكبسة مطوّلة)
+  const btn = getSetting('ko_copy_btn2', false) ? await sendCopyFromPlatform(intl(phone), `✅ كود تأكيد حسابك\nبمتجر KO SPORT\n\n*${code}*\n\nاكبس «نسخ الكود» والصقو بالموقع. صالح لـ 10 دقايق.`, code).catch(() => false) : false;
   let sent = btn;
   if (!btn) { sent = await sendFromPlatform(intl(phone), `✅ كود تأكيد حسابك بمتجر KO SPORT 👇\nاكبس مطوّل عالكود تحت واختار «نسخ»، والصقو بالموقع. صالح لـ 10 دقايق.`); if (sent) await sendFromPlatform(intl(phone), code); }
   console.log('[ko-otp] code to', intl(phone), btn ? 'with copy button' : sent ? 'as text' : 'NOT sent');

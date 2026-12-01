@@ -290,3 +290,11 @@ for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => {
   process.exit(0);
 });
 process.on('unhandledRejection', e => console.error('[unhandled]', e?.message || e));
+// (1/12/2026) البوت وقع وعاد التشغيل بنص الشغل: تحميل ملف (صورة/PDF) انقطع من الطرف التاني («TypeError: terminated» / «other side closed»
+// من undici جوّا Baileys)، والخطأ طلع على stream ما عليه مستمع. أخطاء الشبكة هي منسجّلها ومنكمّل؛ أي خطأ تاني منخلّيه يوقّع البوت متل قبل (systemd بيرجّعو)
+const NET_ERR = /terminated|other side closed|ECONNRESET|EPIPE|ETIMEDOUT|ECONNREFUSED|socket hang up|UND_ERR|aborted/i;
+process.on('uncaughtException', (e) => {
+  const m = String((e && (e.message + ' ' + (e.cause && (e.cause.code || e.cause.message) || ''))) || e);
+  if (NET_ERR.test(m) || NET_ERR.test(String(e && e.code))) { console.error('[uncaught-net] ignored:', m.slice(0, 200)); return; }
+  console.error('[uncaught] fatal:', e && e.stack || e); process.exit(1);
+});
