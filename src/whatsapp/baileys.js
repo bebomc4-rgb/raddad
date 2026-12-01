@@ -225,7 +225,7 @@ export async function start(tenantId, { pairPhone = null } = {}) {
       const list = [];
       const pnOf = (...ids) => { for (const x of ids) { const v = String(x || ''); if (/@s\.whatsapp\.net$/.test(v)) return phoneFromJid(v); } return ''; };
       const lidMap = sock.signalRepository?.lidMapping;
-      const lidPn = async (lid) => { try { const pn = lidMap?.getPNForLID ? await lidMap.getPNForLID(lid) : null; return pn && /@s\.whatsapp\.net$/.test(pn) ? phoneFromJid(pn) : ''; } catch { return ''; } };
+      const lidPn = async (lid) => { const pn = await lidToPn(lidMap, lid); return pn ? phoneFromJid(pn) : ''; };
       const phoneFor = async (...ids) => { const p = pnOf(...ids); if (p) return p; const lid = ids.find(x => /@lid$/.test(String(x || ''))); if (!lid) return ''; const r = await lidPn(lid); if (!r) rememberLid(tenantId, lid); return r; };
       let lidHits = 0;
       const tsOf = v => Number(v?.toNumber?.() ?? v?.low ?? v ?? 0);
@@ -274,7 +274,10 @@ export async function start(tenantId, { pairPhone = null } = {}) {
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     // (1/12/2026) تتبّع مؤقت: كل شي جاي من 0998474492 (رسالة، أو رسالة ما انفكّ تشفيرها)
     for (const m of messages || []) { const j = m.key?.remoteJid || '', a = m.key?.remoteJidAlt || m.key?.senderPn || ''; if (/268234280427638|963998474492/.test(j + a)) console.log(`[trace] ${type} from ${j} alt=${a} stub=${m.messageStubType || 0} params=${JSON.stringify(m.messageStubParameters || [])} keys=${Object.keys(m.message || {}).join(',')} text=${JSON.stringify(String(m.message?.extendedTextMessage?.text || m.message?.conversation || '').slice(0, 80))} age=${Math.round(Date.now() / 1000 - Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0))}s`); }
-    try { M.add(tenantId, messages || [], { resolve: await mirrorResolver(tenantId, sock, messages || []), live: true }); } catch (e) { console.error('[mirror] live', e.message); }
+    // (1/12/2026) سطر لكل دفعة رسائل واصلة (بلا نصوص ولا أرقام)، قبل أي انتظار: لحتى نعرف إذا الرسائل عم توصل أصلاً
+    try { const ins = (messages || []).filter(x => !x.key?.fromMe); if (ins.length) console.log(`[in] tenant ${tenantId}: ${type} ${ins.length} (${ins.map(x => (x.message ? Object.keys(x.message)[0] : 'stub' + (x.messageStubType || '')) + '@' + String(x.key?.remoteJid || '').split('@')[1]).join(',').slice(0, 160)})`); } catch {}
+    // المرآة (نسخة المحادثات) بالخلفية: قبل كانت تستنّى ربط الأرقام، وإذا علق، ولا رسالة بتوصل للبوت ولا رمز تأكيد بينرد عليه
+    mirrorResolver(tenantId, sock, messages || []).then(resolve => M.add(tenantId, messages || [], { resolve, live: true })).catch(e => console.error('[mirror] live', e.message));
     if (type !== 'notify') {
       // رسائل وصلت لما النت كان قاطع (append): البوت ما بيرد عليها، بس أرقامها لازم تنحفظ بجهات الاتصال
       const found = [];
@@ -285,7 +288,7 @@ export async function start(tenantId, { pairPhone = null } = {}) {
           const alt = m.key.remoteJidAlt || m.key.senderPn || m.key.participantPn || null;
           let ph = phoneFromJid(jid.endsWith('@s.whatsapp.net') ? jid : alt || '');
           if (!ph && /@lid$/.test(jid)) {
-            try { const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(jid); if (pn && /@s\.whatsapp\.net$/.test(pn)) ph = phoneFromJid(pn); } catch {}
+            { const pn = await lidToPn(sock.signalRepository?.lidMapping, jid); if (pn) ph = phoneFromJid(pn); }
             if (!ph) rememberLid(tenantId, jid);
           }
           if (ph) { found.push({ phone: ph }); seen(tenantId, ph, Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0) || Math.floor(Date.now() / 1000)); }
@@ -314,7 +317,7 @@ export async function start(tenantId, { pairPhone = null } = {}) {
         if (phone) seen(tenantId, phone, Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0) || Math.floor(Date.now() / 1000));
         // رسالة جاية بمعرّف @lid وما وصل معا رقم: منحاول نحوّلو لرقم هون، وإذا ما قدرنا منحطّو بقائمة الانتظار لـ resolveLids
         if (!phone && /@lid$/.test(jid)) {
-          try { const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(jid); if (pn && /@s\.whatsapp\.net$/.test(pn)) phone = phoneFromJid(pn); } catch {}
+          { const pn = await lidToPn(sock.signalRepository?.lidMapping, jid); if (pn) phone = phoneFromJid(pn); }
           if (!phone) rememberLid(tenantId, jid);
         }
         // «سجّل بالواتساب» بموقع KO SPORT: الزبون بعت رمز التأكيد. منأكّد رقمو ومنردّ عليه، والبوت ما بيرد على هالرسالة
@@ -468,7 +471,7 @@ async function koCode(tenantId, sock, m, jid, phone, text, late) {
   if (!phone && /@lid$/.test(jid)) {
     for (let i = 0; i < 20 && !phone; i++) {
       await new Promise(r => setTimeout(r, 1000));
-      try { const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(jid); if (pn && /@s\.whatsapp\.net$/.test(pn)) phone = phoneFromJid(pn); } catch {}
+      { const pn = await lidToPn(sock.signalRepository?.lidMapping, jid); if (pn) phone = phoneFromJid(pn); }
     }
     if (phone) console.log(`[ko-otp] hidden number matched after waiting: ${phone}`);
   }
@@ -728,7 +731,7 @@ async function resolveLids(tenantId) {
   const s = sessions.get(tenantId), map = s?.sock?.signalRepository?.lidMapping, a = histLids[tenantId] || [];
   if (!map?.getPNForLID || !a.length) return 0;
   const left = [], found = [];
-  for (const lid of a) { let pn = ''; try { pn = await map.getPNForLID(lid); } catch {} if (pn && /@s\.whatsapp\.net$/.test(pn)) found.push({ phone: phoneFromJid(pn) }); else left.push(lid); }
+  for (const lid of a) { let pn = await lidToPn(map, lid); if (pn && /@s\.whatsapp\.net$/.test(pn)) found.push({ phone: phoneFromJid(pn) }); else left.push(lid); }
   histLids[tenantId] = left; try { fs.writeFileSync(LIDS_FILE, JSON.stringify(histLids)); } catch {}
   if (found.length) { rememberHistory(tenantId, found); if (bookReady(tenantId) && contactsOn(tenantId)) { if (hasService(tenantId, 'contacts_new')) queueContacts(tenantId, found); } }
   console.log(`[wa] tenant ${tenantId}: hidden chats — ${found.length} matched now, ${left.length} still unknown`);
@@ -1458,6 +1461,14 @@ export async function waUpdate(tenantId, b = {}) {
 // ===== نسخة واتساب ويب =====
 // @lid → رقم (إذا عرفناه)، حتى ما تنقسم محادثة الشخص لاتنين
 const lidCache = new Map();
+// (1/12/2026) ربط @lid برقم ممكن يعلق (مخزن مفاتيح واتساب مقفول بعد عطل 405): كل طلب إلو مهلة، وإذا علق منكمّل بلا رقم بدل ما تعلق كل الرسائل
+const LID_MS = 2500;
+async function lidToPn(map, lid, ms = LID_MS) {
+  if (!map?.getPNForLID || !lid) return '';
+  let t; const pn = await Promise.race([Promise.resolve().then(() => map.getPNForLID(lid)).catch(() => ''), new Promise(r => { t = setTimeout(() => r(''), ms); })]);
+  clearTimeout(t);
+  return pn && /@s\.whatsapp\.net$/.test(pn) ? pn : '';
+}
 async function mirrorResolver(tenantId, sock, items) {
   const pnOf = v => { const x = String(v || ''); return /@s\.whatsapp\.net$/.test(x) ? x.replace(/:\d+@/, '@') : ''; };
   const note = (lid, pn) => { lid = String(lid || ''); pn = pnOf(pn); if (/@lid$/.test(lid) && pn) lidCache.set(tenantId + ':' + lid, pn); };
@@ -1470,7 +1481,7 @@ async function mirrorResolver(tenantId, sock, items) {
   const map = sock.signalRepository?.lidMapping;
   for (const lid of lids) {
     if (lidCache.has(tenantId + ':' + lid) || !map?.getPNForLID) continue;
-    try { note(lid, await map.getPNForLID(lid)); } catch {}
+    note(lid, await lidToPn(map, lid));
   }
   return jid => { jid = String(jid || ''); return /@lid$/.test(jid) ? (lidCache.get(tenantId + ':' + jid) || jid) : jid.replace(/:\d+@/, '@'); };
 }
