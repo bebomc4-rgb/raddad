@@ -278,7 +278,17 @@ export async function start(tenantId, { pairPhone = null } = {}) {
     try { const ins = (messages || []).filter(x => !x.key?.fromMe); if (ins.length) console.log(`[in] tenant ${tenantId}: ${type} ${ins.length} (${ins.map(x => (x.message ? Object.keys(x.message)[0] : 'stub' + (x.messageStubType || '')) + '@' + String(x.key?.remoteJid || '').split('@')[1]).join(',').slice(0, 160)})`); } catch {}
     // المرآة (نسخة المحادثات) بالخلفية: قبل كانت تستنّى ربط الأرقام، وإذا علق، ولا رسالة بتوصل للبوت ولا رمز تأكيد بينرد عليه
     mirrorResolver(tenantId, sock, messages || []).then(resolve => M.add(tenantId, messages || [], { resolve, live: true })).catch(e => console.error('[mirror] live', e.message));
+    // (1/12/2026) السبب الجذري لعطل رموز التأكيد والردود: من بعد تحديث واتساب، الرسائل الحية بتوصل مع offline="0"،
+    // و Baileys (7.0.0-rc14، مشكلة #2810 / تصليح #2840) بيقرا "0" كأنو «أوفلاين» فبيعلّمها append بدل notify، والبوت كان يتجاهل كل append.
+    // هلق: أي رسالة من زبون عمرها أقل من 10 دقايق منعاملها كرسالة حية (بيرد عليها، ورمز KO بينأكّد فوراً)، مهما كان نوعها.
+    // رسائلنا نحنا (fromMe) ما منحسبها هون: append بيجي كمان كصدى للرسائل يلي البوت نفسو بعتها
+    let fresh = [];
     if (type !== 'notify') {
+      const nowS = Date.now() / 1000;
+      fresh = (messages || []).filter(m => { const ts = Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0); return !m.key?.fromMe && m.message && ts && nowS - ts < 600; });
+      if (fresh.length) console.log(`[wa] tenant ${tenantId}: ${fresh.length} live message(s) arrived as «${type}» — handling them as new`);
+    }
+    if (type !== 'notify' && !fresh.length) {
       // رسائل وصلت لما النت كان قاطع (append): البوت ما بيرد عليها، بس أرقامها لازم تنحفظ بجهات الاتصال
       const found = [];
       for (const m of messages || []) {
@@ -304,8 +314,11 @@ export async function start(tenantId, { pairPhone = null } = {}) {
       return;
     }
     const { handleInbound, isBotSent, botWillHandle } = await import('../agent.js');
-    for (const m of messages) {
+    for (const m of (type === 'notify' ? messages : fresh)) {
       try {
+        // نفس الرسالة ممكن توصل مرتين (notify وبعدين append، أو إعادة إرسال من واتساب): منعالجها مرة وحدة
+        const mid = tenantId + ':' + (m.key?.id || '');
+        if (m.key?.id) { if (inSeen.has(mid)) continue; inSeen.set(mid, Date.now()); if (inSeen.size > 5000) for (const k of inSeen.keys()) { inSeen.delete(k); if (inSeen.size <= 4000) break; } }
         const jid = m.key?.remoteJid || '';
         if (!jid || /@g\.us$|@broadcast$|@newsletter$|^status@/.test(jid)) continue;
         if (!m.message) { if (m.messageStubType) console.log(`[wa] tenant ${tenantId}: could not decrypt a message from ${jid} (WhatsApp will resend it)`); continue; }
@@ -441,6 +454,7 @@ let saved = readJsonSafe(SAVED_FILE);
 let savedT = null;
 // رمز «KO-XXXXXX» من زبون (سجّل / ادخل بموقع KO SPORT). صاحب المتجر (24/11/2026): «يلي بدو يسجّل فوراً افتحلو وسجّل الحساب، مشان ما يضل يبعت كود التأكيد».
 // الرد صار بعد جواب الموقع: قبل كان يقول «حسابك جاهز» حتى لو الموقع ما لحق يعمل الحساب، فالزبون يرجع يلاقي «انتهى الوقت» ويبعت من جديد
+const inSeen = new Map(); // رسائل واصلة انعالجت (id → وقت)
 const koSeen = new Map(); // رمز → وقت: ما منعالج نفس الرمز مرتين
 setInterval(() => { const n = Date.now(); for (const [k, t] of koSeen) if (n - t > 6 * 3600e3) koSeen.delete(k); }, 600e3).unref();
 async function koSiteDone(t, phone) {
