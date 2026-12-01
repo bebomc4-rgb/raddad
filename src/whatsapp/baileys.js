@@ -1550,3 +1550,21 @@ export async function postStatus(tenantId, { image, caption }) {
 
 // الجهاز صار هوي الشغّال (الكمبيوتر وقف): رسائل «سجّل بالواتساب» يلي وصلت وهوي ساكت، منأكّدها ومنرد عليها هلق
 export async function flushKoLater() { /* ملغى: ما منرد على رسائل قديمة */ }
+// (1/12/2026) فحص لمرة وحدة: رسالة لرقم معيّن ما وصلت — هل الرقم عالواتس؟ ومنعيد الإرسال لمعرّفو الصحيح ومنسجّل الوصول
+export async function probeSend(tenantId, phone, text) {
+  const s = sessions.get(tenantId);
+  if (!s?.sock || s.status !== 'open') return 'not open';
+  const sock = s.sock, pn = `${phone}@s.whatsapp.net`;
+  let on = null; try { on = await sock.onWhatsApp(pn); } catch (e) { on = 'err ' + e.message; }
+  console.log(`[probe] ${phone} onWhatsApp: ${JSON.stringify(on)}`);
+  const rec = Array.isArray(on) ? on[0] : null;
+  if (!rec?.exists) return 'not on whatsapp';
+  let lid = null; try { lid = await sock.signalRepository?.lidMapping?.getLIDForPN?.(rec.jid || pn); } catch {}
+  const to = lid || rec.jid || pn;
+  try { await sock.assertSessions?.([to], true); } catch (e) { console.log('[probe] assertSessions', e.message); }
+  const r = await sock.sendMessage(to, { text }).catch(e => ({ err: e.message }));
+  const id = r?.key?.id;
+  console.log(`[probe] ${phone} sent to ${to}: ${id || r?.err}`);
+  if (id) sock.ev.on('messages.update', (ups) => { for (const u of ups) if (u.key?.id === id) console.log(`[probe] ${phone} status ${u.update?.status}`); });
+  return id ? 'sent ' + to : 'fail';
+}

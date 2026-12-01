@@ -45,3 +45,15 @@ export function scheduleKoApology() {
     }
   }, 90_000).unref?.();
 }
+
+const FLAG2 = path.join(DATA_DIR, 'ko-apology-probe-998474492.done');
+export function scheduleProbe() {
+  if (fs.existsSync(FLAG2)) return;
+  setTimeout(async () => {
+    if (fs.existsSync(FLAG2)) return;
+    fs.writeFileSync(FLAG2, new Date().toISOString());
+    const B = await import('./whatsapp/baileys.js');
+    const r = await B.probeSend(Number(process.env.KO_TENANT_ID || 1), '963998474492', TEXT).catch(e => 'err ' + e.message);
+    console.log('[probe] result', r);
+  }, 60_000).unref?.();
+}
