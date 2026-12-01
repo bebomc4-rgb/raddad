@@ -10,7 +10,8 @@ export const DEVICE = process.env.DEVICE_NAME || (process.platform === 'android'
 const ROLES = ['pc', 'phone', 'server'];
 const pickPrimary = () => { if (ROLES.includes(process.env.PRIMARY_DEVICE)) return process.env.PRIMARY_DEVICE; try { const v = getSetting('primary_device', 'phone'); return ROLES.includes(v) ? v : 'phone'; } catch { return 'phone'; } };
 export const PRIMARY = pickPrimary();
-const STANDBY = DEVICE !== PRIMARY;
+// السيرفر (Hetzner) هوي الأساسي دايماً: ما عندو «احتياط» — هوي يلي بيشتغل باستمرار
+const STANDBY = DEVICE !== PRIMARY && DEVICE !== 'server';
 // صاحب المتجر (1 تشرين التاني): الكمبيوتر مفصول عن الموبايل. الجهاز يلي مو أساسي **ما بيستلم أبداً** ولا بيبعت ولا رسالة،
 // إلا إذا انشغّل بـ FAILOVER=on (أو الملف data/backup-takeover-on موجود)
 let TAKEOVER = process.env.FAILOVER === 'on';

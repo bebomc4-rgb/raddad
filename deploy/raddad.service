@@ -11,6 +11,7 @@ ExecStart=/usr/bin/node --no-warnings=ExperimentalWarning server.js
 Restart=always
 RestartSec=3
 Environment=NODE_ENV=production
+Environment=DEVICE_NAME=server
 # حماية إضافية
 NoNewPrivileges=true
 ProtectSystem=full
