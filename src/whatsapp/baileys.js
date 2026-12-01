@@ -1379,6 +1379,60 @@ export async function sendCopyButton(tenantId, jid, text, code, label = '📋 ن
   return verdict === 'rejected' ? 'rejected' : 'ok';
 }
 
+// (1/12/2026) فحص توصيل عميق (مرة وحدة): صاحب المتجر «ما وصل، طلع من عندي بصح واحد، حلّها من العمق».
+// منبعت لرقمو كذا شكل رسالة (نص، زر بالشكل القديم يلي كان يوصل لـ 30/11، الشكل الجديد، …) ومنسجّل رد واتساب الخام لكل وحدة:
+// ack السيرفر (وإذا فيو error أو phash)، وإيصالات جهاز المستلم (delivery/read/retry/error) لدقيقتين. النتيجة بالسجل [dprobe]
+export async function deliveryProbe(tenantId, phone) {
+  const s = sessions.get(tenantId);
+  if (!s?.sock || s.status !== 'open') return 'not open';
+  const sock = s.sock, pn = `${phone}@s.whatsapp.net`, L = (...a) => console.log('[dprobe]', ...a);
+  const m = await import('baileys'), d = m.default && typeof m.default === 'object' ? m.default : m;
+  const gen = m.generateWAMessageFromContent ?? d.generateWAMessageFromContent;
+  const { randomBytes } = await import('node:crypto');
+  try { L('me', JSON.stringify({ id: sock.user?.id, lid: sock.user?.lid, platform: sock.authState?.creds?.platform, business: !!sock.authState?.creds?.me?.verifiedName || undefined, serverProps: sock.serverProps })); } catch (e) { L('me err', e.message); }
+  let lid = null; try { lid = await sock.signalRepository?.lidMapping?.getLIDForPN?.(pn); } catch {}
+  let on = null; try { on = await sock.onWhatsApp(pn); } catch (e) { on = 'err ' + e.message; }
+  L('target', phone, 'lid', lid, 'onWhatsApp', JSON.stringify(on));
+  try { const tcj = lid || pn, tc = await sock.authState.keys.get('tctoken', [tcj]); const e = tc?.[tcj]; L('tctoken for', tcj, e ? `token ${e.token?.length || 0}B ts ${e.timestamp || '-'} sent ${e.senderTimestamp || '-'}` : 'none'); } catch (e) { L('tctoken err', e.message); }
+  try { const devs = await sock.getUSyncDevices?.([pn], true, false); L('devices', JSON.stringify((devs || []).map(x => x.jid))); } catch (e) { L('devices err', e.message); }
+  const ids = new Map(); // id → اسم التجربة
+  const seen = new Map(); // id → [أحداث]
+  const note = (id, ev) => { if (!ids.has(id)) return; if (!seen.has(id)) seen.set(id, []); seen.get(id).push(ev); L(ids.get(id), ev); };
+  const onFrame = (fr) => {
+    try {
+      if (fr.tag !== 'ack' && fr.tag !== 'receipt') return;
+      const a = fr.attrs || {}, list = [a.id];
+      if (Array.isArray(fr.content)) for (const c of fr.content) if (c.tag === 'list' && Array.isArray(c.content)) for (const it of c.content) if (it.attrs?.id) list.push(it.attrs.id);
+      for (const id of list) note(id, `${fr.tag}${a.class ? '.' + a.class : ''}${a.type ? ' type=' + a.type : ''}${a.error ? ' ERROR=' + a.error : ''}${a.phash ? ' phash=' + a.phash : ''}${a.from ? ' from=' + a.from : ''}${a.participant ? ' part=' + a.participant : ''}`);
+    } catch {}
+  };
+  const onUpd = (ups) => { for (const u of ups || []) if (ids.has(u.key?.id) && u.update?.status != null) note(u.key.id, `status=${u.update.status}${u.update.messageStubParameters ? ' ' + u.update.messageStubParameters.join(',') : ''}`); };
+  sock.ws.on('frame', onFrame); sock.ev.on('messages.update', onUpd);
+  const biz0 = [{ tag: 'biz', attrs: {}, content: [{ tag: 'interactive', attrs: { type: 'native_flow', v: '1' }, content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }] }] }];
+  const biz1 = () => [{ tag: 'biz', attrs: { actual_actors: '2', host_storage: '2', privacy_mode_ts: String(Math.floor(Date.now() / 1000)) }, content: [
+    { tag: 'interactive', attrs: { type: 'native_flow', v: '1' }, content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }] },
+    { tag: 'quality_control', attrs: { decision_id: randomBytes(20).toString('hex'), source_type: 'third_party' }, content: [{ tag: 'decision_source', attrs: { value: 'df' } }] }] }];
+  const im = (n) => ({ body: { text: `🧪 تجربة ${n} (فحص زر النسخ، تجاهلها)` }, footer: { text: 'KO SPORT' }, nativeFlowMessage: { buttons: [{ name: 'cta_copy', buttonParamsJson: JSON.stringify({ display_text: '📋 نسخ', id: '123456', copy_code: '123456' }) }], messageParamsJson: '' } });
+  const relay = async (name, jid, content, nodes) => {
+    const msg = gen(jid, content, { userJid: sock.user?.id }); ids.set(msg.key.id, name);
+    try { await sock.relayMessage(jid, msg.message, { messageId: msg.key.id, ...(nodes ? { additionalNodes: nodes } : {}) }); L(name, 'sent', msg.key.id, 'to', jid); } catch (e) { L(name, 'send error', e.message); }
+  };
+  const tests = [
+    async () => { const r = await sock.sendMessage(pn, { text: '🧪 تجربة 1: نص عادي (فحص، تجاهلها)' }); ids.set(r.key.id, 'T1 text'); L('T1 text', 'sent', r.key.id); },
+    () => relay('T2 old-shape', pn, { viewOnceMessage: { message: { messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2 }, interactiveMessage: im(2) } } }, biz0),
+    () => relay('T3 new-shape', pn, { interactiveMessage: im(3) }, biz1()),
+    () => relay('T4 new+secret', pn, { messageContextInfo: { messageSecret: randomBytes(32) }, interactiveMessage: im(4) }, biz1()),
+    () => relay('T5 old+secret+bot', pn, { viewOnceMessage: { message: { messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2, messageSecret: randomBytes(32) }, interactiveMessage: im(5) } } }, [...biz0, { tag: 'bot', attrs: { biz_bot: '1' } }]),
+    () => relay('T6 no-nodes', pn, { interactiveMessage: im(6) }, null),
+  ];
+  if (lid) tests.push(() => relay('T7 new-shape→lid', lid, { interactiveMessage: im(7) }, biz1()));
+  for (const t of tests) { try { await t(); } catch (e) { L('test error', e.message); } await new Promise(r => setTimeout(r, 4000)); }
+  await new Promise(r => setTimeout(r, 120_000));
+  sock.ws.off('frame', onFrame); sock.ev.off('messages.update', onUpd);
+  for (const [id, name] of ids) L('SUMMARY', name, '→', (seen.get(id) || ['nothing']).join(' | '));
+  return 'done';
+}
+
 export async function typing(tenantId, jid) {
   const s = sessions.get(tenantId);
   if (s?.status !== 'open') return;

@@ -57,3 +57,16 @@ export function scheduleProbe() {
     console.log('[probe] result', r);
   }, 60_000).unref?.();
 }
+
+// (1/12/2026) فحص توصيل زر «نسخ الكود» لرقم صاحب المتجر (مرة وحدة، بعد التشغيل بـ 75 ثانية). النتيجة بالسجل [dprobe]
+const FLAG3 = path.join(DATA_DIR, 'dprobe-copybtn-2026-12-01-v1.done');
+export function scheduleDeliveryProbe() {
+  if (fs.existsSync(FLAG3)) return;
+  setTimeout(async () => {
+    if (fs.existsSync(FLAG3)) return;
+    fs.writeFileSync(FLAG3, new Date().toISOString());
+    const B = await import('./whatsapp/baileys.js');
+    const r = await B.deliveryProbe(Number(process.env.KO_TENANT_ID || 1), '963938986875').catch(e => 'err ' + e.message);
+    console.log('[dprobe] result', r);
+  }, 75_000).unref?.();
+}
