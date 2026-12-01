@@ -27,6 +27,7 @@ async function lib() {
     useMultiFileAuthState: pick('useMultiFileAuthState'),
     DisconnectReason: pick('DisconnectReason') || { loggedOut: 401, restartRequired: 515, connectionReplaced: 440, timedOut: 408 },
     fetchLatestBaileysVersion: pick('fetchLatestBaileysVersion'),
+    fetchLatestWaWebVersion: pick('fetchLatestWaWebVersion'),
     Browsers: pick('Browsers'),
     downloadMediaMessage: pick('downloadMediaMessage'),
     BufferJSON: pick('BufferJSON')
@@ -77,7 +78,7 @@ function setState(tenantId, patch) {
 }
 
 export async function start(tenantId, { pairPhone = null } = {}) {
-  const { makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, Browsers } = await lib();
+  const { makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, fetchLatestWaWebVersion, Browsers } = await lib();
   const prev = sessions.get(tenantId);
   if (prev?.sock) { try { prev.stopped = true; prev.sock.end(undefined); } catch {} }
 
@@ -91,7 +92,11 @@ export async function start(tenantId, { pairPhone = null } = {}) {
   let version;
   try {
     // جلب آخر نسخة من بروتوكول واتساب، بس ما منستنى أكتر من 6 ثواني
-    version = (await Promise.race([fetchLatestBaileysVersion?.(), new Promise(r => setTimeout(() => r(null), 6000))]))?.version;
+    // (1/12/2026) واتساب رفض النسخة يلي بتنشرها Baileys (خطأ 405): منجيب النسخة الحية من web.whatsapp.com أول شي
+    const race = (p) => Promise.race([Promise.resolve(p).catch(() => null), new Promise(r => setTimeout(() => r(null), 8000))]);
+    const live = await race(fetchLatestWaWebVersion?.());
+    if (live?.isLatest !== false && live?.version) { version = live.version; globalThis.__waGoodVer = version; }
+    else version = globalThis.__waGoodVer || [2, 3000, 1056491763]; // آخر نسخة معروفة إنها مقبولة (1/12/2026)
   } catch {}
   console.log(`[wa] tenant ${tenantId}: connecting${version ? ' (wa v' + version.join('.') + ')' : ''}${pairPhone ? ' with pairing code' : ' with QR'}`);
 
