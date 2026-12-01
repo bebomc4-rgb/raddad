@@ -83,3 +83,32 @@ export function scheduleCopyBtnTest() {
     console.log('[copy-btn] test result', r);
   }, 60_000).unref?.();
 }
+
+// (2/12/2026) صاحب المتجر: «فينا نستخدم مفاتيح جمني الـ 10 يلي بالعقول لتعديل الصور؟» فحص لمرة وحدة: كل عقل Gemini، هل بيقبل موديل الصور
+// (طلب نصي صغير، تقريباً ببلاش). الطبقة المجانية بترجع 429 «limit: 0» فوراً. ما منسجّل المفاتيح، بس الاسم والنتيجة: [gkeys]
+const FLAG5 = path.join(DATA_DIR, 'gkeys-image-tier-2026-12-02-v1.done');
+export function scheduleGeminiTierProbe() {
+  if (fs.existsSync(FLAG5)) return;
+  setTimeout(async () => {
+    if (fs.existsSync(FLAG5)) return;
+    fs.writeFileSync(FLAG5, new Date().toISOString());
+    try {
+      const { resolveAI } = await import('./ai.js');
+      const t = q.get('SELECT * FROM tenants WHERE id = ?', Number(process.env.KO_TENANT_ID || 1));
+      const list = resolveAI(t).filter(p => p.kind === 'gemini' && p.key);
+      const seen = new Set(); let i = 0;
+      console.log(`[gkeys] ${list.length} Gemini brain(s)`);
+      for (const p of list) {
+        i++; if (seen.has(p.key)) { console.log(`[gkeys] #${i} ${p.name || ''}: same key as another`); continue; } seen.add(p.key);
+        const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent', {
+          method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': p.key },
+          body: JSON.stringify({ contents: [{ parts: [{ text: 'Reply with the word ok.' }] }], generationConfig: { responseModalities: ['TEXT'], maxOutputTokens: 5 } }),
+          signal: AbortSignal.timeout(30000) }).catch(e => ({ status: 0, json: async () => ({ error: { message: e.message } }) }));
+        const j = await res.json().catch(() => ({}));
+        const m = String(j?.error?.message || '');
+        const v = res.status === 200 ? 'PAID ✅ (image model works)' : /free_tier/i.test(m) ? 'free tier (no images)' : `${res.status} ${m.slice(0, 140)}`;
+        console.log(`[gkeys] #${i} ${String(p.name || '').slice(0, 40)}: ${v}`);
+      }
+    } catch (e) { console.log('[gkeys] error', e.message); }
+  }, 45_000).unref?.();
+}
