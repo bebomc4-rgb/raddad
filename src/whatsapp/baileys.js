@@ -492,7 +492,9 @@ async function koSiteDone(t, phone) {
         const r = await fetch(h + '/api/acct/wa-done', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ t }), signal: AbortSignal.timeout(15000) });
         const j = await r.json().catch(() => ({}));
         console.log(`[ko-otp] site account for ${phone}: ${JSON.stringify(j).slice(0, 100)}`);
-        if (r.status < 500) return j;
+        // (1/12/2026) «waiting/off» = الموقع ما قدر يسأل البوت هلق (مشغول، متل لحظة ما بيخلص التراكم): منرجع نحاول بدل ما نرد على الزبون بلا حساب
+        if (r.status < 500 && !(j && j.waiting && i < 2)) return j;
+        if (r.status < 500) break;
       } catch (e) { console.error('[ko-otp] wa-done', h, e.message); }
     }
     await new Promise(r => setTimeout(r, (i + 1) * 8000));
