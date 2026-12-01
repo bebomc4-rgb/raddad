@@ -10,6 +10,7 @@ import { trialStatus } from '../trial.js';
 import { isActive } from '../failover.js';
 import { hasService, contactsOn, oldCutoff } from '../services.js';
 import * as M from './mirror.js';
+import './baileys-patch.js'; // (1/12/2026) لازم يشتغل قبل ما تنحمّل Baileys: offline="0" = رسالة حية
 
 const sessions = new Map(); // tenantId -> state
 let B = null;               // مكتبة Baileys (بتنحمّل وقت الحاجة)
