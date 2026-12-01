@@ -170,6 +170,32 @@ export async function start(tenantId, { pairPhone = null } = {}) {
       setState(tenantId, { status: 'open', qr: null, code: null, phone, error: null });
       q.run("UPDATE tenants SET wa_phone = ?, wa_provider = 'qr' WHERE id = ?", phone, tenantId);
       console.log(`[wa] tenant ${tenantId} connected as ${phone}`);
+      // (1/12/2026) صاحب المتجر: «بعتت وما وصلني رد من البوت». بعد إعادة الاتصال واتساب بيبعت الرسائل يلي تراكمت بدفعات (offline_batch)،
+      // و Baileys بيطلب دفعة وحدة بس (100). إذا التراكم أكبر، واتساب ما بيبعت ولا رسالة جديدة لحد ما يخلص القديم، فالبوت بيصير أطرش.
+      // منضل نطلب دفعات كل 3 ثواني لحد ما توصل <ib><offline/> (يعني خلص التراكم)، ومنعدّ الإطارات الواصلة لنشوف شو عم يوصل
+      try {
+        const st = { done: false, batches: 0, tags: {}, t0: Date.now() };
+        s.offlineSt = st;
+        const onFr = (fr) => {
+          try {
+            st.tags[fr.tag] = (st.tags[fr.tag] || 0) + 1;
+            if (fr.tag === 'ib' && Array.isArray(fr.content)) for (const c of fr.content) {
+              if (c.tag === 'offline') { if (!st.done) console.log(`[wa] tenant ${tenantId}: offline backlog done after ${Math.round((Date.now() - st.t0) / 1000)}s, ${st.batches} extra batch(es) ${JSON.stringify(c.attrs || {})}`); st.done = true; }
+              if (c.tag === 'offline_preview') console.log(`[wa] tenant ${tenantId}: offline preview ${JSON.stringify(c.attrs || {})}`);
+            }
+          } catch {}
+        };
+        sock.ws.on('frame', onFr);
+        const pump = setInterval(async () => {
+          if (st.done || s.sock !== sock) { clearInterval(pump); return; }
+          if (s.status !== 'open') return;
+          if (Date.now() - st.t0 > 15 * 60_000) { console.log(`[wa] tenant ${tenantId}: offline backlog still not done after 15 min (${st.batches} batches)`); clearInterval(pump); return; }
+          st.batches++;
+          try { await sock.sendNode({ tag: 'ib', attrs: {}, content: [{ tag: 'offline_batch', attrs: { count: '100' } }] }); } catch {}
+        }, 3000);
+        let logs = 0;
+        const fl = setInterval(() => { if (s.sock !== sock || ++logs > 10) { clearInterval(fl); sock.ws.off('frame', onFr); return; } console.log(`[wa] tenant ${tenantId}: frames in ${logs} min ${JSON.stringify(st.tags)} offlineDone=${st.done}`); }, 60_000);
+      } catch (e) { console.error('[wa] offline pump', e.message); }
       setTimeout(() => sock.groupFetchAllParticipating().then(g => M.setGroups(tenantId, g)).catch(() => {}), 30000); // أسماء الكروبات
       clearInterval(s.lidTimer); s.lidTimer = setInterval(() => resolveLids(tenantId).catch(() => {}), 15 * 60_000);
       // كل 10 دقايق: أي رقم بقاعدة الزباين ما انحفظ بجهات الاتصال بيرجع ينضاف للطابور
