@@ -24,7 +24,7 @@ main() {
   fi
   echo "[$(date -Is)] updated to $(git log -1 --format='%h %s')" >> /opt/raddad/data/update.log
   # تعديلات ما بتأثر عالمجيب (طلب سجل، GitHub، ملاحظات): ما منعيد التشغيل
-  if [ -n "$CHANGED" ] && ! echo "$CHANGED" | grep -qvE '^(deploy/diag-request|\.github/|hero-sync/|README|.*\.md$)'; then return 0; fi
+  if [ -n "$CHANGED" ] && ! echo "$CHANGED" | grep -qvE '^(deploy/diag-request|deploy/diag\.pub\.pem|\.github/|hero-sync/|README|.*\.md$)'; then return 0; fi
   systemctl restart raddad
 }
 main "$@"; exit 0
