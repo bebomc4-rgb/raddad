@@ -540,6 +540,7 @@ r.get('/api/admin/v2/payments', ctx => {
 // كود تأكيد رقم زبون متجر KO SPORT (الطلب موقّع من الموقع)
 r.post('/api/otp/ko', async ctx => (await import('./otp.js')).koOtp(ctx.body));
 r.post('/api/otp/ko-welcome', async ctx => (await import('./otp.js')).koWelcome(ctx.body));
+r.post('/api/otp/ko-delivered', async ctx => (await import('./otp.js')).koDelivered(ctx.body));
 r.post('/api/otp/ko-open', async ctx => (await import('./otp.js')).koOpen(ctx.body));
 r.post('/api/otp/ko-notify', async ctx => (await import('./otp.js')).koNotify(ctx.body));
 r.post('/api/otp/ko-contacts', async ctx => (await import('./otp.js')).koContacts(ctx.body));

@@ -1379,6 +1379,40 @@ export async function sendCopyButton(tenantId, jid, text, code, label = '📋 ن
   return verdict === 'rejected' ? 'rejected' : 'ok';
 }
 
+// (1/12/2026) صاحب المتجر: «بمجرد وصول الرسالة عالواتس بيتأكّد»: منراقب إيصال التوصيل (صحّين) لرسالة الكود.
+// أول إيصال من جهاز الزبون = الرسالة وصلت لموبايل صاحب الرقم. الموقع بيسأل عنو (/api/otp/ko-delivered) وبيعمل الحساب
+const delivWatch = new Map();   // id الرسالة → { phone, at }
+const delivByPhone = new Map(); // الرقم → { at, ok }
+const delivSocks = new WeakSet();
+const NOT_DELIV = new Set(['sender', 'retry', 'server-error', 'inactive', 'peer_msg', 'hist_sync', 'enc_rekey_retry', 'read-self', 'played-self']);
+function delivHit(id, how) {
+  const w = delivWatch.get(id); if (!w) return;
+  delivWatch.delete(id);
+  const p = delivByPhone.get(w.phone); if (p && !p.ok) p.ok = Date.now();
+  console.log(`[ko-deliv] ${w.phone} delivered (${how}) after ${Math.round((Date.now() - w.at) / 1000)}s`);
+}
+setInterval(() => { const n = Date.now(); for (const [k, v] of delivWatch) if (n - v.at > 30 * 60_000) delivWatch.delete(k); for (const [k, v] of delivByPhone) if (n - v.at > 30 * 60_000) delivByPhone.delete(k); }, 5 * 60_000).unref?.();
+export function watchDelivery(tenantId, id, phone) {
+  const s = sessions.get(tenantId);
+  if (!s?.sock || !id) return false;
+  delivWatch.set(id, { phone, at: Date.now() }); delivByPhone.set(phone, { at: Date.now(), ok: 0 });
+  if (!delivSocks.has(s.sock)) {
+    delivSocks.add(s.sock);
+    s.sock.ev.on('messages.update', (ups) => { for (const u of ups || []) { const st = u.update?.status; if (typeof st === 'number' && st >= 2 && u.key?.id) delivHit(u.key.id, 'status ' + st); } });
+    s.sock.ws.on('frame', (fr) => {
+      try {
+        if (fr.tag !== 'receipt') return;
+        const t = fr.attrs?.type || 'delivery'; if (NOT_DELIV.has(t)) return;
+        const ids = [fr.attrs?.id];
+        if (Array.isArray(fr.content)) for (const c of fr.content) if (c.tag === 'list' && Array.isArray(c.content)) for (const it of c.content) if (it.attrs?.id) ids.push(it.attrs.id);
+        for (const id of ids) if (id) delivHit(id, 'receipt ' + t);
+      } catch {}
+    });
+  }
+  return true;
+}
+export function deliveredAt(phone) { const p = delivByPhone.get(phone); return p && p.ok ? p.ok : 0; }
+
 // (1/12/2026) فحص توصيل عميق (مرة وحدة): صاحب المتجر «ما وصل، طلع من عندي بصح واحد، حلّها من العمق».
 // منبعت لرقمو كذا شكل رسالة (نص، زر بالشكل القديم يلي كان يوصل لـ 30/11، الشكل الجديد، …) ومنسجّل رد واتساب الخام لكل وحدة:
 // ack السيرفر (وإذا فيو error أو phash)، وإيصالات جهاز المستلم (delivery/read/retry/error) لدقيقتين. النتيجة بالسجل [dprobe]

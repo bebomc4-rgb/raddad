@@ -24,6 +24,13 @@ export async function sendFromPlatform(phone, text) {
     return true;
   } catch (e) { console.error('[notify] send to', n, e.message); return false; }
 }
+// متل sendFromPlatform بس بيرجّع id الرسالة (لمراقبة التوصيل)
+export async function sendFromPlatformId(phone, text) {
+  const t = platformTenant(), n = intl(phone);
+  if (!t || n.length < 9 || !isActive()) return null;
+  try { const { sendToCustomer } = await import('./whatsapp/index.js'); const r = await sendToCustomer(t, `${n}@s.whatsapp.net`, { text }); return { id: r?.id || null, tid: t.id }; }
+  catch (e) { console.error('[notify] send to', n, e.message); return null; }
+}
 // ملف (PDF) من رقم المنصة: برنامج التمرين من «اعمل برنامجك» بموقع KO SPORT. إذا الملف ما زبط، بيوصل النص مع الرابط
 export async function sendDocFromPlatform(phone, url, fileName, caption) {
   const t = platformTenant(), n = intl(phone);

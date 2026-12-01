@@ -2,7 +2,7 @@
 // ما في أي مفتاح سري مشترك: الموقع بيوقّع الطلب بمفتاحه الخاص، ونحنا منتحقق بالمفتاح العام يلي بينشره الموقع نفسه.
 import crypto from 'node:crypto';
 import { getSetting } from './db.js';
-import { sendFromPlatform, sendCopyFromPlatform, sendDocFromPlatform, platformHasWa, intl } from './notify.js';
+import { sendFromPlatform, sendFromPlatformId, sendCopyFromPlatform, sendDocFromPlatform, platformHasWa, intl } from './notify.js';
 import { rateLimit } from './security.js';
 import { HttpError } from './http.js';
 
@@ -63,6 +63,16 @@ export async function koNotify(body) {
   const ok = await sendFromPlatform(n, text);
   console.log(`[ko-notify] order message to ${n}: ${ok ? 'sent' : 'NOT sent'}`);
   return { ok };
+}
+// (1/12/2026) الموقع بيسأل: رسالة الكود لهالرقم وصلت لموبايلو (صحّين)؟ موقّع متل باقي الطلبات
+export async function koDelivered(body) {
+  const { phone, ts, nonce, sig } = body || {};
+  const n = intl(phone || '');
+  need(n.length >= 9, 400, 'ناقص'); fresh(ts, nonce);
+  need(await verify(`delivered|${n}|${ts}|${nonce}`, sig), 403, 'توقيع غلط');
+  seen.set(nonce, Date.now());
+  const B = await import('./whatsapp/baileys.js');
+  return { delivered: B.deliveredAt(n) };
 }
 // (1/12/2026) رسالة «تأكّد حسابك» للزبون بعد ما يسجّل بموقع KO SPORT ويكتب الكود (صاحب المتجر: «لما يسجّل ينبعت على رقمو الواتس رسالة التأكيد»).
 // الموقع بيبعت النص موقّع؛ الرقم نفسو تأكّد بالكود قبل. حد: 3 رسائل باليوم لكل رقم
@@ -167,7 +177,9 @@ export async function koOtp(body) {
   if (!btn) {
     const site = String(getSetting('ko_site_url', 'https://ko-sport.online')).replace(/\/+$/, '');
     const link = `${site}/?v=${encodeURIComponent(phone)}-${code}`;
-    sent = await sendFromPlatform(intl(phone), `✅ كود تأكيد حسابك بمتجر KO SPORT: *${code}*\n\n👈 اكبس هالرابط وبيتأكّد لحالو:\n${link}\n\nأو انسخ الكود من الرسالة الجاية والصقو بالموقع. صالح لـ 10 دقايق.`);
+    const r0 = await sendFromPlatformId(intl(phone), `✅ كود تأكيد حسابك بمتجر KO SPORT: *${code}*\n\n👈 اكبس هالرابط وبيتأكّد لحالو:\n${link}\n\nأو انسخ الكود من الرسالة الجاية والصقو بالموقع. صالح لـ 10 دقايق.`);
+    sent = !!r0;
+    if (r0?.id) { try { const B = await import('./whatsapp/baileys.js'); B.watchDelivery(r0.tid, r0.id, intl(phone)); } catch {} } // «بمجرد وصول الرسالة بيتأكّد»
     if (sent) await sendFromPlatform(intl(phone), code);
   }
   console.log('[ko-otp] code to', intl(phone), btn ? 'with copy button' : sent ? 'as text' + (r1 === 'rejected' ? ' (button rejected)' : '') : 'NOT sent');
