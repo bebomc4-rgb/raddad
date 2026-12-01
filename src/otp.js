@@ -117,13 +117,13 @@ async function koClaim_(body) {
 export function waClaim(text, phone, hidden) {
   const m = String(text || '').toUpperCase().match(/KO-([A-Z0-9]{6})\b/);
   if (m && !phone && hidden) { // رقم مخفي: منعلّم الرمز «وصل بلا رقم»
-    const o = open.get(m[1]) || (early.size < 10000 && /تأكيد حسابي|دخول لحسابي/.test(String(text)) ? (early.set(m[1], { at: Date.now(), phone: '' }), early.get(m[1])) : null);
+    const o = open.get(m[1]) || (early.size < 10000 ? (early.set(m[1], { at: Date.now(), phone: '' }), early.get(m[1])) : null); // (1/12) بعد إعادة التشغيل الرمز بينسى، فمنعلّمو دايماً
     if (!o) return false;
     o.hidden = true; console.log('[ko-otp] code', m[1], 'came from a hidden number'); return true;
   }
   if (!m || !phone) { console.log('[ko-otp] message has a code but no usable number', !!m, phone || ''); return false; }
   const o = open.get(m[1]);
-  if (!o) { if (early.size < 10000 && /تأكيد حسابي|دخول لحسابي/.test(String(text))) { early.set(m[1], { at: Date.now(), phone }); return true; } return false; }
+  if (!o) { if (early.size < 10000) { early.set(m[1], { at: Date.now(), phone }); console.log('[ko-otp] code', m[1], 'before the site opened it:', phone); return true; } return false; }
   if (!o.phone) o.phone = phone;
   console.log('[ko-otp] number confirmed for code', m[1], phone);
   return true;
