@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR, ROOT } from '../config.js';
-import { q } from '../db.js';
+import { q, getSetting } from '../db.js';
 import { emit } from '../events.js';
 import { phoneFromJid } from '../text.js';
 import { getTenant } from '../tenants.js';
@@ -473,12 +473,14 @@ async function koSiteDone(t, phone) {
   }
   return null;
 }
-const koReply = (j, late) => j?.blocked ? 'الحساب على هالرقم موقوف. إذا في شي، احكينا هون 🙏'
-  : j?.missing ? '✅ تأكّد رقمك، بس ما في حساب عليه لهلق.\nارجع لصفحة KO SPORT وكمّل اسمك والمحافظة وكلمة السر، وبينعمل حسابك فوراً.'
-  : j?.created ? '✅ تأكّد رقمك وانعمل حسابك بـ KO SPORT.\nارجع لصفحة الموقع، حسابك جاهز وبتقدر تكمّل طلبك 🛒'
-  : j?.existed ? '✅ تأكّد رقمك. ارجع لصفحة KO SPORT، حسابك جاهز وبتقدر تكمّل طلبك 🛒'
-  : late ? '⚠️ كان في تحديث على السيرفر لحظة ما وصل رمزك، وما وصّلناك رد. آسفين على الإزعاج 🙏\nارجع لصفحة KO SPORT وحاول مجدداً، أو ابعتلنا رمزك مرة ثانية هون.'
-  : '✅ تأكّد رقمك. ارجع لموقع KO SPORT، حسابك جاهز وبتقدر تكمّل طلبك 🛒';
+// (1/12/2026) صاحب المتجر: «البوت يرد عليه إنو تأكّد حسابك، فيك ترجع أو تفوت من هالرابط»: الرابط /?w=<الرمز> بيفوّت على الحساب مرة وحدة
+const koLink = (t) => `${String(getSetting('ko_site_url', 'https://ko-sport.online')).replace(/\/+$/, '')}/?w=${t}`;
+const koReply = (j, late, t) => j?.blocked ? 'الحساب على هالرقم موقوف. إذا في شي، احكينا هون 🙏'
+  : j?.missing ? '✅ تأكّد رقمك، بس ما في حساب عليه لهلق.\nارجع لصفحة KO SPORT وكمّل اسمك والمحافظة، وبينعمل حسابك فوراً.'
+  : j?.created ? `✅ تأكّد حسابك بمتجر KO SPORT 🎉\n\nارجع لصفحة الموقع وبتلاقي حسابك جاهز، أو فوت على حسابك من هالرابط:\n${koLink(t)}`
+  : j?.existed || j?.done ? `✅ تأكّد رقمك ودخلت على حسابك بمتجر KO SPORT\n\nارجع لصفحة الموقع، أو فوت من هالرابط:\n${koLink(t)}`
+  : late ? '⚠️ كان في تحديث على السيرفر لحظة ما وصل رمزك، وما وصّلناك رد. آسفين على الإزعاج 🙏\nارجع لصفحة KO SPORT وحاول مجدداً، أو ابعتلنا رمزك مرة تانية.'
+  : `✅ تأكّد رقمك بمتجر KO SPORT\n\nارجع لصفحة الموقع، أو فوت من هالرابط:\n${koLink(t)}`;
 // بيرجّع true إذا الرسالة كانت رمز تأكيد (البوت ما بيرد عليها كمحادثة). late: وصلت والبوت عم يعيد التشغيل
 async function koCode(tenantId, sock, m, jid, phone, text, late) {
   const { waClaim } = await import('../otp.js');
@@ -510,7 +512,7 @@ async function koCode(tenantId, sock, m, jid, phone, text, late) {
   (async () => {
     const j = await koSiteDone(t, phone);
     if (late && j?.done) return; // جهاز تاني رد عليه من قبل
-    await reply(koReply(j, late && !j));
+    await reply(koReply(j, late && !j, t));
   })().catch(e => console.error('[ko-otp] reply', e.message));
   return true;
 }
