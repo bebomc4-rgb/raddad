@@ -1346,19 +1346,37 @@ export async function send(tenantId, jid, { text, image, audio, document, fileNa
 }
 
 // رسالة فيها زر «نسخ الكود» (cta_copy). مو رسمي على الرقم العادي، فبتنبعت بس للتجربة أو إذا انفعّلت
+// زر «📋 نسخ الكود» (رسالة native flow). (1/12/2026) صاحب المتجر: «بدي رسالة فيها زر نسخ الكود إجباري، جرّبها وصلّحها».
+// واتساب صار يرفض الشكل القديم (<biz><interactive/></biz> بلا خصائص: خطأ 479 وصح واحد). الشكل يلي عم يوصل (whatsmeow PR #1235، آب 2026):
+// <biz actual_actors="2" host_storage="2" privacy_mode_ts> فيه <interactive type=native_flow v=1><native_flow v=9 name=mixed/></interactive>
+// و<quality_control decision_id=<20 بايت عشوائية> source_type=third_party><decision_source value=df/></quality_control>.
+// بيرجّع: 'ok' (واتساب قبلها)، 'rejected' (واتساب رجّع خطأ خلال ثواني)، أو false (ما انبعتت)
 export async function sendCopyButton(tenantId, jid, text, code, label = '📋 نسخ الكود') {
   const s = sessions.get(tenantId);
   if (!s?.sock || s.status !== 'open') return false;
   const m = await import('baileys'), d = m.default && typeof m.default === 'object' ? m.default : m;
   const gen = m.generateWAMessageFromContent ?? d.generateWAMessageFromContent;
   if (typeof gen !== 'function') return false;
-  const content = { viewOnceMessage: { message: { messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2 }, interactiveMessage: {
+  const { randomBytes } = await import('node:crypto');
+  const content = { interactiveMessage: {
     body: { text }, footer: { text: 'KO SPORT' },
     nativeFlowMessage: { buttons: [{ name: 'cta_copy', buttonParamsJson: JSON.stringify({ display_text: label, id: String(code), copy_code: String(code) }) }], messageParamsJson: '' },
-  } } } };
+  } };
   const msg = gen(jid, content, { userJid: s.sock.user?.id });
-  await s.sock.relayMessage(jid, msg.message, { messageId: msg.key.id, additionalNodes: [{ tag: 'biz', attrs: {}, content: [{ tag: 'interactive', attrs: { type: 'native_flow', v: '1' }, content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }] }] }] });
-  return true;
+  const id = msg.key.id;
+  // منسمع لرد واتساب على هالرسالة: إذا رجّع خطأ (status 0 = ERROR) منعرف إنها ما رح توصل
+  let verdict = null, why = '';
+  const onUpd = (ups) => { for (const u of ups || []) if (u.key?.id === id && u.update && u.update.status != null) { if (u.update.status === 0) { verdict = 'rejected'; why = (u.update.messageStubParameters || []).join(','); } else if (!verdict) verdict = 'ok'; } };
+  s.sock.ev.on('messages.update', onUpd);
+  try {
+    await s.sock.relayMessage(jid, msg.message, { messageId: id, additionalNodes: [{ tag: 'biz', attrs: { actual_actors: '2', host_storage: '2', privacy_mode_ts: String(Math.floor(Date.now() / 1000)) }, content: [
+      { tag: 'interactive', attrs: { type: 'native_flow', v: '1' }, content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }] },
+      { tag: 'quality_control', attrs: { decision_id: randomBytes(20).toString('hex'), source_type: 'third_party' }, content: [{ tag: 'decision_source', attrs: { value: 'df' } }] },
+    ] }] });
+    for (let i = 0; i < 16 && !verdict; i++) await new Promise(r => setTimeout(r, 250)); // لحد 4 ثواني
+  } finally { s.sock.ev.off('messages.update', onUpd); }
+  console.log(`[copy-btn] ${jid.split('@')[0]}: ${verdict || 'no answer (counted as ok)'}${why ? ' error ' + why : ''}`);
+  return verdict === 'rejected' ? 'rejected' : 'ok';
 }
 
 export async function typing(tenantId, jid) {
