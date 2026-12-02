@@ -214,3 +214,8 @@ export function myTexts(tenantId, jids, limit = 5000) {
   const J = (jids || []).filter(Boolean); if (!J.length) return [];
   return q.all(`SELECT text FROM msgs WHERE tenant_id = ? AND jid IN (${J.map(() => '?').join(',')}) AND from_me = 1 AND text IS NOT NULL AND text <> '' ORDER BY ts DESC LIMIT ?`, tenantId, ...J, limit).map(r => r.text);
 }
+
+// (2/12/2026) كل المحادثات يلي وصل منها رسالة (من الزبون) من وقت معيّن: لشبكة الأمان تبع حفظ الأرقام
+export function inboundSince(tenantId, sinceSec) {
+  return q.all("SELECT jid, MAX(ts) ts FROM msgs WHERE tenant_id = ? AND from_me = 0 AND ts >= ? AND jid NOT LIKE '%@g.us' AND jid NOT LIKE '%@broadcast' AND jid NOT LIKE '%@newsletter' GROUP BY jid", tenantId, Number(sinceSec) || 0);
+}

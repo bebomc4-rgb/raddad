@@ -1432,6 +1432,37 @@ async function contactsTick() {
 }
 setInterval(() => { if (cwBusy) return; cwBusy = true; contactsTick().catch(e => console.error('[wa] contacts worker', e.message)).finally(() => { cwBusy = false; }); }, 3000).unref();
 
+// ===== (2/12/2026) صاحب المتجر: «في أرقام ما حفظتها من 30 الشهر 11» =====
+// شبكة أمان: كل رقم بعت رسالة (من نسخة المحادثات + جدول الزباين) من وقت معيّن، ومو محفوظ أو محفوظ «زبون» ومنعرف اسمو،
+// بيرجع للطابور هلق، وأي انتظار طويل عليه (بكرا/الأسبوع الجاي) بينلغى. مرة عند التشغيل من 30/11، وبعدين كل 30 دقيقة لآخر 3 أيام
+async function reconcileRecent(tid, sinceSec, why) {
+  const s = sessions.get(tid); if (!s?.sock || s.status !== 'open' || !bookReady(tid) || !contactsOn(tid) || !hasService(tid, 'contacts_new')) return -1;
+  const jids = new Set();
+  try { for (const r of M.inboundSince(tid, sinceSec)) jids.add(r.jid); } catch (e) { console.error('[wa] reconcile mirror', e.message); }
+  try { for (const r of q.all('SELECT jid, phone FROM contacts WHERE tenant_id = ? AND last_at >= ?', tid, sinceSec)) jids.add(r.phone ? r.phone + '@s.whatsapp.net' : r.jid); } catch (e) { console.error('[wa] reconcile db', e.message); }
+  let queued = 0, woke = 0, lidLeft = 0, ok = 0; const now = Date.now();
+  for (const jid of jids) {
+    let num = '';
+    if (/@s\.whatsapp\.net$/.test(jid)) num = phoneFromJid(jid);
+    else if (/@lid$/.test(jid)) { const pn = await lidToPn(s.sock.signalRepository?.lidMapping, jid); if (pn) num = phoneFromJid(pn); else { rememberLid(tid, jid); lidLeft++; continue; } }
+    num = String(num || '').replace(/\D/g, ''); if (num.length < 8 || isOwnerNum(tid, num)) continue;
+    const k = tid + ':' + num, it = cq[k];
+    if (it) { if ((it.nb || 0) > now + 60_000 && !it.s) { it.nb = now; it.u = 0; it.t = 0; woke++; } continue; }
+    if (needsWork(tid, num)) { if (enqueue(tid, num, { why: 'reconcile' })) queued++; } else ok++;
+  }
+  if (woke) keepQueue();
+  console.log(`[wa] tenant ${tid}: safety net (${why}): ${jids.size} chats since ${new Date(sinceSec * 1000).toISOString().slice(0, 16)} — ${ok} already saved, ${queued} queued now, ${woke} waiting ones woken up, ${lidLeft} hidden numbers (will be matched)`);
+  return queued + woke;
+}
+const RECON_FLAG = path.join(DATA_DIR, 'contacts-reconcile-2026-11-30.done');
+setInterval(async () => {
+  try {
+    const s = sessions.get(KO_TENANT); if (!s || s.status !== 'open' || !s.openAt || Date.now() - s.openAt < 90_000 || !isActive()) return;
+    if (!fs.existsSync(RECON_FLAG)) { const r = await reconcileRecent(KO_TENANT, Date.UTC(2026, 10, 29, 21, 0) / 1000, 'since 30/11'); if (r >= 0) fs.writeFileSync(RECON_FLAG, new Date().toISOString()); s.reconAt = Date.now(); return; }
+    if (Date.now() - (s.reconAt || 0) > 30 * 60_000) { s.reconAt = Date.now(); await reconcileRecent(KO_TENANT, Math.floor(Date.now() / 1000) - 3 * 86400, 'every 30 min'); }
+  } catch (e) { console.error('[wa] reconcile', e.message); }
+}, 60_000).unref?.();
+
 function queueAllKnown(tenantId) {
   const wantNew = hasService(tenantId, 'contacts_new'), wantOld = hasService(tenantId, 'contacts_old');
   if (!wantNew && !wantOld) return;
