@@ -86,7 +86,8 @@ export async function koNotify(body) {
   need(n.length >= 9 && typeof text === 'string' && text.length > 0 && text.length < 6000, 400, 'ناقص'); fresh(ts, nonce);
   need(await verify(`notify|${n}|${text}|${ts}|${nonce}`, sig), 403, 'توقيع غلط');
   seen.set(nonce, Date.now());
-  const allowed = (getSetting('ko_order_notify', ['963938986875']) || []).map(x => intl(x));
+  // (2/12/2026) صاحب المتجر: «ابعت كل طلبات المفرق من الموقع لـ 0938061350، هاد مدير المبيعات»
+  const allowed = [...(getSetting('ko_order_notify', ['963938986875']) || []), '963938061350'].map(x => intl(x));
   need(allowed.includes(n), 403, 'الرقم مو مسموح');
   const ok = await sendFromPlatform(n, text);
   console.log(`[ko-notify] order message to ${n}: ${ok ? 'sent' : 'NOT sent'}`);
