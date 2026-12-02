@@ -196,6 +196,10 @@ export async function start(tenantId, { pairPhone = null } = {}) {
         let logs = 0;
         const fl = setInterval(() => { if (s.sock !== sock || ++logs > 10) { clearInterval(fl); sock.ws.off('frame', onFr); return; } console.log(`[wa] tenant ${tenantId}: frames in ${logs} min ${JSON.stringify(st.tags)} offlineDone=${st.done}`); }, 60_000);
       } catch (e) { console.error('[wa] offline pump', e.message); }
+      // (2/12/2026) صاحب المتجر: «بدي ما يتأثر إرسال كود التأكيد أو فتح الحساب بأي شغل تاني، وللأبد، وبشكل صارم».
+      // ساعة «آخر رسالة واصلة» (أي إطار message من واتساب)، والحارس (koWatchdog) بيعيد الاتصال إذا البوت صار أطرش
+      s.lastMsgAt = Date.now(); s.openAt = Date.now();
+      sock.ws.on('frame', (fr) => { if (fr && fr.tag === 'message') s.lastMsgAt = Date.now(); });
       setTimeout(() => sock.groupFetchAllParticipating().then(g => M.setGroups(tenantId, g)).catch(() => {}), 30000); // أسماء الكروبات
       clearInterval(s.lidTimer); s.lidTimer = setInterval(() => resolveLids(tenantId).catch(() => {}), 15 * 60_000);
       // كل 10 دقايق: أي رقم بقاعدة الزباين ما انحفظ بجهات الاتصال بيرجع ينضاف للطابور
@@ -299,6 +303,9 @@ export async function start(tenantId, { pairPhone = null } = {}) {
   });
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    // (2/12/2026) المسار السريع لرموز KO: أول شي، قبل المرآة والتتبّع والذكاء وكل شي، وكل رمز لحالو بالتوازي.
+    // ولا شغل تاني بالبوت (ردود، صور، جهات اتصال) بيقدر يأخّر تأكيد حساب. الرسالة بتتعلّم (koFast) فالباقي ما بيرجع يعالجها
+    try { koFastLane(tenantId, sock, messages || []); } catch (e) { console.error('[ko-otp] fast lane', e.message); }
     // (1/12/2026) تتبّع مؤقت: كل شي جاي من 0998474492 (رسالة، أو رسالة ما انفكّ تشفيرها)
     for (const m of messages || []) { const j = m.key?.remoteJid || '', a = m.key?.remoteJidAlt || m.key?.senderPn || ''; if (/268234280427638|963998474492/.test(j + a)) console.log(`[trace] ${type} from ${j} alt=${a} stub=${m.messageStubType || 0} params=${JSON.stringify(m.messageStubParameters || [])} keys=${Object.keys(m.message || {}).join(',')} text=${JSON.stringify(String(m.message?.extendedTextMessage?.text || m.message?.conversation || '').slice(0, 80))} age=${Math.round(Date.now() / 1000 - Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0))}s`); }
     // (1/12/2026) سطر لكل دفعة رسائل واصلة (بلا نصوص ولا أرقام)، قبل أي انتظار: لحتى نعرف إذا الرسائل عم توصل أصلاً
@@ -330,7 +337,7 @@ export async function start(tenantId, { pairPhone = null } = {}) {
           }
           if (ph) { found.push({ phone: ph }); seen(tenantId, ph, Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0) || Math.floor(Date.now() / 1000)); }
           // (24/11/2026) رمز KO وصل والبوت عم يعيد التشغيل: منعالجو إذا عمرو أقل من نص ساعة. قبل كان يضيع، والزبون يضل ناطر ويبعت من جديد
-          if (!m.key.fromMe && m.message && Number(tenantId) === KO_TENANT && isActive()) {
+          if (!m.key.fromMe && m.message && Number(tenantId) === KO_TENANT && isActive() && !koFast.has(m.key?.id)) {
             const tx = extract(m.message, true).text, ts = Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0);
             if (tx && /KO-[A-Z0-9]{6}/i.test(tx) && ts && Date.now() / 1000 - ts < 1800) koCode(tenantId, sock, m, jid, ph, tx, true).catch(e => console.error('[ko-otp] late code', e.message));
           }
@@ -364,6 +371,7 @@ export async function start(tenantId, { pairPhone = null } = {}) {
         if (!m.key.fromMe && text && /KO-[A-Z0-9]{6}/i.test(text)) console.log(`[ko-otp] tenant ${tenantId}: WhatsApp message with a code from ${phone || jid} (active=${isActive()}, koTenant=${Number(tenantId) === KO_TENANT})`);
         if (!m.key.fromMe && text && Number(tenantId) === KO_TENANT && /KO-[A-Z0-9]{6}/i.test(text)) {
           if (!isActive()) continue; // الجهاز التاني هوي يلي بيرد: هون ما منعمل شي
+          if (koFast.has(m.key?.id)) continue; // المسار السريع أخدها
           if (await koCode(tenantId, sock, m, jid, phone, text, false)) continue;
         }
         // تفاعل (❤️👍) أو رسالة فاضية: البوت ما بيرد عليها، بس الرقم لازم ينحفظ
@@ -489,7 +497,9 @@ async function koSiteDone(t, phone) {
   for (let i = 0; i < 3; i++) {
     for (const h of ['https://ko-sport.pages.dev', 'https://ko-sport.online']) {
       try {
-        const r = await fetch(h + '/api/acct/wa-done', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ t }), signal: AbortSignal.timeout(15000) });
+        // (2/12/2026) موقّع بمفتاح البوت: الموقع بيتأكد من التوقيع لحالو وبيعمل الحساب فوراً، بلا ما يرجع يسأل البوت (كانت هالسؤلة تفشل وقت الضغط فيرد «waiting/off»)
+        const { botSignDone } = await import('../otp.js'); const sd = botSignDone(t, phone);
+        const r = await fetch(h + '/api/acct/wa-done', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ t, ...sd }), signal: AbortSignal.timeout(15000) });
         const j = await r.json().catch(() => ({}));
         console.log(`[ko-otp] site account for ${phone}: ${JSON.stringify(j).slice(0, 100)}`);
         // (1/12/2026) «waiting/off» = الموقع ما قدر يسأل البوت هلق (مشغول، متل لحظة ما بيخلص التراكم): منرجع نحاول بدل ما نرد على الزبون بلا حساب
@@ -510,6 +520,54 @@ const koReply = (j, late, t) => j?.blocked ? 'الحساب على هالرقم �
   : late ? '⚠️ كان في تحديث على السيرفر لحظة ما وصل رمزك، وما وصّلناك رد. آسفين على الإزعاج 🙏\nارجع لصفحة KO SPORT وحاول مجدداً، أو ابعتلنا رمزك مرة تانية.'
   : `✅ تأكّد رقمك بمتجر KO SPORT\n\nارجع لصفحة الموقع، أو فوت من هالرابط:\n${koLink(t)}`;
 // بيرجّع true إذا الرسالة كانت رمز تأكيد (البوت ما بيرد عليها كمحادثة). late: وصلت والبوت عم يعيد التشغيل
+const koFast = new Map(); // id رسالة → وقت (رموز KO يلي أخدها المسار السريع)
+function koFastLane(tenantId, sock, messages) {
+  if (Number(tenantId) !== KO_TENANT || !isActive()) return;
+  const nowS = Date.now() / 1000;
+  for (const m of messages) {
+    try {
+      if (!m || m.key?.fromMe || !m.message || !m.key?.id || koFast.has(m.key.id)) continue;
+      const jid = m.key.remoteJid || '';
+      if (!jid || /@g\.us$|@broadcast$|@newsletter$|^status@/.test(jid)) continue;
+      const text = extract(m.message, true).text || '';
+      if (!/KO-[A-Z0-9]{6}/i.test(text)) continue;
+      const ts = Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0);
+      if (ts && nowS - ts > 1800) continue; // أقدم من نص ساعة: الصفحة انتهت
+      koFast.set(m.key.id, Date.now()); if (koFast.size > 3000) for (const k of koFast.keys()) { koFast.delete(k); if (koFast.size <= 2000) break; }
+      inSeen.set(tenantId + ':' + m.key.id, Date.now());
+      const alt = m.key.remoteJidAlt || m.key.senderPn || m.key.participantPn || null;
+      const phone = phoneFromJid(jid.endsWith('@s.whatsapp.net') ? jid : alt || '');
+      const late = ts ? nowS - ts > 120 : false;
+      console.log(`[ko-otp] fast lane: code message from ${phone || jid}${late ? ' (late)' : ''}`);
+      (async () => {
+        let ph = phone;
+        if (!ph && /@lid$/.test(jid)) { const pn = await lidToPn(sock.signalRepository?.lidMapping, jid); if (pn) ph = phoneFromJid(pn); }
+        if (ph) seen(tenantId, ph, ts || Math.floor(Date.now() / 1000));
+        await koCode(tenantId, sock, m, jid, ph, text, late);
+      })().catch(e => console.error('[ko-otp] fast lane code', e.message));
+    } catch (e) { console.error('[ko-otp] fast lane item', e.message); }
+  }
+}
+// الحارس: (أ) الموقع فتح رمز KO من أكتر من 50 ثانية، وما وصل للبوت ولا رسالة من وقتها → البوت أطرش: منعيد الاتصال فوراً
+// (ب) بالنهار (9 الصبح لـ 12 بالليل بدمشق) ما وصل ولا رسالة من 30 دقيقة → منعيد الاتصال. إعادة الاتصال بتاخد ثواني، والتراكم بينسحب كلو (offline_batch)
+let wdLast = 0;
+setInterval(async () => {
+  try {
+    const s = sessions.get(KO_TENANT); if (!s?.sock || s.status !== 'open' || !s.lastMsgAt) return;
+    const now = Date.now(); if (now - wdLast < 3 * 60_000 || now - (s.openAt || 0) < 2 * 60_000) return;
+    const { koWaiting } = await import('../otp.js');
+    const w = koWaiting ? koWaiting(s.lastMsgAt) : 0;
+    const h = Number(new Date(now + 3 * 3600_000).getUTCHours()); // دمشق UTC+3
+    let why = '';
+    if (w) why = `${w} KO code(s) opened >50s ago and no message reached the bot since ${Math.round((now - s.lastMsgAt) / 1000)}s`;
+    else if (h >= 9 && now - s.lastMsgAt > 30 * 60_000) why = `no incoming message for ${Math.round((now - s.lastMsgAt) / 60_000)} min (daytime)`;
+    if (!why) return;
+    wdLast = now;
+    console.log(`[ko-watchdog] reconnecting WhatsApp: ${why}`);
+    s.sock.end(Object.assign(new Error('ko-watchdog: ' + why), { output: { statusCode: 515 } })); // 515 = restartRequired: بيرجع يتصل بعد نص ثانية
+  } catch (e) { console.error('[ko-watchdog]', e.message); }
+}, 15_000).unref?.();
+
 async function koCode(tenantId, sock, m, jid, phone, text, late) {
   const { waClaim } = await import('../otp.js');
   // رقم مخفي (@lid): واتساب غالباً بيبعت ربط الرقم بعد ثواني، فمنضل نجرّب لحد 20 ثانية قبل ما نطلب من الزبون يكتب رقمو

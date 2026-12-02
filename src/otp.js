@@ -46,6 +46,29 @@ function fresh(ts, nonce) {
   need(!seen.has(nonce), 409, 'مكرر');
 }
 
+// (2/12/2026) مفتاح توقيع البوت (ECDSA P-256): بيتولّد مرة وحدة عالسيرفر وما بيطلع منو. المفتاح العام منشور على /api/otp/bot-pub،
+// والموقع بيتأكد فيه إنو «الرمز X تأكّد للرقم Y» جاي من البوت فعلاً، فما بيحتاج يرجع يسأل البوت (أقل نقطة فشل وحدة)
+const BOT_KEY_FILE = path.join(DATA_DIR, 'ko-bot-sign.json');
+let botPriv = null, botPubJwk = null;
+try { const k = JSON.parse(fs.readFileSync(BOT_KEY_FILE, 'utf8')); botPriv = crypto.createPrivateKey({ key: k.priv, format: 'jwk' }); botPubJwk = k.pub; } catch {}
+if (!botPriv) {
+  const kp = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  botPriv = kp.privateKey; botPubJwk = kp.publicKey.export({ format: 'jwk' });
+  try { fs.writeFileSync(BOT_KEY_FILE, JSON.stringify({ priv: kp.privateKey.export({ format: 'jwk' }), pub: botPubJwk }), { mode: 0o600 }); } catch (e) { console.error('[ko-otp] cannot save the bot key', e.message); }
+}
+export const botPub = () => ({ jwk: botPubJwk });
+export function botSignDone(t, phone) {
+  const ts = Date.now(), p = String(phone || '').replace(/\D/g, '');
+  const sig = crypto.sign('sha256', Buffer.from(`wadone|${t}|${p}|${ts}`), { key: botPriv, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+  return { phone: p, ts, sig };
+}
+// الحارس: كم رمز انفتح من أكتر من 50 ثانية (لحد 10 دقايق) ولسا ما وصلت رسالتو، وما وصل ولا رسالة للبوت من بعد ما انفتح
+export function koWaiting(lastMsgAt) {
+  const n = Date.now(); let c = 0;
+  for (const v of open.values()) if (!v.phone && !v.hidden && n - v.at > 50_000 && n - v.at < 600_000 && lastMsgAt < v.at) c++;
+  return c;
+}
+
 // «سجّل بالواتساب»: الموقع بيفتح رمز (KO-XXXXXX)، الزبون بيبعتو من واتسابو لرقم المتجر، فمنعرف رقمو أكيد
 const open = new Map(); // رمز → { at, phone }
 const early = new Map(); // رمز وصل بالواتساب قبل ما الموقع يلحق يفتحو (ثواني) → { at, phone }
