@@ -57,6 +57,11 @@ if (!botPriv) {
   try { fs.writeFileSync(BOT_KEY_FILE, JSON.stringify({ priv: kp.privateKey.export({ format: 'jwk' }), pub: botPubJwk }), { mode: 0o600 }); } catch (e) { console.error('[ko-otp] cannot save the bot key', e.message); }
 }
 export const botPub = () => ({ jwk: botPubJwk });
+// (2/12/2026) طلب «اشتغل على صورة جملة» للموقع: موقّع بنفس مفتاح البوت
+export function botSignWork() {
+  const ts = Date.now();
+  return { ts, sig: crypto.sign('sha256', Buffer.from(`wswork|${ts}`), { key: botPriv, dsaEncoding: 'ieee-p1363' }).toString('base64url') };
+}
 export function botSignDone(t, phone) {
   const ts = Date.now(), p = String(phone || '').replace(/\D/g, '');
   const sig = crypto.sign('sha256', Buffer.from(`wadone|${t}|${p}|${ts}`), { key: botPriv, dsaEncoding: 'ieee-p1363' }).toString('base64url');
