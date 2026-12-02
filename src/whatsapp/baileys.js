@@ -1108,7 +1108,12 @@ function phoneReact(tid, s, ph, d, v, f, live) {
       }
       delete abNo[key]; keepAb();
     }
-    else { if (prev.ins) s.ab.refused++; abNo[key] = 1; keepAb(); if (live && (s.refLog = (s.refLog || 0) + 1) <= 200) console.error(`[wa] tenant ${tid}: your phone did not take contact ${ph} into its address book (${f.op === 'RM' ? 'deleted it' : 'kept it without saving'}) — it waits in the queue until your phone takes new contacts (WhatsApp > Settings > Privacy > Contacts > WhatsApp contacts)`); }
+    else {
+      // (2/12/2026) رقم «رجّعناه» بعد ما اختفى (lost) والموبايل رجع مسحو: هاد قرار الموبايل/صاحبو لهالرقم بالذات، مو رفض لكل جديد.
+      // ما منحسبو على قفل «الموبايل ما عم ياخد جديد» (كان يوقف حفظ كل الأرقام الجديدة بسبب كم رقم)، وبعد مرتين منتركو وما منعاند
+      if (prev.ins && lost[key]) { lost[key].nx = (lost[key].nx || 0) + 1; if (lost[key].nx >= 2) { delete cq[key]; keepQueue(); if (live) console.log(`[wa] tenant ${tid}: your phone deleted ${ph} again after we put it back — left out (not fighting your phone)`); } }
+      else if (prev.ins) s.ab.refused++;
+      abNo[key] = 1; keepAb(); if (live && (s.refLog = (s.refLog || 0) + 1) <= 200) console.error(`[wa] tenant ${tid}: your phone did not take contact ${ph} into its address book (${f.op === 'RM' ? 'deleted it' : 'kept it without saving'}) — it waits in the queue until your phone takes new contacts (WhatsApp > Settings > Privacy > Contacts > WhatsApp contacts)`); }
   } else {
     if (f.op === 'RM') { s.wo.removed++; woRm[key] = Date.now(); if ((s.woLog = (s.woLog || 0) + 1) <= 100) console.error(`[wa] tenant ${tid}: your phone DELETED the WhatsApp contact ${ph} too (v${v})`); }
     else { s.wo.kept++; delete woRm[key]; }
@@ -1274,7 +1279,8 @@ async function saveCore(tid, num, it) {
     if (real) full = sameReal(have) ? have : uniqueName(tid, real, num, false);
     else if (it.r) full = have;
     else return 'skip';
-  } else if (lost[key]?.n && !(lost[key].b && real)) { full = lost[key].n; ownerName = !lost[key].b; } // كان محفوظ واختفى: بيرجع بنفس اسمو بالظبط
+  } else if (lost[key]?.n && (lost[key].nx || 0) >= 2) return 'skip'; // الموبايل مسحو مرتين بعد ما رجّعناه: ما منعاند
+  else if (lost[key]?.n && !(lost[key].b && real)) { full = lost[key].n; ownerName = !lost[key].b; } // كان محفوظ واختفى: بيرجع بنفس اسمو بالظبط
   else full = real ? uniqueName(tid, real, num, false) : uniqueName(tid, prefixOf(tid) + ' ' + num.slice(-4), num, true);
   if (full === have && !it.r) return 'skip';
   const jid = num + '@s.whatsapp.net';
@@ -1382,7 +1388,7 @@ async function pullContacts(tid, why) {
 // الحفظ الجديد أول شي، وإعادة الإرسال (لرقم انحفظ بس الموبايل ما أكّدو) وحدة كل 10 ثواني بس، لحتى ما نضغط عالواتس
 // الموبايل عم يمسح كل رقم جديد (إعداد «جهات اتصال واتساب» مسكّر عليه): ما منبعت غير رقم جديد واحد كل نص ساعة لنعرف إذا انفتح،
 // والباقي بيستنّى بالطابور. التعديل على رقم موجود بدفتر الموبايل بيضل ماشي عادي
-const refusing = (s) => (s?.ab?.refused || 0) >= 3;
+const refusing = (s) => (s?.ab?.refused || 0) >= 3; // (2/12) بيرجع صفر مع كل تشغيل: الرفض القديم كان وقت المفتاح الخربان
 const isInsert = (k) => !(book[k] && blid[k]); // مو موجود (مأكّد) بدفتر الموبايل
 function nextDue(tid, now, allowR) {
   const pre = tid + ':', s = sessions.get(tid), gate = refusing(s), probeOk = !gate || now - (s?.probeAt || 0) > 30 * 60_000;
