@@ -987,7 +987,11 @@ async function fixOwnKey(tid, why) {
   const s = sessions.get(tid), sock = s?.sock; if (!sock?.authState?.creds || s.status !== 'open') return false;
   const mine = String(sock.authState.creds.myAppStateKeyId || '');
   const have = mine ? (await sock.authState.keys.get('app-state-sync-key', [mine]))?.[mine] : null;
-  if (have) return false;
+  if (have) { // المفتاح سليم: أي رقم لسا واقف بسبب المفتاح القديم بيرجع للطابور هلق (بدل ما يستنى ساعات)
+    let n = 0; const now = Date.now(); for (const [k, it] of Object.entries(cq)) if (k.startsWith(tid + ':') && /AppStateKey|not present/i.test(it.e || '') && (it.nb || 0) > now) { it.e = ''; it.t = 0; it.nb = now; n++; }
+    if (n) { keepQueue(); console.log(`[wa] tenant ${tid}: ${n} number(s) that waited on the old contacts key are retried now`); }
+    return false;
+  }
   const best = heldKeys(tid)[0]; if (!best) { console.error(`[wa] tenant ${tid}: no contacts key at all on the bot — relink needed`); return false; }
   const ok = (await sock.authState.keys.get('app-state-sync-key', [best.id]))?.[best.id]; if (!ok) { console.error(`[wa] tenant ${tid}: newest key file ${best.id} could not be read`); return false; }
   sock.authState.creds.myAppStateKeyId = best.id; try { await s.saveCreds?.(); } catch {}
