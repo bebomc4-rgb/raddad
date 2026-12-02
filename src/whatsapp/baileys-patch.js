@@ -33,3 +33,30 @@ export function patchBaileys() {
   } catch (e) { console.error('[baileys-patch]', e.message); }
 }
 patchBaileys();
+
+// ===== (2/12/2026) مفتاح جهات الاتصال الناقص (Utils/chat-utils.js) =====
+// سجل واحد قديم مشفّر بمفتاح الموبايل ما عاد عندو كان يوقف مزامنة جهات الاتصال كلها، فكل حفظ أرقام يفشل.
+// التصليح: (1) بـ decodeSyncdMutations: السجل يلي مفتاحو ناقص بيدخل بالبصمة (LTHash) بقيمو المكشوفة (indexMac + valueMac، ما بدها مفتاح)
+// وبيتخطّى فك تشفيرو بس، فالبصمة بتضل مطابقة للموبايل والحفظ بيتقبل. (2) بـ decodeSyncdSnapshot: إذا مفتاح فحص النسخة ناقص، منكمّل بلا الفحص.
+// الاتنين بيشتغلو بس إذا البوت ركّب globalThis.__raddadMissingKey (بـ baileys.js)، وغير هيك Baileys بيضل متل ما هو.
+export function patchMissingKeys() {
+  let file;
+  try { const req = createRequire(import.meta.url); file = path.join(path.dirname(req.resolve('baileys/package.json')), 'lib', 'Utils', 'chat-utils.js'); }
+  catch (e) { console.error('[baileys-patch] chat-utils not found:', e.message); return; }
+  try {
+    let s = fs.readFileSync(file, 'utf8'); const MARK = '/*raddad-missing-key*/'; let n = 0;
+    if (s.includes(MARK)) { console.log('[baileys-patch] missing-key fix already applied'); return; }
+    const r1 = /(key\s*=\s*await\s+getKey\(record\.keyId\.id\);?\s*\}\s*catch\s*\((\w+)\)\s*\{)([\s\S]{0,600}?)if\s*\(isMissingKeyError\(\2\)\)\s*(?:\{\s*)?throw\s+\2;?(?:\s*\})?/;
+    if (r1.test(s)) { s = s.replace(r1, (all, head, e, mid) => `${head}${mid}if (isMissingKeyError(${e})) { ${MARK} if (globalThis.__raddadMissingKey && globalThis.__raddadMissingKey(${e})) { ltGenerator.mix({ indexMac: record.index.blob, valueMac: record.value.blob.subarray(-32), operation: operation }); continue; } throw ${e}; }`); n++; }
+    else console.error('[baileys-patch] missing-key fix: mutation code not found');
+    const a = s.indexOf('decodeSyncdSnapshot'), b = a >= 0 ? s.indexOf('decodePatches', a) : -1;
+    if (a >= 0 && b > a) {
+      let part = s.slice(a, b);
+      const r2 = /if\s*\(!keyEnc\)\s*\{\s*throw\s+new\s+([\w.]+)\(([^;]*?isMissingKey[^;]*?)\);?\s*\}\s*const\s+result\s*=\s*mutationKeys\(keyEnc\.keyData\);?/;
+      if (r2.test(part)) { part = part.replace(r2, (all, B, args) => `if (!keyEnc && !(globalThis.__raddadMissingKey && globalThis.__raddadMissingKey({ message: 'snapshot mac key ' + base64Key }))) { throw new ${B}(${args}); } const result = keyEnc ? mutationKeys(keyEnc.keyData) : { snapshotMacKey: Buffer.alloc(32) };`); s = s.slice(0, a) + part + s.slice(b); n++; }
+      else console.error('[baileys-patch] missing-key fix: snapshot code not found');
+    }
+    if (n) { fs.writeFileSync(file, s); console.log(`[baileys-patch] missing contacts key no longer blocks the sync (${n} fix(es))`); }
+  } catch (e) { console.error('[baileys-patch] missing-key', e.message); }
+}
+patchMissingKeys();

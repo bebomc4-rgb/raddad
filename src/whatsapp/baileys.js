@@ -367,6 +367,8 @@ export async function start(tenantId, { pairPhone = null } = {}) {
           { const pn = await lidToPn(sock.signalRepository?.lidMapping, jid); if (pn) phone = phoneFromJid(pn); }
           if (!phone) rememberLid(tenantId, jid);
         }
+        // (2/12/2026) صاحب المتجر: «بدي الأرقام تنحفظ فوراً عند إرسال أي رسالة على رقم 0998676991»: الحفظ أول ما نعرف الرقم، قبل أي شغل تاني
+        if (!m.key.fromMe && phone && hasService(tenantId, 'contacts_new')) enqueue(tenantId, phone, { why: 'msg' });
         // «سجّل بالواتساب» بموقع KO SPORT: الزبون بعت رمز التأكيد. منأكّد رقمو ومنردّ عليه، والبوت ما بيرد على هالرسالة
         if (!m.key.fromMe && text && /KO-[A-Z0-9]{6}/i.test(text)) console.log(`[ko-otp] tenant ${tenantId}: WhatsApp message with a code from ${phone || jid} (active=${isActive()}, koTenant=${Number(tenantId) === KO_TENANT})`);
         if (!m.key.fromMe && text && Number(tenantId) === KO_TENANT && /KO-[A-Z0-9]{6}/i.test(text)) {
@@ -375,7 +377,7 @@ export async function start(tenantId, { pairPhone = null } = {}) {
           if (await koCode(tenantId, sock, m, jid, phone, text, false)) continue;
         }
         // تفاعل (❤️👍) أو رسالة فاضية: البوت ما بيرد عليها، بس الرقم لازم ينحفظ
-        if (!text && !mediaNote) { if (phone && hasService(tenantId, 'contacts_new')) enqueue(tenantId, phone, { delay: 5 * 60_000, why: 'msg' }); continue; }
+        if (!text && !mediaNote) { if (phone && hasService(tenantId, 'contacts_new')) enqueue(tenantId, phone, { why: 'msg' }); continue; }
         // بس الأرقام يلي البوت رح يرد عليها: منعلّمها مقروءة ومنحلّل صوتها وصورها. الباقي بيضل متل ما هو (مو مقروء) لترد إنت
         const mine = !m.key.fromMe && (botWillHandle(tenantId, { jid, phone }) || (await import('../wa-products.js')).productsOwner(tenantId, phone));
         if (mine) sock.readMessages([m.key]).catch(() => {});
@@ -391,10 +393,10 @@ export async function start(tenantId, { pairPhone = null } = {}) {
           if (Number(tenantId) === KO_TENANT) { learnInfo(tenantId, phone, chatInfo(tenantId, phone, text)); rescanChat(tenantId, phone); }
           const now = realNames[key] || '';
           if (now !== before) { keepNames(); console.log(`[wa] tenant ${tenantId}: name for ${phone}: «${now}»`); }
-          if (hasService(tenantId, 'contacts_new')) { if (now && now !== before) enqueue(tenantId, phone, { name: now, force: 1, why: 'name' }); else enqueue(tenantId, phone, { delay: 5 * 60_000, why: 'msg' }); }
+          if (hasService(tenantId, 'contacts_new')) { if (now && now !== before) enqueue(tenantId, phone, { name: now, force: 1, why: 'name' }); else enqueue(tenantId, phone, { why: 'msg' }); }
         }
         // إنت يلي بعتت أول (من الموبايل): الرقم لازم ينحفظ كمان
-        if (m.key.fromMe && phone && hasService(tenantId, 'contacts_new')) enqueue(tenantId, phone, { delay: 5 * 60_000, why: 'you' });
+        if (m.key.fromMe && phone && hasService(tenantId, 'contacts_new')) enqueue(tenantId, phone, { why: 'you' });
         console.log(`[wa] tenant ${tenantId}: ${m.key.fromMe ? 'you replied to' : 'message from'} ${phone || jid}: ${(text || mediaNote || '').slice(0, 60).replace(/\n/g, ' ')}`);
         handleInbound(tenantId, { jid, phone, name: m.pushName || null, text, mediaNote, mediaUrl, waId: m.key.id, fromMe: !!m.key.fromMe });
       } catch (e) { console.error('[wa] inbound', e.message); }
@@ -589,7 +591,7 @@ async function koCode(tenantId, sock, m, jid, phone, text, late) {
   }
   if (!phone || !waClaim(text, phone)) return false;
   sock.readMessages([m.key]).catch(() => {});
-  if (hasService(tenantId, 'contacts_new')) enqueue(tenantId, phone, { delay: 90_000, why: 'ko-code' }); // الموقع بيبعت الاسم الحقيقي خلال ثواني
+  if (hasService(tenantId, 'contacts_new')) enqueue(tenantId, phone, { why: 'ko-code' }); // فوراً؛ الاسم الحقيقي من الموقع بيوصل بعد ثواني وبيغيّر «زبون XXXX» فوراً
   const cm = String(text || '').toUpperCase().match(/KO-([A-Z0-9]{6})\b/), t = cm && cm[1];
   if (!t || koSeen.has(t)) return true;
   koSeen.set(t, Date.now());
@@ -961,6 +963,43 @@ export async function requestAppStateKeys(tenantId, ids) {
   console.log(`[wa] tenant ${tenantId}: asked your phone for the missing contacts-sync key ${ids.join(', ')}`);
   return true;
 }
+// ===== (2/12/2026) الحل الجذري لعطل حفظ الأرقام (صاحب المتجر: «كل مرة عم يصير عطل بحفظ الأرقام… حلّها جذرياً وللأبد») =====
+// السبب: بنسخة جهات الاتصال عند واتساب في سجل قديم مشفّر بمفتاح (AAAAAPHT) الموبايل ما عاد عندو ليشاركنا ياه (طلبناه 4 مرات وما رد).
+// Baileys كان يوقف كل المزامنة عند هالسجل («blocked on missing key»)، فما يعرف حالة جهات الاتصال، وكل حفظ كان يفشل.
+// وكمان «مفتاحنا» (myAppStateKeyId) كان مأشّر على نفس المفتاح الناقص، فكل حفظ يرجع «myAppStateKey not present».
+// الحل (متل واتساب ويب): (1) baileys-patch.js: السجل يلي مفتاحو ناقص بيدخل بالبصمة (LTHash) بالقيم المكشوفة (indexMac/valueMac)
+//   وبيتخطّى فك تشفيرو بس، فالحالة بتطلع مطابقة للموبايل والحفظ بيتقبل. (2) هون: مفتاحنا بيصير دايماً أحدث مفتاح موجود فعلاً عنا.
+const missSkipped = new Map(); // مفتاح ناقص → كم سجل تخطّينا
+globalThis.__raddadMissingKey = (err) => {
+  try {
+    const id = (/failed to find key "([^"]+)"/.exec(String(err?.message || '')) || /key ([A-Za-z0-9+/=]+)$/.exec(String(err?.message || '')) || [])[1] || '?';
+    const n = (missSkipped.get(id) || 0) + 1; missSkipped.set(id, n);
+    if (n === 1 || n % 500 === 0) console.log(`[wa] contacts sync: record(s) with the unavailable key ${id} kept in the hash and skipped (${n}) — sync goes on`);
+  } catch {}
+  return true;
+};
+function heldKeys(tid) {
+  const out = [];
+  try { for (const f of fs.readdirSync(authDir(tid))) { if (!f.startsWith('app-state-sync-key-') || !f.endsWith('.json')) continue; let ts = 0; try { const j = JSON.parse(fs.readFileSync(path.join(authDir(tid), f), 'utf8')); ts = Number(j?.timestamp?.low ?? j?.timestamp ?? 0) || 0; if (j?.timestamp && typeof j.timestamp === 'string') ts = Number(j.timestamp); } catch {} out.push({ id: f.slice(19, -5).replace(/__/g, '/'), ts, mt: fs.statSync(path.join(authDir(tid), f)).mtimeMs }); } } catch {}
+  return out.sort((a, b) => (b.ts - a.ts) || (b.mt - a.mt));
+}
+async function fixOwnKey(tid, why) {
+  const s = sessions.get(tid), sock = s?.sock; if (!sock?.authState?.creds || s.status !== 'open') return false;
+  const mine = String(sock.authState.creds.myAppStateKeyId || '');
+  const have = mine ? (await sock.authState.keys.get('app-state-sync-key', [mine]))?.[mine] : null;
+  if (have) return false;
+  const best = heldKeys(tid)[0]; if (!best) { console.error(`[wa] tenant ${tid}: no contacts key at all on the bot — relink needed`); return false; }
+  const ok = (await sock.authState.keys.get('app-state-sync-key', [best.id]))?.[best.id]; if (!ok) { console.error(`[wa] tenant ${tid}: newest key file ${best.id} could not be read`); return false; }
+  sock.authState.creds.myAppStateKeyId = best.id; try { await s.saveCreds?.(); } catch {}
+  // كل رقم وقف بسبب المفتاح بيرجع للطابور هلق
+  let n = 0; const now = Date.now(); for (const [k, it] of Object.entries(cq)) if (k.startsWith(tid + ':') && /AppStateKey|not present|missing key|could not refresh/i.test(it.e || '')) { it.e = ''; it.t = 0; it.nb = now; n++; }
+  if (n) keepQueue();
+  s.stateDirty = true; s.pullTry = 0;
+  console.log(`[wa] tenant ${tid}: contacts key ${mine || '(none)'} is not on the bot — switched to ${best.id}, the newest one we hold (${why}); ${n} number(s) retried now`);
+  return true;
+}
+setInterval(() => { for (const tid of sessions.keys()) fixOwnKey(tid, 'check').catch(e => console.error('[wa] fix key', e.message)); }, 60_000).unref?.();
+
 // إذا الواتس رفض تغيير: منرجّع نسخة جهات الاتصال من الواتس من الصفر (مرة كل 5 دقايق بالأكتر) لتتصلّح نسخة البوت
 async function fixContactsState(tenantId) { const s = sessions.get(tenantId); if (s) s.stateDirty = true; } // العامل بيسحب النسخة كاملة قبل الحفظ الجاي
 // فحص: شو موجود فعلاً عند الواتس من جهات الاتصال. بيشتغل مرة وحدة بس إذا في ملف data/contacts-audit-request.txt
@@ -1362,6 +1401,7 @@ async function processKey(tid, k) {
     it.t = (it.t || 0) + 1; it.e = String(e?.message || e).slice(0, 140); it.s = 0;
     it.nb = now + Math.min(6 * 3600_000, 30_000 * 2 ** Math.min(it.t, 9));
     console.error(`[wa] tenant ${tid}: contact ${num} not saved yet (try ${it.t}): ${it.e}`);
+    if (/AppStateKey|not present/i.test(it.e)) fixOwnKey(tid, 'save failed').catch(() => {});
   }
   keepQueue();
 }
