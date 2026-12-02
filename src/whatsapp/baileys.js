@@ -1395,7 +1395,7 @@ const isInsert = (k) => !(book[k] && blid[k]); // مو موجود (مأكّد) �
 function nextDue(tid, now, allowR) {
   const pre = tid + ':', s = sessions.get(tid), gate = refusing(s), probeOk = !gate || now - (s?.probeAt || 0) > 30 * 60_000;
   let best = null, bt = Infinity, bestR = null, btR = Infinity;
-  for (const k in cq) { if (!k.startsWith(pre)) continue; const it = cq[k]; if (it.s) continue; const nb = it.nb || 0; if (nb > now) continue; if (gate && !probeOk && isInsert(k) && !LIVE_WHY.test(it.w || '')) continue; if (it.r) { if (nb < btR) { bestR = k; btR = nb; } } else if (nb < bt) { best = k; bt = nb; } }
+  for (const k in cq) { if (!k.startsWith(pre)) continue; const it = cq[k]; if (it.s) continue; const nb = it.nb || 0; if (nb > now) continue; /* (2/12/2026) القفل انشال: أرقام زباين الموقع (list) علقت وراه (547/492/578/026/753). كل رقم إلو مهلتو لحالو بس */ if (it.r) { if (nb < btR) { bestR = k; btR = nb; } } else if (nb < bt) { best = k; bt = nb; } }
   const k = best || (allowR ? bestR : null);
   if (k && gate && isInsert(k)) { s.probeAt = now; console.log(`[wa] tenant ${tid}: your phone is not taking new contacts — trying one (${k.slice(pre.length)}) to see if it does now`); }
   return k;
