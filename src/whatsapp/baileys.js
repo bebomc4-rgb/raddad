@@ -1388,12 +1388,14 @@ async function pullContacts(tid, why) {
 // الحفظ الجديد أول شي، وإعادة الإرسال (لرقم انحفظ بس الموبايل ما أكّدو) وحدة كل 10 ثواني بس، لحتى ما نضغط عالواتس
 // الموبايل عم يمسح كل رقم جديد (إعداد «جهات اتصال واتساب» مسكّر عليه): ما منبعت غير رقم جديد واحد كل نص ساعة لنعرف إذا انفتح،
 // والباقي بيستنّى بالطابور. التعديل على رقم موجود بدفتر الموبايل بيضل ماشي عادي
+// (2/12/2026) صاحب المتجر: «شبك بطيء؟»: رقم بعت رسالة هلق (أو من الموقع/الاسم) ما بيستنى أبداً، حتى لو الموبايل رفض كم رقم قبل. القفل بس على الدفعات القديمة
+const LIVE_WHY = /^(msg|you|name|ko-code|reconcile|direct|id-confirmed)$/;
 const refusing = (s) => (s?.ab?.refused || 0) >= 3; // (2/12) بيرجع صفر مع كل تشغيل: الرفض القديم كان وقت المفتاح الخربان
 const isInsert = (k) => !(book[k] && blid[k]); // مو موجود (مأكّد) بدفتر الموبايل
 function nextDue(tid, now, allowR) {
   const pre = tid + ':', s = sessions.get(tid), gate = refusing(s), probeOk = !gate || now - (s?.probeAt || 0) > 30 * 60_000;
   let best = null, bt = Infinity, bestR = null, btR = Infinity;
-  for (const k in cq) { if (!k.startsWith(pre)) continue; const it = cq[k]; if (it.s) continue; const nb = it.nb || 0; if (nb > now) continue; if (gate && !probeOk && isInsert(k)) continue; if (it.r) { if (nb < btR) { bestR = k; btR = nb; } } else if (nb < bt) { best = k; bt = nb; } }
+  for (const k in cq) { if (!k.startsWith(pre)) continue; const it = cq[k]; if (it.s) continue; const nb = it.nb || 0; if (nb > now) continue; if (gate && !probeOk && isInsert(k) && !LIVE_WHY.test(it.w || '')) continue; if (it.r) { if (nb < btR) { bestR = k; btR = nb; } } else if (nb < bt) { best = k; bt = nb; } }
   const k = best || (allowR ? bestR : null);
   if (k && gate && isInsert(k)) { s.probeAt = now; console.log(`[wa] tenant ${tid}: your phone is not taking new contacts — trying one (${k.slice(pre.length)}) to see if it does now`); }
   return k;
