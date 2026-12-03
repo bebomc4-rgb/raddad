@@ -26,6 +26,7 @@ export function kobotStatus() {
     off: fs.existsSync(path.join(D, 'off')),
     login, alive: read('alive.txt'), memMB: memNow(), memMaxMB: 1200,
     setup: tail('setup.log', 25), run: tail('run.log', 8),
+    screen: (() => { try { const b = fs.readFileSync(path.join(D, 'screen.png')); return b.length < 400000 ? b.toString('base64') : 'big ' + b.length; } catch { return null; } })(),
     strats: tail('strats.log', 12), b: tail('straddle_b.log', 8), hunter: tail('hunter.log', 12), lab: tail('lab_xau.log', 8),
   };
 }

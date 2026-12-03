@@ -77,7 +77,7 @@ async function load() {
     else $('mem').textContent = 'لسا مو شغّال';
     $('alive').textContent = s.alive ? ('آخر نبض: ' + new Date(s.alive).toLocaleString('ar-SY', { timeZone: 'Asia/Damascus' })) : '';
     if (s.login) $('acct').textContent = '✅ محفوظ: حساب ' + s.login.login + ' على ' + s.login.server + '. إذا بدك تغيّرو اكتب من جديد.';
-    for (const k of ['strats', 'b', 'hunter', 'lab', 'setup']) $(k).textContent = s[k] || '—';
+    delete s.screen; for (const k of ['strats', 'b', 'hunter', 'lab', 'setup']) $(k).textContent = s[k] || '—';
   } catch (e) {
     $('stage').textContent = e.message.includes('401') || e.message.includes('سجّل') ? 'سجّل دخول بلوحة K FAST أول، وبعدين ارجع لهالصفحة.' : e.message;
   }

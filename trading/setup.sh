@@ -45,6 +45,7 @@ if ! command -v wine >/dev/null || ! command -v Xvfb >/dev/null || ! command -v 
   [ "$ok" = 1 ] || { say "فشل تركيب Wine (مرآة التحديثات)، رح جرّب بالتحديث الجاي"; exit 1; }
 fi
 
+command -v import >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends imagemagick >/dev/null 2>&1   # لقطة شاشة MT5 للتشخيص
 # 2) خدمات systemd (حدود الرام والمعالج)
 echo "[$(date -Is)] units"
 for u in kobot.slice kobot-xvfb.service kobot-bots.service; do

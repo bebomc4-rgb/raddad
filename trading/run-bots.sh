@@ -27,6 +27,7 @@ sleep 90
 { echo "--- ps:"; ps -eo pid,etime,rss,args | grep -iE "terminal64|metatester|liveupdate" | grep -v grep | cut -c1-150
   for lf in $(ls -t /opt/kobot/wine/drive_c/users/*/AppData/Roaming/MetaQuotes/Terminal/*/logs/*.log "/opt/kobot/wine/drive_c/Program Files/MetaTrader 5/logs/"*.log 2>/dev/null | head -2); do
     echo "--- $lf"; iconv -f UTF-16LE -t UTF-8 "$lf" 2>/dev/null | tail -12 | cut -c1-200; done; } >> "$L/run.log" 2>&1
+import -display :99 -window root -resize 50% "$L/screen.png" 2>/dev/null   # لقطة شاشة MT5 (بتطلع بالتشخيص المشفّر بس)
 # بايثون ويندوز جوّا Wine بدو pipes للدخل والخرج (مو /dev/null ولا ملف)
 run() { local log="$1"; shift; true | $PY "$@" 2>&1 | cat >> "$L/$log" & }
 echo "[$(date -Is)] start" >> "$L/run.log"
