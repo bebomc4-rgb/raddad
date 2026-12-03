@@ -6,15 +6,29 @@ export PYTHONIOENCODING=utf-8 PYTHONUTF8=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREAD
 L=/opt/raddad/data/kobot
 cd /opt/kobot/bot || exit 1
 PY="wine /opt/kobot/py/python.exe -u"
-# بايثون ويندوز جوّا Wine بدو pipes للدخل والخرج (مو /dev/null ولا ملف)
-run() { local log="$1"; shift; true | $PY "$@" 2>&1 | cat >> "$L/$log" & }
-echo "[$(date -Is)] start" >> "$L/run.log"
 # wineserver وخدماتو من قبل بلا pipes (وإلا بيمسكوا pipe أول بوت وما منعرف إيمتى يوقف)
 wineserver -k </dev/null >/dev/null 2>&1; sleep 1
 wineserver -p </dev/null >/dev/null 2>&1
 wineboot -u </dev/null >/dev/null 2>&1
+# MT5 منشغّلو نحنا أول (مع تسجيل الدخول والتداول الآلي مفعّل) وبعدين البوتات بتتصل فيه
+MT="C:\\Program Files\\MetaTrader 5\\terminal64.exe"
+INI=/opt/kobot/start.ini
+python3 - "$INI" <<'P'
+import json, sys
+c = json.load(open("/opt/raddad/data/kobot/login.json"))
+ini = ("[Common]\r\nLogin=%s\r\nPassword=%s\r\nServer=%s\r\nKeepPrivate=1\r\nNewsEnable=0\r\n"
+       "[Experts]\r\nAllowLiveTrading=1\r\nAllowDllImport=1\r\nEnabled=1\r\nAccount=0\r\nProfile=0\r\n") % (c["login"], c["password"], c["server"])
+open(sys.argv[1], "w", encoding="utf-16").write(ini)
+P
+chmod 600 "$INI"
+wine "$MT" /config:Z:\\opt\\kobot\\start.ini </dev/null >> "$L/mt5.log" 2>&1 &
+echo "[$(date -Is)] MT5 starting" >> "$L/run.log"
+sleep 90
+# بايثون ويندوز جوّا Wine بدو pipes للدخل والخرج (مو /dev/null ولا ملف)
+run() { local log="$1"; shift; true | $PY "$@" 2>&1 | cat >> "$L/$log" & }
+echo "[$(date -Is)] start" >> "$L/run.log"
 run strats.log strategies_bot.py all
-sleep 40                                    # الأول بيفتح MT5 وبيسجّل دخول، والباقي بيتصلوا فيه
+sleep 20
 run straddle_b.log strategies_bot.py all XAUUSD --b
 sleep 5
 run hunter.log hunter_bot.py
