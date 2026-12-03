@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# البوتات الأربعة الخفاف بس (الرابحة): الكسر أ، الكسر ب، الصياد، ومختبر الدهب بالاستراتيجيات الرابحة.
+# البوتات الخفاف بس (الرابحة): الكسر أ، الكسر ب، والصياد. (مختبر الدهب بيطفي حالو بلا lab.py، وكان يعيد تشغيل الكل.)
 # إذا وقف واحد، systemd بيرجّع الكل بعد 30 ثانية.
 export HOME=/opt/kobot WINEPREFIX=/opt/kobot/wine WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 WINEDLLOVERRIDES="mscoree=d;mshtml=d;winedbg.exe=d"
 export PYTHONIOENCODING=utf-8 PYTHONUTF8=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
@@ -37,7 +37,6 @@ run straddle_b.log strategies_bot.py all XAUUSD --b
 sleep 5
 run hunter.log hunter_bot.py
 sleep 5
-run lab_xau.log strategies_bot.py all XAUUSD --on=lab_on_XAUUSD.json --lab
 ( while sleep 30; do date -Is > "$L/alive.txt"; done ) &
 wait -n
 echo "[$(date -Is)] a bot stopped — restarting all" >> "$L/run.log"
