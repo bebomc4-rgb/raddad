@@ -12,6 +12,8 @@ exec >>"$D/setup.log" 2>&1
 exec 9>"$D/.setup.lock"; flock -n 9 || { echo "[$(date -Is)] setup already running"; exit 0; }
 say() { echo "[$(date -Is)] $*"; echo "$*" > "$D/stage.txt"; chown raddad:raddad "$D/stage.txt"; }
 as() { sudo -u raddad env HOME="$K" WINEPREFIX="$K/wine" WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 "$@"; }
+# بايثون ويندوز جوّا Wine بيوقع («init_sys_streams: Invalid handle») إذا الدخل/الخرج /dev/null أو ملف ← منعطيه pipes
+pyw() { true | as wine "$K/py/python.exe" "$@" 2>&1 | cat; return "${PIPESTATUS[1]}"; }
 
 if [ -f "$D/off" ]; then
   systemctl stop kobot-bots kobot-xvfb 2>/dev/null; systemctl disable kobot-bots 2>/dev/null
@@ -60,11 +62,11 @@ if [ ! -f "$K/py/python.exe" ]; then
   grep -q '^Lib\\site-packages' python312._pth || echo 'Lib\site-packages' >> python312._pth
   curl -fsSL -o get-pip.py https://bootstrap.pypa.io/get-pip.py
   chown -R raddad:raddad "$K"
-  as wine "$K/py/python.exe" get-pip.py --no-warn-script-location -q || { say "فشل تركيب pip"; exit 1; }
+  pyw get-pip.py --no-warn-script-location -q || { say "فشل تركيب pip"; exit 1; }
 fi
-if ! as wine "$K/py/python.exe" -c "import MetaTrader5, numpy" 2>/dev/null; then
+if ! pyw -c "import MetaTrader5, numpy" >/dev/null; then
   say "عم ركّب مكتبة MetaTrader5..."
-  as wine "$K/py/python.exe" -m pip install -q --no-warn-script-location MetaTrader5 numpy || { say "فشل تركيب MetaTrader5"; exit 1; }
+  pyw -m pip install -q --no-warn-script-location MetaTrader5 numpy || { say "فشل تركيب MetaTrader5"; exit 1; }
 fi
 cp "$SRC/sitecustomize.py" "$K/py/sitecustomize.py"
 
