@@ -73,6 +73,7 @@
     <button data-t="news">📰 الأخبار</button>
     <button data-t="week">📊 الأرباح</button>
     <button data-t="cfg">⚙️ الإعدادات</button>
+    <button data-t="protect">🛡 الحماية</button>
     <button data-t="logs">📜 السجلات</button>
     <button data-t="acct">🔑 الحساب</button>
   </div>
@@ -80,12 +81,14 @@
   <!-- ===== الرئيسية ===== -->
   <section id="t-home">
     <div id="newsbar" class="newsbar hide"></div>
+    <div id="limitbar" class="newsbar hide" style="background:#3a1f22;border-color:#7f1d1d;color:#fecaca"></div>
     <div class="card">
       <div class="grid">
         <div class="kpi"><span>الرصيد</span><b id="bal">—</b></div>
         <div class="kpi"><span>الإيكويتي</span><b id="eq">—</b></div>
         <div class="kpi"><span>العائم هلق</span><b id="fl">—</b></div>
         <div class="kpi"><span>ربح اليوم (مسكّر)</span><b id="tpl">—</b></div>
+        <div class="kpi"><span>🛡 حد اليوم</span><b id="lim">—</b></div>
       </div>
     </div>
 
@@ -172,6 +175,30 @@
     </div>
   </section>
 
+  <section id="t-protect" class="hide">
+    <div class="card">
+      <div class="big">🛡 حد الخسارة اليومي</div>
+      <div class="sub">إذا خسارة اليوم (المسكّر مع العائم، من رصيد أول اليوم) وصلت الحد: بتوقف كل البوتات وبتنلغى أوامرهن المعلّقة لآخر اليوم، والصفقات المفتوحة بتضل بوقفها. تاني يوم بيرجعوا لحالهن.</div>
+      <label>الحد</label>
+      <select id="dpct"><option value="0">بلا حد يومي</option><option value="1">1% من الرصيد</option><option value="2">2% من الرصيد</option><option value="3">3% من الرصيد</option><option value="5">5% من الرصيد</option><option value="10">10% من الرصيد</option></select>
+      <div class="sub" id="dpctInfo" style="margin-top:6px"></div>
+    </div>
+    <div class="card">
+      <div class="big">📲 تنبيهات واتساب</div>
+      <div class="sub">بتوصلك رسالة: إذا صفقة خسرت أكتر من الرقم تحت، إذا وقف بوت أو MT5، إذا وقف التسكير السريع، إذا وصل حد اليوم، وملخص آخر اليوم (11:55 بالليل).</div>
+      <label>رقم الواتساب</label><input id="aphone" class="ltr" inputmode="tel">
+      <label>نبّهني إذا صفقة خسرت أكتر من ($)</label><input id="abig" class="ltr" type="number" min="1" step="1">
+      <div class="row" style="margin-top:10px">
+        <label class="row" style="margin:0;color:var(--fg)"><input type="checkbox" id="aon" style="width:auto"> التنبيهات شغّالة</label>
+        <label class="row" style="margin:0;color:var(--fg)"><input type="checkbox" id="asum" style="width:auto"> ملخص آخر اليوم</label>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row"><button class="go" id="saveProt">💾 حفظ</button><button id="testAlert">📲 ابعت رسالة تجربة</button></div>
+      <div id="msgProt" style="margin-top:8px;min-height:20px"></div>
+    </div>
+  </section>
+
   <!-- ===== السجلات ===== -->
   <section id="t-logs" class="hide">
     <div class="card"><div class="big">🎣 الكسر أ</div><pre id="strats"></pre></div>
@@ -216,6 +243,7 @@ function tab(t) {
   document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('act', x.dataset.t === t));
   document.querySelectorAll('main > section').forEach(s => s.classList.toggle('hide', s.id !== 't-' + t));
   if (t === 'cfg' && !cfgDirty) paintCfg();
+  if (t === 'protect') loadProt();
 }
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => tab(b.dataset.t));
 document.querySelectorAll('[data-goto]').forEach(a => a.onclick = e => { e.preventDefault(); tab(a.dataset.goto); });
@@ -281,6 +309,10 @@ function paint() {
   $('fl').textContent = money(L.profit); $('fl').className = cls(L.profit);
   $('tpl').textContent = money(L.today_pl); $('tpl').className = cls(L.today_pl);
   paintBots();
+  const R = L.risk || {};
+  $('lim').textContent = R.lim ? money(R.pl) + ' / -' + R.lim + '$' : 'بلا حد'; $('lim').className = R.lim && R.pl < 0 ? (R.pl <= -R.lim * 0.7 ? 'bad' : '') : '';
+  if (R.hit) { $('limitbar').textContent = `🛡 وصل حد الخسارة اليومي (${R.pct}% = ${R.lim}$) الساعة ${tm(R.hit.at)}: وقّفت البوتات لبكرا. إذا بدك ترجّعهن اليوم اكبس «▶ شغّل الكل».`; $('limitbar').classList.remove('hide'); }
+  else $('limitbar').classList.add('hide');
 
   // خبر قوي قريب
   const now = Date.now(), soon = (L.news || []).find(n => n.imp === 'High' && new Date(n.t) - now > -15 * 60e3 && new Date(n.t) - now < 60 * 60e3);
@@ -337,6 +369,21 @@ $('saveCfg').onclick = async () => {
   catch (e) { say(e.message, false, 'msgCfg'); }
   $('saveCfg').disabled = false;
 };
+
+// الحماية والتنبيهات
+async function loadProt() {
+  try { const r = await api('/api/kobot/protect');
+    $('dpct').value = String(r.risk.daily_pct || 0); $('aphone').value = r.alerts.phone || ''; $('abig').value = r.alerts.big_loss; $('aon').checked = !!r.alerts.on; $('asum').checked = !!r.alerts.summary; protInfo();
+  } catch (e) { say(e.message, false, 'msgProt'); }
+}
+function protInfo() { const p = Number($('dpct').value), b = S?.live?.risk?.start || S?.live?.balance; $('dpctInfo').textContent = p && b ? `يعني اليوم: بيوقف إذا الخسارة وصلت ${(b * p / 100).toFixed(2)}$ (رصيد أول اليوم ${Number(b).toFixed(2)}$).` : (p ? '' : 'بلا حد: البوتات بتضل تشتغل مهما خسرت باليوم.'); }
+$('dpct').onchange = protInfo;
+$('saveProt').onclick = async () => {
+  try { await api('/api/kobot/protect', { daily_pct: Number($('dpct').value), phone: $('aphone').value, big_loss: Number($('abig').value), alerts_on: $('aon').checked, summary: $('asum').checked });
+    say('✅ انحفظ. الحد بيتطبّق خلال ثواني.', true, 'msgProt'); }
+  catch (e) { say(e.message, false, 'msgProt'); }
+};
+$('testAlert').onclick = async () => { say('⏳ عم ابعت...', true, 'msgProt'); try { const r = await api('/api/kobot/alert-test', {}); say(r.ok ? '✅ انبعتت، شوف الواتساب.' : '⚠️ ما انبعتت (واتساب المنصة مو متصل؟).', r.ok, 'msgProt'); } catch (e) { say(e.message, false, 'msgProt'); } };
 
 async function load() {
   try { S = await api('/api/kobot/live'); }

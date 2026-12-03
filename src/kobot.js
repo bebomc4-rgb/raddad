@@ -5,6 +5,7 @@ import path from 'node:path';
 import { router } from './routes.js';
 import { DATA_DIR } from './config.js';
 import { HttpError } from './http.js';
+import { sendFromPlatform, adminPhone } from './notify.js';
 
 const D = path.join(DATA_DIR, 'kobot');
 const need = (c, s, m) => { if (!c) throw new HttpError(s, m); };
@@ -113,3 +114,82 @@ router.post('/api/kobot/cmd', async ctx => {
   }
   return { ok: true, result: null };
 });
+
+
+// ===== الحماية والتنبيهات (من تبويب الإعدادات) =====
+// risk.json: {daily_pct: 0|2|3|5} (kobot_feed.py بيطبّقو) — alerts.json: {on, phone, big_loss, summary}
+const rjs = (f, d) => { try { return JSON.parse(fs.readFileSync(path.join(D, f), 'utf8')); } catch { return d; } };
+const alertsCfg = () => ({ on: true, phone: adminPhone(), big_loss: 20, summary: true, ...rjs('alerts.json', {}) });
+router.get('/api/kobot/protect', ctx => { sup(ctx); return { risk: { daily_pct: 0, ...rjs('risk.json', {}) }, alerts: alertsCfg() }; });
+router.post('/api/kobot/protect', ctx => {
+  sup(ctx);
+  const b = ctx.body || {};
+  const pct = Number(b.daily_pct || 0);
+  need([0, 1, 2, 3, 5, 10].includes(pct), 400, 'اختار حد من القائمة');
+  const a = alertsCfg();
+  const al = { on: b.alerts_on !== undefined ? !!b.alerts_on : a.on, summary: b.summary !== undefined ? !!b.summary : a.summary,
+    phone: b.phone !== undefined ? String(b.phone).replace(/[^\d+]/g, '').slice(0, 16) : a.phone,
+    big_loss: b.big_loss !== undefined ? Math.max(1, Math.min(10000, Number(b.big_loss) || 20)) : a.big_loss };
+  need(al.phone.replace(/\D/g, '').length >= 9, 400, 'رقم الواتساب ناقص');
+  fs.mkdirSync(D, { recursive: true });
+  fs.writeFileSync(path.join(D, 'risk.json'), JSON.stringify({ daily_pct: pct }));
+  fs.writeFileSync(path.join(D, 'alerts.json'), JSON.stringify(al));
+  return { ok: true, risk: { daily_pct: pct }, alerts: al };
+});
+router.post('/api/kobot/alert-test', async ctx => { sup(ctx); const a = alertsCfg(); return { ok: await sendFromPlatform(a.phone, '🧪 تجربة تنبيهات بوت التداول — وصلت ✅') }; });
+
+// المراقب: كل 20 ث بيقرا live.json وrun.log وبيبعت واتساب لصاحب البوت (كل نوع تنبيه مرة كل 30 د بالكتير)
+const W = { seen: null, last: {}, stale: false, ea: true, eaSince: 0, runSize: null, summaryDay: rjs('alert_state.json', {}).summaryDay || null, hitDay: null };
+async function alert(kind, text, every = 30 * 60e3) {
+  const a = alertsCfg();
+  if (!a.on) return;
+  if (Date.now() - (W.last[kind] || 0) < every) return;
+  W.last[kind] = Date.now();
+  const ok = await sendFromPlatform(a.phone, text).catch(() => false);
+  console.log('[kobot-alert]', kind, ok ? 'sent' : 'FAILED');
+}
+const m2 = v => (v >= 0 ? '+' : '') + Number(v || 0).toFixed(2) + '$';
+async function watch() {
+  if (!fs.existsSync(path.join(D, 'login.json'))) return;
+  const live = rjs('live.json', null), off = fs.existsSync(path.join(D, 'off'));
+  if (!live || !live.at) return;
+  const age = (Date.now() - new Date(live.at)) / 1000;
+  // 1) اللوحة/MT5 واقفين
+  if (age > 180 && !W.stale) { W.stale = true; alert('stale', `⚠️ بوت التداول: MT5 أو البوت ما عم يرد من ${Math.round(age / 60)} دقيقة. إذا ما رجع لحالو خلال دقايق، شوف اللوحة.`); }
+  else if (age < 30 && W.stale) { W.stale = false; alert('back', '✅ بوت التداول رجع يشتغل.', 60e3); }
+  if (age > 60) return;
+  // 2) التسكير السريع (EA)
+  if (!live.ea) { if (!W.eaSince) W.eaSince = Date.now(); if (W.ea && Date.now() - W.eaSince > 120e3) { W.ea = false; alert('ea', '⚠️ التسكير السريع وحارس الربح (EA) واقفين. البوت بيكمّل بس أبطأ.'); } }
+  else { W.eaSince = 0; if (!W.ea) { W.ea = true; alert('ea_back', '✅ التسكير السريع (EA) رجع.', 60e3); } }
+  // 3) صفقة خسرت كتير
+  const a = alertsCfg(), today = live.today || [];
+  if (W.seen === null) W.seen = new Set(today.map(d => d.t));
+  for (const d of today) {
+    if (W.seen.has(d.t)) continue;
+    W.seen.add(d.t);
+    if (d.pl <= -a.big_loss) alert('loss_' + d.t, `🛑 صفقة خسرت ${m2(d.pl)} — ${d.sym} (${d.who}، لوت ${d.lot}).\nالرصيد: ${Number(live.balance).toFixed(2)}$ | اليوم: ${m2(live.today_pl)}`, 0);
+  }
+  // 4) حد الخسارة اليومي
+  const r = live.risk || {};
+  if (r.hit && W.hitDay !== r.day) { W.hitDay = r.day; alert('limit', `🛡 وصل حد الخسارة اليومي (${r.pct}% = ${r.lim}$): خسارة اليوم ${m2(r.hit.pl)}.\nوقّفت كل البوتات ولغيت الأوامر المعلّقة لبكرا. الصفقات المفتوحة بوقفها.`, 0); }
+  // 5) بوت وقع (من سجل التشغيل)
+  try {
+    const f = path.join(D, 'run.log'), sz = fs.statSync(f).size;
+    if (W.runSize !== null && sz > W.runSize) {
+      const fd = fs.openSync(f, 'r'), b = Buffer.alloc(Math.min(sz - W.runSize, 65536)); fs.readSync(fd, b, 0, b.length, W.runSize); fs.closeSync(fd);
+      const bad = b.toString('utf8').split('\n').filter(l => /وقع|MT5 وقف/.test(l));
+      if (bad.length && !off) alert('crash', '⚠️ بوت التداول: ' + bad.slice(-2).map(l => l.replace(/^\[[^\]]+\]\s*/, '')).join(' | ') + ' (رجّعتو لحالو).');
+    }
+    W.runSize = sz;
+  } catch {}
+  // 6) ملخص آخر اليوم (23:55 بتوقيت دمشق)
+  const dm = new Date(Date.now() + 3 * 3600e3), day = dm.toISOString().slice(0, 10);
+  if (a.summary && dm.getUTCHours() === 23 && dm.getUTCMinutes() >= 55 && W.summaryDay !== day) {
+    W.summaryDay = day;
+    try { fs.writeFileSync(path.join(D, 'alert_state.json'), JSON.stringify({ summaryDay: day })); } catch {}
+    const by = live.by_bot || {}, wk = (live.week || []).find(x => x.day === day) || {};
+    const rows = Object.keys(by).map(k => `• ${k}: ${m2(wk[k] ?? by[k])}`).join('\n');
+    alert('summary', `📊 ملخص اليوم (${day})\nالرصيد: ${Number(live.balance).toFixed(2)}$ | الإيكويتي: ${Number(live.equity).toFixed(2)}$\nربح اليوم: ${m2(r.pl ?? live.today_pl)} (${wk.n || live.today_n || 0} صفقة)\n${rows}\nمفتوحة هلق: ${(live.pos || []).length}`, 0);
+  }
+}
+if (fs.existsSync(D)) setInterval(() => { watch().catch(e => console.error('[kobot-alert]', e.message)); }, 20e3).unref?.();

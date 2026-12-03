@@ -438,6 +438,50 @@ def week():
     return WEEK[1]
 
 
+# ===== حد الخسارة اليومي (اختياري من اللوحة: data/kobot/risk.json {"daily_pct": 0|2|3|5}) =====
+DAYF, OFF = os.path.join(D, "day.json"), os.path.join(D, "off")
+
+
+def day_guard(a):
+    """يوم الوسيط: رصيد البداية، وإذا الخسارة (الإيكويتي − رصيد البداية) وصلت الحد ← وقف البوتات (off = limit:اليوم) مرة وحدة باليوم.
+    يوم جديد ← إذا الوقف كان من الحد، بترجع البوتات لحالها."""
+    day = datetime.fromtimestamp(time.time() + srv_off(), timezone.utc).strftime("%Y-%m-%d")
+    try:
+        with open(DAYF, encoding="utf-8") as h:
+            st = json.load(h)
+    except Exception:
+        st = {}
+    if st.get("day") != day:
+        st = dict(day=day, start=a.balance, hit=None)
+        try:
+            with open(OFF, encoding="utf-8") as h:
+                if h.read().startswith("limit:"):
+                    os.remove(OFF)                 # يوم جديد: الحد بيرجع من الصفر والبوتات بترجع تشتغل
+        except Exception:
+            pass
+        wjson(DAYF, st)
+    try:
+        with open(os.path.join(D, "risk.json"), encoding="utf-8") as h:
+            pct = float(json.load(h).get("daily_pct") or 0)
+    except Exception:
+        pct = 0.0
+    pl = round(a.equity - st["start"], 2)
+    lim = round(st["start"] * pct / 100, 2) if pct > 0 else None
+    if lim and pl <= -lim and not st.get("hit"):
+        st["hit"] = dict(at=datetime.now(timezone.utc).isoformat(), pl=pl, lim=lim)
+        wjson(DAYF, st)
+        with open(OFF, "w", encoding="utf-8") as h:
+            h.write("limit:" + day)                # run-bots.sh بيوقّف البوتات وبيلغي أوامرهن المعلّقة
+    return dict(day=day, start=st["start"], pl=pl, pct=pct, lim=lim, hit=st.get("hit"))
+
+
+def safe_guard(a):
+    try:
+        return day_guard(a)
+    except Exception as e:
+        return dict(err=repr(e)[:120])
+
+
 def main():
     last_cmd, ready, cfg_at = None, 0, None
     while not mt5.initialize():
@@ -479,7 +523,7 @@ def main():
                         ping_ms=tcp_ping(), ping_mt5=round((ti.ping_last or 0) / 1000, 1), api_ms=api_ms,
                         pos=pos, orders=ords, today=hist[-60:], today_pl=round(sum(h["pl"] for h in hist), 2),
                         today_n=len(hist), news=news(), cmd=last_cmd, ea=ea_alive(), ea_ver=ea_ver(), cfg=cfg_now(), cfg_at=cfg_at, syms=symbols(),
-                        by_bot=by_bot, week=week(), loop_ms=round((time.time() - t0) * 1000))
+                        by_bot=by_bot, week=week(), risk=safe_guard(a), loop_ms=round((time.time() - t0) * 1000))
             wjson(LIVE, live)
         except Exception as e:
             try:
