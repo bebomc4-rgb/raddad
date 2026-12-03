@@ -94,6 +94,7 @@ def _scfg():
         else:                                                         # أ
             _SC[1].update(lock_from=12.0, give_max=8.0)              # بعد ما يربح: الوقف بيلحق بمسافة هالمرّة × ATR (أقرب من 1.2)
     return _SC[1]
+STRADDLE_MAX_LOSS = 40.0 if "--b" in sys.argv else 15.0   # أقصى خسارة حقيقية للصفقة بالكسر (طلب صاحب البوت: أ 15$، ب 40$) ← اللوت بيصغر لحالو
 MAX_LOSS_USD = 40.0 if "--lab" in sys.argv else 10.0     # المختبر: الدهب بلوت 0.01 وقفو ممكن يوصل 25–35$
 MAX_TRADES_DAY = 6               # لكل استراتيجية على كل عملة باليوم
 MAX_OPEN = 6                     # أقصى صفقات مفتوحة لكل استراتيجية
@@ -362,6 +363,19 @@ class Runner:
             pass
         return round(max(LOT, min(v, getattr(info, "volume_max", v) or v)) / stp) * stp
 
+    def capped_lot(self, s, info, px, sl_d):
+        """لوت الكسر بحيث خسارة الوقف (بالدولار، باللوت الحقيقي) ما تتعدّى STRADDLE_MAX_LOSS. None = حتى أصغر لوت أكبر من الحد."""
+        lot = self.lot(s)
+        per_lot = abs(mt5.order_calc_profit(mt5.ORDER_TYPE_BUY, s, 1.0, px, px - sl_d) or 0.0)
+        if per_lot <= 0:
+            return None
+        stp = getattr(info, "volume_step", 0.01) or 0.01
+        vmin = getattr(info, "volume_min", 0.01) or 0.01
+        cap = np.floor(STRADDLE_MAX_LOSS / per_lot / stp + 1e-9) * stp
+        if cap < vmin:
+            return None
+        return round(min(lot, cap), 2)
+
     def sl_dist(self, s, a, k):
         """مسافة الوقف = k×ATR(M1)، وما بتطلع خسارة الصفقة فوق الحد."""
         d = a * k
@@ -516,14 +530,22 @@ class Runner:
             px = max(px, tk2.ask + minD) if d > 0 else min(px, tk2.bid - minD)
             o = have.get(typ)
             if o is None:
-                res = mt5.order_send(dict(action=mt5.TRADE_ACTION_PENDING, symbol=s, volume=self.lot(s), type=typ, price=round(px, dg),
+                vol = self.capped_lot(s, info, px, sl_d)
+                if vol is None:                                      # الوقف بعيد كتير حتى على أصغر لوت ← ما منحط أمر
+                    if time.time() - self.__dict__.setdefault("cap_said", {}).get(s, 0) > 900:
+                        self.cap_said[s] = time.time()
+                        self.say(f"⏸ {s} {self.name}: الوقف بعيد كتير (خسارة أصغر لوت أكبر من {STRADDLE_MAX_LOSS:g}$) — تخطّيت")
+                    continue
+                res = mt5.order_send(dict(action=mt5.TRADE_ACTION_PENDING, symbol=s, volume=vol, type=typ, price=round(px, dg),
                                           sl=round(px - d * sl_d, dg), tp=round(px + d * sl_d * _scfg()["tp_mult"], dg), magic=self.magic[s], comment="KO straddle",
                                           type_time=mt5.ORDER_TIME_GTC, type_filling=mt5.ORDER_FILLING_RETURN))
                 ok = res is not None and res.retcode == mt5.TRADE_RETCODE_DONE
                 if time.time() - self.st_said.get(s, 0) > (120 if ok else 900):   # الفشل (سوق مسكّر/رمز مقفول) ما بيعبّي السجل
                     self.st_said[s] = time.time()
-                    self.say(f"{'🎣' if ok else '⚠️'} {s}: {'Buy Stop' if d > 0 else 'Sell Stop'} على {round(px, dg)} | وقف {round(px - d * sl_d, dg)}"
+                    self.say(f"{'🎣' if ok else '⚠️'} {s}: {'Buy Stop' if d > 0 else 'Sell Stop'} {vol} على {round(px, dg)} | وقف {round(px - d * sl_d, dg)} (≈-{abs(mt5.order_calc_profit(mt5.ORDER_TYPE_BUY, s, vol, px, px - sl_d) or 0):.1f}$)"
                              + ("" if ok else f" — {getattr(res, 'retcode', None)} {getattr(res, 'comment', '')}"))
+            elif abs(mt5.order_calc_profit(mt5.ORDER_TYPE_BUY, s, o.volume_current, px, px - sl_d) or 0.0) > STRADDLE_MAX_LOSS * 1.05:
+                mt5.order_send(dict(action=mt5.TRADE_ACTION_REMOVE, order=o.ticket))   # الـATR كبر والخسارة صارت فوق الحد ← منشيلو وبينحط من جديد بلوت أصغر
             elif (px - o.price_open) * d > a * 0.3:                    # بيلحق السعر بس لما يبعد عنو (إذا السعر جايي لعندو منتركو يتفعّل)
                 mt5.order_send(dict(action=mt5.TRADE_ACTION_MODIFY, order=o.ticket, price=round(px, dg), sl=round(px - d * sl_d, dg), tp=round(px + d * sl_d * _scfg()["tp_mult"], dg),
                                     type_time=mt5.ORDER_TIME_GTC))
