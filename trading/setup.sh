@@ -9,9 +9,9 @@ SRC=/opt/raddad/trading
 mkdir -p "$D" "$K"
 chown raddad:raddad "$D" "$K"
 exec >>"$D/setup.log" 2>&1
-exec 9>"$D/.setup.lock"; flock -n 9 || { echo "[$(date -Is)] setup already running"; exit 0; }
+exec 9>"$D/.setup2.lock"; flock -n 9 || { echo "[$(date -Is)] setup already running"; exit 0; }
 say() { echo "[$(date -Is)] $*"; echo "$*" > "$D/stage.txt"; chown raddad:raddad "$D/stage.txt"; }
-as() { sudo -u raddad env HOME="$K" WINEPREFIX="$K/wine" WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 "$@"; }
+as() { sudo -u raddad env HOME="$K" WINEPREFIX="$K/wine" WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 "$@" 9>&-; }   # 9>&-: wineserver ما بيمسك القفل
 # بايثون ويندوز جوّا Wine بيوقع («init_sys_streams: Invalid handle») إذا الدخل/الخرج /dev/null أو ملف ← منعطيه pipes
 pyw() { true | as wine "$K/py/python.exe" "$@" 2>&1 | cat; return "${PIPESTATUS[1]}"; }
 
@@ -96,5 +96,5 @@ if [ ! -s "$D/login.json" ]; then
   exit 0
 fi
 systemctl enable kobot-bots >/dev/null 2>&1
-systemctl restart kobot-bots
+systemctl restart kobot-bots 9>&-
 say "شغّال ✅"
