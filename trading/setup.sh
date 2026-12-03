@@ -14,6 +14,7 @@ for p in $(pgrep -f '/opt/raddad/trading/setup.sh'); do
   [ "$p" = "$$" ] && continue
   echo "[$(date -Is)] killing stuck setup $p"; pkill -KILL -P "$p" 2>/dev/null; kill -KILL "$p" 2>/dev/null
 done
+systemctl stop kobot-bots 2>/dev/null   # وإلا systemd بيرجّعها بنص التركيب (بعد 30 ث) و wineserver -k تبعها بيقتل البناء وMT5
 sudo -u raddad env HOME=/opt/kobot WINEPREFIX=/opt/kobot/wine wineserver -k 2>/dev/null; pkill -KILL -u raddad -f "python.exe|wineserver|mt5setup|terminal64" 2>/dev/null
 sleep 1
 exec 9>"$D/.setup3.lock"; flock -n 9 || { echo "[$(date -Is)] setup already running"; exit 0; }
