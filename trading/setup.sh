@@ -11,6 +11,7 @@ chown raddad:raddad "$D" "$K"
 exec >>"$D/setup.log" 2>&1
 exec 9>"$D/.setup2.lock"; flock -n 9 || { echo "[$(date -Is)] setup already running"; exit 0; }
 say() { echo "[$(date -Is)] $*"; echo "$*" > "$D/stage.txt"; chown raddad:raddad "$D/stage.txt"; }
+echo "[$(date -Is)] start (pid $$)"
 as() { sudo -u raddad env HOME="$K" WINEPREFIX="$K/wine" WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 "$@" 9>&-; }   # 9>&-: wineserver ما بيمسك القفل
 # بايثون ويندوز جوّا Wine بيوقع («init_sys_streams: Invalid handle») إذا الدخل/الخرج /dev/null أو ملف ← منعطيه pipes
 pyw() { true | as wine "$K/py/python.exe" "$@" 2>&1 | cat; return "${PIPESTATUS[1]}"; }
@@ -38,11 +39,12 @@ if ! command -v wine >/dev/null || ! command -v Xvfb >/dev/null || ! command -v 
 fi
 
 # 2) خدمات systemd (حدود الرام والمعالج)
+echo "[$(date -Is)] units"
 for u in kobot.slice kobot-xvfb.service kobot-bots.service; do
   cmp -s "$SRC/$u" "/etc/systemd/system/$u" || { cp "$SRC/$u" /etc/systemd/system/; CH=1; }
 done
 [ "${CH:-0}" = 1 ] && systemctl daemon-reload
-systemctl start kobot-xvfb
+timeout 60 systemctl start kobot-xvfb; echo "[$(date -Is)] xvfb rc=$?"
 sleep 2
 
 # 3) Wine prefix
@@ -95,6 +97,7 @@ if [ ! -s "$D/login.json" ]; then
   say "جاهز ✅ — ناطر بيانات حساب MT5 من صفحة /kobot.html"
   exit 0
 fi
+echo "[$(date -Is)] starting bots"
 systemctl enable kobot-bots >/dev/null 2>&1
-systemctl restart kobot-bots 9>&-
+timeout 60 systemctl restart --no-block kobot-bots 9>&-
 say "شغّال ✅"
