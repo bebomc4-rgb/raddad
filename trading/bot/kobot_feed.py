@@ -59,6 +59,56 @@ def close_pos(p):
     return False
 
 
+# EA KO_Fast جوّا MT5: بيبعت كل التسكيرات سوا (async). إذا مو شغّال منرجع للطريقة العادية (وحدة ورا التانية)
+COMMON = os.path.join(os.environ.get("APPDATA") or r"C:\users\raddad\AppData\Roaming", "MetaQuotes", "Terminal", "Common", "Files")
+
+
+def ea_alive():
+    try:
+        with open(os.path.join(COMMON, "ko_hb.txt")) as h:
+            return time.time() - int(h.read().strip() or 0) < 5
+    except Exception:
+        return False
+
+
+def ea_close(what, bot, ticket, targets):
+    """بيبعت الأمر للـ EA وبينطر لحد ما تختفي الصفقات (لحد 3 ث). بيرجّع (عدد المسكّرة، الخطأ) أو None إذا ما رد."""
+    cid = "%d" % (time.time() * 1000)
+    try:
+        os.remove(os.path.join(COMMON, "ko_res.txt"))
+    except Exception:
+        pass
+    tmp = os.path.join(COMMON, "ko_cmd.tmp")
+    with open(tmp, "w") as h:
+        h.write("%s|%s|%s|%s" % (cid, what, bot or "", ticket or 0))
+    os.replace(tmp, os.path.join(COMMON, "ko_cmd.txt"))
+    end, got = time.time() + 1.0, None
+    while time.time() < end:
+        try:
+            with open(os.path.join(COMMON, "ko_res.txt")) as h:
+                f = h.read().strip().split("|")
+            if f[0] == cid:
+                got = f
+                break
+        except Exception:
+            pass
+        time.sleep(0.01)
+    if got is None:
+        try:
+            os.remove(os.path.join(COMMON, "ko_cmd.txt"))
+        except Exception:
+            pass
+        return None
+    end = time.time() + 3
+    while time.time() < end:
+        still = {p.ticket for p in mt5.positions_get() or []} & targets
+        if not still:
+            break
+        time.sleep(0.02)
+    err = ("EA", got[3]) if got[2] != "0" else None
+    return len(targets - ({p.ticket for p in mt5.positions_get() or []} & targets)), err
+
+
 def bot_of(m):
     if 1000000 <= m < 2000000:
         return "B"
@@ -95,6 +145,28 @@ def _run_cmd(c):
     mine = lambda m: is_ko(m) and (bot is None or bot_of(m) == bot)
     if c.get("by") == "retry":               # إعادة المحاولة بتلغي أوامر البوتات الواقفة بس (مو بوت رجّعتو تشغّلو بعدين)
         mine = lambda m, f=mine: f(m) and not wanted(bot_of(m))
+    if what in ("close_all", "close_win", "close_lose", "close_manual", "close_ticket") and ea_alive():
+        tk_ = int(c.get("t") or 0)
+        tg = set()
+        for p in mt5.positions_get() or []:
+            if what == "close_ticket":
+                ok_ = p.ticket == tk_
+            elif what == "close_manual":
+                ok_ = not is_ko(p.magic)
+            else:
+                ok_ = mine(p.magic) and (what == "close_all" or (what == "close_win" and p.profit > 0) or (what == "close_lose" and p.profit < 0))
+            if ok_:
+                tg.add(p.ticket)
+        r_ = ea_close(what, bot, tk_, tg) if tg else (0, None)
+        if r_ is not None:
+            res["closed"], res["via"] = r_[0], "⚡ EA"
+            if r_[1]:
+                res["err"] = r_[1]
+            if len(tg) > r_[0]:
+                res["left"] = len(tg) - r_[0]
+            if what != "close_all":
+                return res
+            what = "cancel_orders"                # close_all: الصفقات تسكّرت، بقي الأوامر المعلّقة
     if what == "close_manual":               # زر «سكّر اليدوي»: الصفقات يلي مو من البوت
         res["closed"] = sum(close_pos(p) for p in mt5.positions_get() or [] if not is_ko(p.magic))
         left = [p for p in mt5.positions_get() or [] if not is_ko(p.magic)]
@@ -252,7 +324,7 @@ def main():
                         connected=bool(ti.connected), trade_allowed=bool(ti.trade_allowed),
                         ping_ms=tcp_ping(), ping_mt5=round((ti.ping_last or 0) / 1000, 1), api_ms=api_ms,
                         pos=pos, orders=ords, today=hist[-60:], today_pl=round(sum(h["pl"] for h in hist), 2),
-                        today_n=len(hist), news=news(), cmd=last_cmd, loop_ms=round((time.time() - t0) * 1000))
+                        today_n=len(hist), news=news(), cmd=last_cmd, ea=ea_alive(), loop_ms=round((time.time() - t0) * 1000))
             wjson(LIVE, live)
         except Exception as e:
             try:

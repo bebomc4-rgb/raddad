@@ -19,7 +19,8 @@ python3 - "$INI" <<'P'
 import json, sys
 c = json.load(open("/opt/raddad/data/kobot/login.json"))
 ini = ("[Common]\r\nLogin=%s\r\nPassword=%s\r\nServer=%s\r\nKeepPrivate=1\r\nNewsEnable=0\r\n"
-       "[Experts]\r\nAllowLiveTrading=1\r\nAllowDllImport=1\r\nEnabled=1\r\nAccount=0\r\nProfile=0\r\n") % (c["login"], c["password"], c["server"])
+       "[Experts]\r\nAllowLiveTrading=1\r\nAllowDllImport=1\r\nEnabled=1\r\nAccount=0\r\nProfile=0\r\n"
+       "[StartUp]\r\nExpert=KO_Fast\r\nSymbol=EURUSD\r\nPeriod=M1\r\n") % (c["login"], c["password"], c["server"])   # EA التسكير السريع على شارت
 open(sys.argv[1], "w", encoding="utf-16").write(ini)
 P
 chmod 600 "$INI"

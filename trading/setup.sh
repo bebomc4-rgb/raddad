@@ -117,6 +117,20 @@ if [ ! -f "$MT" ]; then
   [ -f "$MT" ] || { say "فشل تركيب MetaTrader 5"; exit 1; }
 fi
 
+# 5ب) KO_Fast.mq5: EA بيسكّر كل الصفقات سوا (OrderSendAsync) — منبنيه بـ MetaEditor بكل مجلد MQL5 (التثبيت والـ AppData)
+if [ -f "$SRC/KO_Fast.mq5" ]; then
+  ME='C:\Program Files\MetaTrader 5\metaeditor64.exe'
+  for ex in "$K/wine/drive_c/Program Files/MetaTrader 5/MQL5/Experts" "$K"/wine/drive_c/users/*/AppData/Roaming/MetaQuotes/Terminal/*/MQL5/Experts; do
+    [ -d "$ex" ] || continue
+    if ! cmp -s "$SRC/KO_Fast.mq5" "$ex/KO_Fast.mq5" || [ ! -f "$ex/KO_Fast.ex5" ]; then
+      cp -f "$SRC/KO_Fast.mq5" "$ex/KO_Fast.mq5"; rm -f "$ex/KO_Fast.ex5"; chown raddad:raddad "$ex/KO_Fast.mq5"
+      W=$(as winepath -w "$ex/KO_Fast.mq5" 2>/dev/null)
+      true | as timeout -k 5 180 wine "$ME" /compile:"$W" /log 2>/dev/null | cat >/dev/null
+      echo "[$(date -Is)] KO_Fast compile in $ex: $([ -f "$ex/KO_Fast.ex5" ] && echo OK || echo FAIL) $(iconv -f UTF-16LE -t UTF-8 "$ex/KO_Fast.log" 2>/dev/null | tr -d '\r' | grep -iE 'result|error' | tail -2 | tr '\n' ' ')"
+    fi
+  done
+fi
+
 # 6) نسخة البوت: الكود بيتحدّث دايماً، وملفات الحالة (json) ما بتنكتب فوقها
 mkdir -p "$K/bot/logs"
 cp -f "$SRC"/bot/*.py "$K/bot/"
