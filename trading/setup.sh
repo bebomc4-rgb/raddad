@@ -21,7 +21,7 @@ say() { echo "[$(date -Is)] $*"; echo "$*" > "$D/stage.txt"; chown raddad:raddad
 echo "[$(date -Is)] start (pid $$)"
 as() { sudo -u raddad env HOME="$K" WINEPREFIX="$K/wine" WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 "$@" 9>&-; }   # 9>&-: wineserver ما بيمسك القفل
 # بايثون ويندوز جوّا Wine بيوقع («init_sys_streams: Invalid handle») إذا الدخل/الخرج /dev/null أو ملف ← منعطيه pipes
-pyw() { true | as timeout -k 5 300 wine "$K/py/python.exe" "$@" 2>&1 | cat; return "${PIPESTATUS[1]}"; }
+pyw() { true | timeout -k 5 600 sudo -u raddad env HOME="$K" WINEPREFIX="$K/wine" WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 PIP_DISABLE_PIP_VERSION_CHECK=1 wine "$K/py/python.exe" "$@" 9>&- 2>&1 | cat; return "${PIPESTATUS[1]}"; }
 
 if [ -f "$D/off" ]; then
   systemctl stop kobot-bots kobot-xvfb 2>/dev/null; systemctl disable kobot-bots 2>/dev/null
@@ -76,9 +76,6 @@ fi
 as wineserver -p </dev/null >/dev/null 2>&1
 as wineboot -u </dev/null >/dev/null 2>&1 || true
 echo "[$(date -Is)] diag: processes"; ps -eo pid,user,etime,args | grep -iE "wine|\.exe|Xvfb" | grep -v grep | cut -c1-160
-echo "[$(date -Is)] diag: python print"
-true | timeout -k 5 40 sudo -u raddad env HOME="$K" WINEPREFIX="$K/wine" WINEDEBUG=err+all WINEARCH=win64 DISPLAY=:99 wine "$K/py/python.exe" -S -c "print('py-ok-S')" 9>&- 2>&1 | cat | tail -15; echo "rc=${PIPESTATUS[1]}"
-true | timeout -k 5 40 sudo -u raddad env HOME="$K" WINEPREFIX="$K/wine" WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 wine "$K/py/python.exe" -c "print('py-ok-site')" 9>&- 2>&1 | cat | tail -5; echo "rc=${PIPESTATUS[1]}"
 echo "[$(date -Is)] pip check"
 if ! pyw -m pip --version >/dev/null; then
   say "عم ركّب pip..."
