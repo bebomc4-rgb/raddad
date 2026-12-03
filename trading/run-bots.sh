@@ -43,7 +43,8 @@ stop() { local g="${PG[$1]:-}"; [ -n "$g" ] || return 0
 want() { [ -f "$L/off" ] && return 1; [ -f "$L/bots.json" ] || return 0; ! grep -Eq "\"$1\": *0" "$L/bots.json"; }
 declare -A PG=() ARGS=() LOGF=() LAST=()
 ARGS[A]="strategies_bot.py all";            LOGF[A]=strats.log
-ARGS[B]="strategies_bot.py all XAUUSD --b"; LOGF[B]=straddle_b.log
+bsym() { grep -o '"B": *"[A-Z0-9.]*"' /opt/kobot/bot/straddle_mode.json 2>/dev/null | grep -o '[A-Z0-9.]*"$' | tr -d '"'; }   # رمز الكسر ب من اللوحة
+BS=$(bsym); ARGS[B]="strategies_bot.py all ${BS:-XAUUSD} --b"; LOGF[B]=straddle_b.log
 ARGS[hunter]="hunter_bot.py";               LOGF[hunter]=hunter.log
 echo "[$(date -Is)] start" >> "$L/run.log"
 start feed feed.log kobot_feed.py
@@ -53,6 +54,8 @@ while sleep 2; do
   pgrep -u "$(id -u)" -f terminal64.exe >/dev/null || { echo "[$(date -Is)] MT5 وقف — إعادة تشغيل الكل" >> "$L/run.log"; for b in A B hunter feed; do stop "$b"; done; exit 1; }
   alive feed || { echo "[$(date -Is)] feed وقع — رجّعتو" >> "$L/run.log"; start feed feed.log kobot_feed.py; }
   now=$(date +%s)
+  nb=$(bsym); if [ -n "$nb" ] && [ "$nb" != "$BS" ]; then   # تغيّر رمز ب من اللوحة ← منعيد تشغيل ب لحالو
+    echo "[$(date -Is)] الكسر ب: $BS ← $nb" >> "$L/run.log"; BS=$nb; ARGS[B]="strategies_bot.py all $BS --b"; stop B; LAST[B]=0; fi
   for b in A B hunter; do
     if want "$b"; then
       if ! alive "$b" && [ $((now - ${LAST[$b]:-0})) -ge 20 ]; then

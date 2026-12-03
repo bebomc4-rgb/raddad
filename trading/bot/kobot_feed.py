@@ -267,7 +267,7 @@ def do_cmd():
 
 def has_cmd():
     try:
-        return any(f.startswith("cmd") and f.endswith(".json") and f != "cmd_result.json" for f in os.listdir(D))
+        return any((f.startswith("cmd") and f.endswith(".json") and f != "cmd_result.json") or f == "cfg_req.json" for f in os.listdir(D))
     except Exception:
         return False
 
@@ -312,8 +312,134 @@ def news():
     return out[:25]
 
 
+# ===== لوحة التحكم: إعدادات البوتات (العملات، اللوت، أقصى خسارة) =====
+CFG_REQ = os.path.join(D, "cfg_req.json")
+
+
+def rj(name, d):
+    try:
+        with open(os.path.join(HERE, name), encoding="utf-8") as h:
+            return json.load(h)
+    except Exception:
+        return d
+
+
+def wj(name, obj):
+    wjson(os.path.join(HERE, name), obj)
+
+
+def cfg_now():
+    sm, sc, al, mp = rj("straddle_mode.json", {}), rj("straddle_cfg.json", {}), rj("allowed_symbols.json", {}), rj("manual_pairs.json", {})
+    a_syms = [x for x in ([sm.get("A")] + list(sm.get("A_more") or [])) if x]
+    a_syms = [x for x in a_syms if x in (mp.get("straddle") or a_syms)]
+    return dict(A=dict(syms=a_syms, lot=sc.get("lot_A", 0.03), max_loss=sc.get("max_loss_A", 15.0)),
+                B=dict(sym=sm.get("B") or "", lot=sc.get("lot_B", 0.17), max_loss=sc.get("max_loss_B", 40.0)),
+                hunter=dict(syms=list(al.get("hunter_only") or [])))
+
+
+def num(v, lo, hi, d):
+    try:
+        return round(min(hi, max(lo, float(v))), 2)
+    except Exception:
+        return d
+
+
+def apply_cfg():
+    """بيطبّق cfg_req.json (من اللوحة) على ملفات البوت. البوتات بتقراها لحالها (الكسر خلال 30 ث، الصياد والعملات خلال ثواني)."""
+    try:
+        with open(CFG_REQ, encoding="utf-8") as h:
+            r = json.load(h)
+        os.remove(CFG_REQ)
+    except Exception:
+        return None
+    cur, known = cfg_now(), set(SYMS[1] or [])
+    ok = lambda xs: [x for x in dict.fromkeys(str(y).upper() for y in xs or []) if not known or x in known]
+    A, B, H = r.get("A") or {}, r.get("B") or {}, r.get("hunter") or {}
+    a_syms = ok(A.get("syms", cur["A"]["syms"]))
+    b_sym = (ok([B.get("sym", cur["B"]["sym"])]) or [""])[0] if B.get("sym", cur["B"]["sym"]) else ""
+    sc = rj("straddle_cfg.json", {})
+    sc.update(lot_A=num(A.get("lot"), 0.01, 1.0, cur["A"]["lot"]), max_loss_A=num(A.get("max_loss"), 1, 500, cur["A"]["max_loss"]),
+              lot_B=num(B.get("lot"), 0.01, 1.0, cur["B"]["lot"]), max_loss_B=num(B.get("max_loss"), 1, 500, cur["B"]["max_loss"]))
+    wj("straddle_cfg.json", sc)
+    sm = rj("straddle_mode.json", {})
+    first = "XAUUSD" if "XAUUSD" in a_syms else (a_syms[0] if a_syms else "")
+    sm.update(A=first, A_more=[x for x in a_syms if x != first], B=b_sym)
+    wj("straddle_mode.json", sm)
+    mp = rj("manual_pairs.json", {})
+    mp["straddle"] = a_syms
+    wj("manual_pairs.json", mp)
+    al = rj("allowed_symbols.json", {})
+    al.setdefault("only", {})["straddle"] = sorted(set(a_syms) | ({b_sym} if b_sym else set()))
+    if "syms" in H:
+        al["hunter_only"] = ok(H["syms"])
+    wj("allowed_symbols.json", al)
+    return datetime.now(timezone.utc).isoformat()
+
+
+SYMS = [0.0, []]
+
+
+def symbols():
+    if time.time() - SYMS[0] > 300 or not SYMS[1]:
+        SYMS[0] = time.time()
+        try:
+            import kosyms
+            SYMS[1] = list(kosyms.active(mt5))
+        except Exception:
+            pass
+    return SYMS[1]
+
+
+_OFF = [0.0, 7200]
+
+
+def srv_off():
+    """فرق وقت سيرفر الوسيط عن UTC (MetaQuotes = EET: +2 شتوي، +3 صيفي). أوقات MT5 بتجي بتوقيت السيرفر."""
+    if time.time() - _OFF[0] > 300:
+        _OFF[0] = time.time()
+        try:
+            best = max((mt5.symbol_info_tick(x).time for x in ("EURUSD", "XAUUSD", "USDJPY") if mt5.symbol_info_tick(x)), default=0)
+            o = round((best - time.time()) / 1800) * 1800
+            if best and 0 <= o <= 4 * 3600 and abs(best - o - time.time()) < 120:   # بس إذا السوق مفتوح (التيك جديد)
+                _OFF[1] = o
+        except Exception:
+            pass
+    return _OFF[1]
+
+
+def utc_iso(t):
+    return datetime.fromtimestamp(t - srv_off(), timezone.utc).isoformat()
+
+
+DAM = 3 * 3600                     # توقيت دمشق للأيام
+WEEK = [0.0, []]
+
+
+def week():
+    """آخر 7 أيام: ربح كل يوم لكل بوت (بتوقيت دمشق). كل دقيقة."""
+    if time.time() - WEEK[0] < 60:
+        return WEEK[1]
+    WEEK[0] = time.time()
+    try:
+        now = datetime.now(timezone.utc)
+        ds = mt5.history_deals_get(datetime.fromtimestamp(now.timestamp() - 8 * 86400, timezone.utc), now) or []
+        days = {}
+        for d in ds:
+            if d.entry not in (1, 3) or d.type not in (0, 1):
+                continue
+            k = datetime.fromtimestamp(d.time - srv_off() + DAM, timezone.utc).strftime("%Y-%m-%d")   # وقت السيرفر ← UTC ← دمشق
+            row = days.setdefault(k, {})
+            w = who(d.magic)
+            row[w] = round(row.get(w, 0.0) + d.profit + d.commission + d.swap, 2)
+            row["n"] = row.get("n", 0) + 1
+        WEEK[1] = [dict(day=k, **v) for k, v in sorted(days.items(), reverse=True)[:7]]
+    except Exception:
+        pass
+    return WEEK[1]
+
+
 def main():
-    last_cmd, ready = None, 0
+    last_cmd, ready, cfg_at = None, 0, None
     while not mt5.initialize():
         time.sleep(10)
     while True:
@@ -328,16 +454,22 @@ def main():
                 ready = ready or time.time()
             if ready and time.time() - ready > 15:   # ننطر MT5 يتزامن مع الوسيط (وإلا orders_get بترجع فاضية والإلغاء بيضيع)
                 last_cmd = do_cmd() or last_cmd
+                cfg_at = apply_cfg() or cfg_at
             pos = [dict(t=p.ticket, sym=p.symbol, who=who(p.magic), side="شراء" if p.type == 0 else "بيع", lot=p.volume,
                         open=p.price_open, cur=p.price_current, sl=p.sl, tp=p.tp, pl=round(p.profit + p.swap, 2),
-                        since=datetime.fromtimestamp(p.time, timezone.utc).isoformat())
+                        since=utc_iso(p.time))
                    for p in mt5.positions_get() or []]
             ords = [dict(t=o.ticket, sym=o.symbol, who=who(o.magic), type=o.type, lot=o.volume_current, price=o.price_open)
                     for o in mt5.orders_get() or []]
             day0 = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
             deals = [d for d in (mt5.history_deals_get(day0, datetime.now(timezone.utc)) or []) if d.entry in (1, 3) and d.type in (0, 1)]
             hist = [dict(t=d.ticket, sym=d.symbol, who=who(d.magic), lot=d.volume, pl=round(d.profit + d.commission + d.swap, 2),
-                         at=datetime.fromtimestamp(d.time, timezone.utc).isoformat()) for d in deals]
+                         at=utc_iso(d.time)) for d in deals]
+            by_bot = {}
+            for h in hist:
+                by_bot[h["who"]] = round(by_bot.get(h["who"], 0.0) + h["pl"], 2)
+            for p in pos:
+                by_bot.setdefault(p["who"], 0.0)
             t1 = time.time()
             mt5.symbol_info_tick("XAUUSD")
             api_ms = round((time.time() - t1) * 1000, 1)
@@ -346,7 +478,8 @@ def main():
                         connected=bool(ti.connected), trade_allowed=bool(ti.trade_allowed),
                         ping_ms=tcp_ping(), ping_mt5=round((ti.ping_last or 0) / 1000, 1), api_ms=api_ms,
                         pos=pos, orders=ords, today=hist[-60:], today_pl=round(sum(h["pl"] for h in hist), 2),
-                        today_n=len(hist), news=news(), cmd=last_cmd, ea=ea_alive(), ea_ver=ea_ver(), loop_ms=round((time.time() - t0) * 1000))
+                        today_n=len(hist), news=news(), cmd=last_cmd, ea=ea_alive(), ea_ver=ea_ver(), cfg=cfg_now(), cfg_at=cfg_at, syms=symbols(),
+                        by_bot=by_bot, week=week(), loop_ms=round((time.time() - t0) * 1000))
             wjson(LIVE, live)
         except Exception as e:
             try:

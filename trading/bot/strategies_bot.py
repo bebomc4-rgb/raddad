@@ -93,8 +93,14 @@ def _scfg():
             _SC[1].update(lock_from=25.0, give_max=15.0)
         else:                                                         # أ
             _SC[1].update(lock_from=12.0, give_max=8.0)              # بعد ما يربح: الوقف بيلحق بمسافة هالمرّة × ATR (أقرب من 1.2)
+        k = "B" if SB_B else "A"                                      # من لوحة التحكم: اللوت وأقصى خسارة للصفقة
+        try:
+            _SC[1]["lot"] = min(1.0, max(0.01, float(d.get("lot_" + k, 0.17 if SB_B else 0.03))))
+            _SC[1]["max_loss"] = min(500.0, max(1.0, float(d.get("max_loss_" + k, 40.0 if SB_B else 15.0))))
+        except Exception:
+            _SC[1]["lot"], _SC[1]["max_loss"] = (0.17, 40.0) if SB_B else (0.03, 15.0)
     return _SC[1]
-STRADDLE_MAX_LOSS = 40.0 if "--b" in sys.argv else 15.0   # أقصى خسارة حقيقية للصفقة بالكسر (طلب صاحب البوت: أ 15$، ب 40$) ← اللوت بيصغر لحالو
+# أقصى خسارة حقيقية للصفقة بالكسر واللوت: straddle_cfg.json (lot_A/lot_B، max_loss_A/max_loss_B) من لوحة التحكم — الافتراضي أ 0.03/15$، ب 0.17/40$
 MAX_LOSS_USD = 40.0 if "--lab" in sys.argv else 10.0     # المختبر: الدهب بلوت 0.01 وقفو ممكن يوصل 25–35$
 MAX_TRADES_DAY = 6               # لكل استراتيجية على كل عملة باليوم
 MAX_OPEN = 6                     # أقصى صفقات مفتوحة لكل استراتيجية
@@ -311,7 +317,7 @@ class Runner:
         if self.key == "straddle":                                  # وضع أ/ب
             sm = _j(os.path.join(HERE, "straddle_mode.json"), {}) or {}
             if sm.get("B" if SB_B else "A") == s or (not SB_B and s in (sm.get("A_more") or [])):
-                return 0.17 if SB_B else 0.03
+                return _scfg()["lot"]
         """المختبر: الرابح بياخد لوت أكبر (lab_lot.json)، الحسابات (وقف/هدف) بتضل بنفس النسبة."""
         fx = self.__dict__.setdefault("_fx", [0.0, {}])          # لوت ثابت بطلب صاحب البوت (allowed_symbols → fixed_lot)
         if time.time() - fx[0] > 30:
@@ -364,14 +370,14 @@ class Runner:
         return round(max(LOT, min(v, getattr(info, "volume_max", v) or v)) / stp) * stp
 
     def capped_lot(self, s, info, px, sl_d):
-        """لوت الكسر بحيث خسارة الوقف (بالدولار، باللوت الحقيقي) ما تتعدّى STRADDLE_MAX_LOSS. None = حتى أصغر لوت أكبر من الحد."""
+        """لوت الكسر بحيث خسارة الوقف (بالدولار، باللوت الحقيقي) ما تتعدّى max_loss (straddle_cfg). None = حتى أصغر لوت أكبر من الحد."""
         lot = self.lot(s)
         per_lot = abs(mt5.order_calc_profit(mt5.ORDER_TYPE_BUY, s, 1.0, px, px - sl_d) or 0.0)
         if per_lot <= 0:
             return None
         stp = getattr(info, "volume_step", 0.01) or 0.01
         vmin = getattr(info, "volume_min", 0.01) or 0.01
-        cap = np.floor(STRADDLE_MAX_LOSS / per_lot / stp + 1e-9) * stp
+        cap = np.floor(_scfg()["max_loss"] / per_lot / stp + 1e-9) * stp
         if cap < vmin:
             return None
         return round(min(lot, cap), 2)
@@ -534,7 +540,7 @@ class Runner:
                 if vol is None:                                      # الوقف بعيد كتير حتى على أصغر لوت ← ما منحط أمر
                     if time.time() - self.__dict__.setdefault("cap_said", {}).get(s, 0) > 900:
                         self.cap_said[s] = time.time()
-                        self.say(f"⏸ {s} {self.name}: الوقف بعيد كتير (خسارة أصغر لوت أكبر من {STRADDLE_MAX_LOSS:g}$) — تخطّيت")
+                        self.say(f"⏸ {s} {self.name}: الوقف بعيد كتير (خسارة أصغر لوت أكبر من {_scfg()['max_loss']:g}$) — تخطّيت")
                     continue
                 res = mt5.order_send(dict(action=mt5.TRADE_ACTION_PENDING, symbol=s, volume=vol, type=typ, price=round(px, dg),
                                           sl=round(px - d * sl_d, dg), tp=round(px + d * sl_d * _scfg()["tp_mult"], dg), magic=self.magic[s], comment="KO straddle",
@@ -544,7 +550,7 @@ class Runner:
                     self.st_said[s] = time.time()
                     self.say(f"{'🎣' if ok else '⚠️'} {s}: {'Buy Stop' if d > 0 else 'Sell Stop'} {vol} على {round(px, dg)} | وقف {round(px - d * sl_d, dg)} (≈-{abs(mt5.order_calc_profit(mt5.ORDER_TYPE_BUY, s, vol, px, px - sl_d) or 0):.1f}$)"
                              + ("" if ok else f" — {getattr(res, 'retcode', None)} {getattr(res, 'comment', '')}"))
-            elif abs(mt5.order_calc_profit(mt5.ORDER_TYPE_BUY, s, o.volume_current, px, px - sl_d) or 0.0) > STRADDLE_MAX_LOSS * 1.05:
+            elif abs(mt5.order_calc_profit(mt5.ORDER_TYPE_BUY, s, o.volume_current, px, px - sl_d) or 0.0) > _scfg()["max_loss"] * 1.05:
                 mt5.order_send(dict(action=mt5.TRADE_ACTION_REMOVE, order=o.ticket))   # الـATR كبر والخسارة صارت فوق الحد ← منشيلو وبينحط من جديد بلوت أصغر
             elif (px - o.price_open) * d > a * 0.3:                    # بيلحق السعر بس لما يبعد عنو (إذا السعر جايي لعندو منتركو يتفعّل)
                 mt5.order_send(dict(action=mt5.TRADE_ACTION_MODIFY, order=o.ticket, price=round(px, dg), sl=round(px - d * sl_d, dg), tp=round(px + d * sl_d * _scfg()["tp_mult"], dg),

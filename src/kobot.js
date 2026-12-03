@@ -76,6 +76,28 @@ router.post('/api/kobot/bots', ctx => {
 });
 
 // أوامر فورية: سكّر الكل / الرابح / الخاسر، أو الغي الأوامر المعلّقة (بس صفقات البوت، مو اليدوي)
+// إعدادات البوتات من اللوحة: عملات الكسر أ، رمز الكسر ب، عملات الصياد، اللوت وأقصى خسارة للصفقة
+// (kobot_feed.py جوّا Wine بيطبّقها على ملفات البوت خلال ثانية، والبوتات بتقراها لحالها)
+router.post('/api/kobot/config', async ctx => {
+  sup(ctx);
+  const b = ctx.body || {};
+  const syms = v => Array.isArray(v) ? v.map(x => String(x).toUpperCase()).filter(x => /^[A-Z0-9.]{3,16}$/.test(x)).slice(0, 60) : undefined;
+  const n = v => (v === undefined || v === '' || v === null) ? undefined : Number(v);
+  const req = {
+    A: { syms: syms(b.A?.syms), lot: n(b.A?.lot), max_loss: n(b.A?.max_loss) },
+    B: { sym: b.B?.sym !== undefined ? String(b.B.sym).toUpperCase().replace(/[^A-Z0-9.]/g, '').slice(0, 16) : undefined, lot: n(b.B?.lot), max_loss: n(b.B?.max_loss) },
+    hunter: { syms: syms(b.hunter?.syms) },
+  };
+  for (const k of ['A', 'B']) for (const f of ['lot', 'max_loss']) if (req[k][f] !== undefined) need(Number.isFinite(req[k][f]) && req[k][f] > 0, 400, 'رقم غلط');
+  const clean = o => JSON.parse(JSON.stringify(o));
+  fs.writeFileSync(path.join(D, 'cfg_req.json'), JSON.stringify(clean(req)));
+  for (let i = 0; i < 60; i++) {           // ننطر لحد 3 ث لحتى يتطبّق
+    await new Promise(r => setTimeout(r, 50));
+    if (!fs.existsSync(path.join(D, 'cfg_req.json'))) return { ok: true, applied: true };
+  }
+  return { ok: true, applied: false };
+});
+
 router.post('/api/kobot/cmd', async ctx => {
   sup(ctx);
   const d = String(ctx.body.do || '');
