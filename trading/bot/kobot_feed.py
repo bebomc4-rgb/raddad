@@ -66,9 +66,18 @@ COMMON = os.path.join(os.environ.get("APPDATA") or r"C:\users\raddad\AppData\Roa
 def ea_alive():
     try:
         with open(os.path.join(COMMON, "ko_hb.txt")) as h:
-            return time.time() - int(h.read().strip() or 0) < 5
+            return time.time() - int((h.read().strip() or "0").split("|")[0]) < 5
     except Exception:
         return False
+
+
+def ea_ver():
+    try:
+        with open(os.path.join(COMMON, "ko_hb.txt")) as h:
+            f = h.read().strip().split("|")
+        return f[1] if len(f) > 1 else "1.00"
+    except Exception:
+        return None
 
 
 def ea_close(what, bot, ticket, targets):
@@ -324,7 +333,7 @@ def main():
                         connected=bool(ti.connected), trade_allowed=bool(ti.trade_allowed),
                         ping_ms=tcp_ping(), ping_mt5=round((ti.ping_last or 0) / 1000, 1), api_ms=api_ms,
                         pos=pos, orders=ords, today=hist[-60:], today_pl=round(sum(h["pl"] for h in hist), 2),
-                        today_n=len(hist), news=news(), cmd=last_cmd, ea=ea_alive(), loop_ms=round((time.time() - t0) * 1000))
+                        today_n=len(hist), news=news(), cmd=last_cmd, ea=ea_alive(), ea_ver=ea_ver(), loop_ms=round((time.time() - t0) * 1000))
             wjson(LIVE, live)
         except Exception as e:
             try:

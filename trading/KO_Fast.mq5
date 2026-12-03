@@ -10,7 +10,11 @@
 
 input int TimerMs = 20;
 // 🔒 قفل الربح بالدولار للكسر أ وب (نفس أرقام strategies_bot.py): وصل الربح lock_from ← ما بيرجع تحت (الأعلى − min(give_max, 30%))
-input double A_LockFrom = 12.0, A_GiveMax = 8.0, B_LockFrom = 25.0, B_GiveMax = 15.0, GivePct = 0.3;
+input double A_LockFrom = 12.0;
+input double A_GiveMax = 8.0;
+input double B_LockFrom = 25.0;
+input double B_GiveMax = 15.0;
+input double GivePct = 0.3;
 
 ulong pkT[];
 double pkV[];
@@ -126,7 +130,7 @@ void OnTimer()
    if(now != lastHb)
      {
       lastHb = now;
-      WriteFile(HB, IntegerToString(now));
+      WriteFile(HB, IntegerToString(now) + "|1.10");
      }
    if(!FileIsExist(CMD, FILE_COMMON))
       return;
