@@ -90,7 +90,8 @@ fi
 echo "[$(date -Is)] lib check"
 if ! pyw -c "import MetaTrader5, numpy" >/dev/null; then
   say "عم ركّب مكتبة MetaTrader5..."
-  pyw -m pip install -q --no-warn-script-location "numpy<2" MetaTrader5   # numpy 2 بتطلب ucrtbase.crealf يلي Wine 9 ما فيه (بتوقع) || { say "فشل تركيب MetaTrader5"; exit 1; }
+  # numpy 2 بتطلب ucrtbase.crealf يلي Wine 9 ما فيه (بتوقع) ← منثبّت numpy<2
+  pyw -m pip install -q --no-warn-script-location "numpy<2" MetaTrader5 || { say "فشل تركيب MetaTrader5"; exit 1; }
 fi
 
 cp "$SRC/sitecustomize.py" "$K/py/sitecustomize.py"
