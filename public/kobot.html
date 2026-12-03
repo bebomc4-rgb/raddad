@@ -154,7 +154,7 @@ $('allOn').onclick = () => api('/api/kobot/power', { on: true }).then(() => setB
 $('allOff').onclick = () => { if (confirm('توقّف كل البوتات عالسيرفر؟')) api('/api/kobot/power', { on: false }).then(() => { say('⏸ وقّفت البوتات وعم الغي أوامرهن المعلّقة.', true); fast(); }).catch(e => say(e.message)); };
 document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => {
   if (!confirm('متأكد؟ «' + b.textContent + '»')) return;
-  api('/api/kobot/cmd', { do: b.dataset.c }).then(() => { say('✅ انبعت. عم يتنفّذ...', true); fast(); }).catch(e => say(e.message));
+  say('⏳ عم يتنفّذ...', true); api('/api/kobot/cmd', { do: b.dataset.c }).then(r => { say(resTxt(r.result), !r.result?.err); load(); }).catch(e => say(e.message));
 });
 
 async function load() {
@@ -179,8 +179,8 @@ async function load() {
   $('nPos').textContent = '(' + pos.length + ')'; $('nOrd').textContent = '(' + ord.length + ')'; $('nDay').textContent = '(' + (L.today_n || 0) + ' — ' + money(L.today_pl) + ')';
   $('pos').innerHTML = '<tr><th>العملة</th><th>البوت</th><th>النوع</th><th>اللوت</th><th>الفتح</th><th>هلق</th><th>الوقف</th><th>الهدف</th><th>الربح</th><th>من</th><th></th></tr>' +
     (pos.map(p => `<tr><td>${esc(p.sym)}</td><td>${esc(p.who)}</td><td>${esc(p.side)}</td><td class="n">${p.lot}</td><td class="n">${p.open}</td><td class="n">${p.cur}</td><td class="n">${p.sl || '—'}</td><td class="n">${p.tp || '—'}</td><td class="n ${cls(p.pl)}">${money(p.pl)}</td><td>${tm(p.since)}</td><td><button class="off" data-close="${p.t}" style="padding:4px 10px">سكّر</button></td></tr>`).join('') || '<tr><td colspan="11" class="mut">ما في صفقات مفتوحة</td></tr>');
-  $('pos').querySelectorAll('[data-close]').forEach(b => b.onclick = () => { if (!confirm('سكّر هالصفقة؟')) return; b.disabled = true; b.textContent = '...';
-    api('/api/kobot/cmd', { do: 'close_ticket', t: b.dataset.close }).then(() => { say('✅ عم سكّرها...', true); fast(); }).catch(e => say(e.message)); });
+  $('pos').querySelectorAll('[data-close]').forEach(b => b.onclick = () => { b.disabled = true; b.textContent = '...';
+    api('/api/kobot/cmd', { do: 'close_ticket', t: b.dataset.close }).then(r => { say(resTxt(r.result), !r.result?.err); load(); }).catch(e => say(e.message)); });
   $('ord').innerHTML = '<tr><th>العملة</th><th>البوت</th><th>النوع</th><th>اللوت</th><th>السعر</th></tr>' +
     (ord.map(o => `<tr><td>${esc(o.sym)}</td><td>${esc(o.who)}</td><td>${ORD[o.type] || o.type}</td><td class="n">${o.lot}</td><td class="n">${o.price}</td></tr>`).join('') || '<tr><td colspan="5" class="mut">ما في أوامر</td></tr>');
   $('day').innerHTML = '<tr><th>الوقت</th><th>العملة</th><th>البوت</th><th>اللوت</th><th>النتيجة</th></tr>' +
@@ -195,6 +195,10 @@ $('save').onclick = async () => {
     $('password').value = ''; say('✅ انحفظ. البوت رح يشتغل خلال دقيقتين.', true, 'msg2'); load(); }
   catch (e) { say(e.message, false, 'msg2'); }
 };
+function resTxt(C) {
+  if (!C) return '⚠️ ما وصل رد من MT5 خلال 10 ثواني (يمكن عم يعيد تشغيل). جرّب كمان شوي.';
+  return (C.err ? '⚠️ ' : '✅ ') + [C.closed != null ? 'سكّرت ' + C.closed : '', C.cancelled != null ? 'لغيت ' + C.cancelled + ' أمر' : '', C.left ? 'ضل ' + C.left : '', C.err ? 'سبب الرفض: ' + C.err.join(' ') : '', C.skipped ? 'ما تنفّذ (قديم)' : ''].filter(Boolean).join('، ') + (C.ms != null ? ' — بـ ' + C.ms + ' ms' : '');
+}
 let fastN = 0; function fast() { fastN = 10; }   // بعد أي أمر: تحديث كل ثانية لـ 10 ثواني
 load(); setInterval(() => { if (fastN > 0 || Date.now() % 3000 < 1000) { fastN = Math.max(0, fastN - 1); load(); } }, 1000);
 </script>

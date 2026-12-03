@@ -76,12 +76,18 @@ router.post('/api/kobot/bots', ctx => {
 });
 
 // أوامر فورية: سكّر الكل / الرابح / الخاسر، أو الغي الأوامر المعلّقة (بس صفقات البوت، مو اليدوي)
-router.post('/api/kobot/cmd', ctx => {
+router.post('/api/kobot/cmd', async ctx => {
   sup(ctx);
   const d = String(ctx.body.do || '');
   need(['close_all', 'close_win', 'close_lose', 'cancel_orders', 'close_ticket', 'close_manual'].includes(d), 400, 'أمر مو معروف');
   const t = d === 'close_ticket' ? String(ctx.body.t || '') : '';
   need(d !== 'close_ticket' || /^\d{1,20}$/.test(t), 400, 'رقم الصفقة غلط');
-  fs.writeFileSync(path.join(D, 'cmd.json'), JSON.stringify({ do: d, t: t ? Number(t) : undefined, at: Date.now() }));
-  return { ok: true };
+  const id = Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+  fs.writeFileSync(path.join(D, 'cmd.json'), JSON.stringify({ do: d, t: t ? Number(t) : undefined, at: Date.now(), id }));
+  // ننطر النتيجة من kobot_feed.py (بيشيّك كل 50ms) لحد 10 ثواني، فاللوحة بتعرف فوراً
+  for (let i = 0; i < 200; i++) {
+    await new Promise(r => setTimeout(r, 50));
+    try { const r = JSON.parse(fs.readFileSync(path.join(D, 'cmd_result.json'), 'utf8')); if (r.id === id) return { ok: true, result: r }; } catch {}
+  }
+  return { ok: true, result: null };
 });

@@ -80,9 +80,15 @@ def wanted(b):
 
 
 def run_cmd(c):
+    r = _run_cmd(c)
+    r["ms"] = round((time.time() - r.pop("_t0")) * 1000)
+    return r
+
+
+def _run_cmd(c):
     """c = {"do": ..., "bot": "A"/"B"/"hunter" (اختياري), "at": ms}. بس صفقات البوت (مو اليدوي)."""
     what, bot = c.get("do"), c.get("bot")
-    res = {"do": what, "bot": bot, "by": c.get("by"), "at": datetime.now(timezone.utc).isoformat()}
+    res = {"_t0": time.time(), "do": what, "bot": bot, "by": c.get("by"), "id": c.get("id"), "at": datetime.now(timezone.utc).isoformat()}
     if c.get("at") and time.time() * 1000 - c["at"] > 10 * 60 * 1000:
         res["skipped"] = "قديم"          # أمر انبعت من أكتر من 10 دقايق (كان كلشي واقف) ← ما منفّذو
         return res
@@ -137,7 +143,7 @@ def do_cmd():
     """بينفّذ cmd.json (من اللوحة) و cmd_stop_<بوت>.json (من run-bots لما يوقف بوت). بيرجّع آخر نتيجة."""
     out = None
     try:
-        files = sorted(f for f in os.listdir(D) if f.startswith("cmd") and f.endswith(".json"))
+        files = sorted(f for f in os.listdir(D) if f.startswith("cmd") and f.endswith(".json") and f != "cmd_result.json")
     except Exception:
         return None
     try:
@@ -155,6 +161,11 @@ def do_cmd():
         except Exception:
             continue
         r = run_cmd(c)
+        if r.get("id"):                          # أمر من اللوحة ← النتيجة فوراً للخادم (بينطرها)
+            try:
+                wjson(os.path.join(D, "cmd_result.json"), r)
+            except Exception:
+                pass
         if out is None or out.get("by") in ("stop", "retry") or r.get("by") not in ("stop", "retry"):
             out = r
     return out
@@ -162,7 +173,7 @@ def do_cmd():
 
 def has_cmd():
     try:
-        return any(f.startswith("cmd") and f.endswith(".json") for f in os.listdir(D))
+        return any(f.startswith("cmd") and f.endswith(".json") and f != "cmd_result.json" for f in os.listdir(D))
     except Exception:
         return False
 
@@ -250,7 +261,7 @@ def main():
                 pass
         end = t0 + 2                          # ننطر لحد ثانيتين، بس أمر اللوحة بيتنفّذ فوراً (كل ربع ثانية منشيّك)
         while time.time() < end and not (ready and has_cmd()):
-            time.sleep(0.25)
+            time.sleep(0.05)
 
 
 if __name__ == "__main__":
