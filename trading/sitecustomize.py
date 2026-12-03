@@ -5,6 +5,9 @@ import importlib.abc
 import json
 import sys
 
+# بايثون 3.12 بيسأل WMI عن نسخة الويندوز (platform)، وهالسؤال بيعلق جوّا Wine ← منلغيه (بيرجع للطريقة القديمة)
+sys.modules.setdefault("_wmi", None)
+
 
 def _patch(m):
     orig = m.initialize

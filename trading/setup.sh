@@ -76,6 +76,9 @@ fi
 as wineserver -p </dev/null >/dev/null 2>&1
 as wineboot -u </dev/null >/dev/null 2>&1 || true
 echo "[$(date -Is)] diag: processes"; ps -eo pid,user,etime,args | grep -iE "wine|\.exe|Xvfb" | grep -v grep | cut -c1-160
+t40() { true | timeout -k 5 40 sudo -u raddad env HOME="$K" WINEPREFIX="$K/wine" WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 wine "$K/py/python.exe" "$@" 9>&- 2>&1 | cat | tail -3; echo "rc=${PIPESTATUS[1]}"; }
+echo "diag platform:"; t40 -c "import platform;print(platform.platform())"
+echo "diag import pip:"; t40 -c "import pip;print('pip ok')"
 echo "[$(date -Is)] pip check"
 if ! pyw -c "import pip" >/dev/null; then
   say "عم ركّب pip..."
