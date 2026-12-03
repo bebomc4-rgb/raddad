@@ -173,7 +173,7 @@ async function load() {
   $('conn').textContent = L.connected ? '✅ متصل بالوسيط' : '❌ مو متصل'; $('conn').className = 'tag ' + (L.connected ? 'ok' : 'bad');
   $('algo').textContent = L.trade_allowed ? '✅ التداول الآلي مفعّل' : '⚠️ التداول الآلي مطفي'; $('algo').className = 'tag ' + (L.trade_allowed ? 'ok' : 'bad');
   if (s.memMB != null) { const p = Math.min(100, (s.memAnonMB ?? s.memMB) / s.memMaxMB * 100); $('ram').textContent = 'رام البوت: ' + (s.memAnonMB ?? s.memMB) + ' / ' + s.memMaxMB + ' MB' + (s.memAnonMB != null ? ' (مع الكاش ' + s.memMB + ')' : ''); $('memBar').style.width = p + '%'; $('memBar').style.background = p > 85 ? 'var(--bad)' : 'var(--ok)'; }
-  $('ea').textContent = L.ea ? '⚡ التسكير السريع (EA ' + (L.ea_ver || '') + ') شغّال' + (L.ea_ver && L.ea_ver >= '1.10' ? ' + حارس الربح 🔒' : '') : '🐢 التسكير السريع مو شغّال'; $('ea').className = 'tag ' + (L.ea ? 'ok' : 'bad');
+  $('ea').textContent = L.ea ? '⚡ التسكير السريع (EA ' + (L.ea_ver || '') + ') شغّال' + (L.ea_ver && L.ea_ver >= '1.1' ? ' + حارس الربح 🔒' : '') : '🐢 التسكير السريع مو شغّال'; $('ea').className = 'tag ' + (L.ea ? 'ok' : 'bad');
   $('upd').textContent = L.at ? 'آخر تحديث: قبل ' + Math.round(age) + ' ث' : 'لسا ما في بيانات';
   const C = L.cmd; if (C) { const nm = { A: 'الكسر أ', B: 'الكسر ب', hunter: 'الصياد' }[C.bot] || 'كل البوتات'; $('lastCmd').textContent = 'آخر أمر (' + tm(C.at) + ', ' + nm + '): ' + (C.skipped ? 'ما تنفّذ (قديم)' : [C.closed != null ? 'سكّرت ' + C.closed : '', C.cancelled != null ? 'لغيت ' + C.cancelled + ' أمر' + (C.left ? ' (ضل ' + C.left + ')' : '') : (C.left ? 'ضل ' + C.left + ' مفتوحة' : ''), C.err ? 'سبب الرفض: ' + C.err.join(' ') + (C.retry ? ' — رح عيد المحاولة كل دقيقة لحد ما يفتح السوق' : '') : ''].filter(Boolean).join('، ')); }
   const pos = L.pos || [], ord = L.orders || [], day = (L.today || []).slice().reverse();
@@ -198,7 +198,7 @@ $('save').onclick = async () => {
 };
 function resTxt(C) {
   if (!C) return '⚠️ ما وصل رد من MT5 خلال 10 ثواني (يمكن عم يعيد تشغيل). جرّب كمان شوي.';
-  return (C.err ? '⚠️ ' : '✅ ') + [C.closed != null ? 'سكّرت ' + C.closed : '', C.cancelled != null ? 'لغيت ' + C.cancelled + ' أمر' : '', C.left ? 'ضل ' + C.left : '', C.err ? 'سبب الرفض: ' + C.err.join(' ') : '', C.skipped ? 'ما تنفّذ (قديم)' : ''].filter(Boolean).join('، ') + (C.ms != null ? ' — بـ ' + C.ms + ' ms' : '') + (C.via ? ' ' + C.via : '');
+  return (C.err ? '⚠️ ' : '✅ ') + [C.closed != null ? 'سكّرت ' + C.closed : '', C.cancelled != null ? 'لغيت ' + C.cancelled + ' أمر' : '', C.left ? 'ضل ' + C.left : '', C.err ? 'سبب الرفض: ' + C.err.join(' ') : '', C.skipped ? 'ما تنفّذ (قديم)' : ''].filter(Boolean).join('، ') + (C.broker_ms != null ? ' — الوسيط أكّد الكل بـ ' + C.broker_ms + ' ms (البعت ' + C.send_ms + ' ms)' : (C.ms != null ? ' — بـ ' + C.ms + ' ms' : '')) + (C.via ? ' ' + C.via : '');
 }
 let fastN = 0; function fast() { fastN = 10; }   // بعد أي أمر: تحديث كل ثانية لـ 10 ثواني
 load(); setInterval(() => { if (fastN > 0 || Date.now() % 3000 < 1000) { fastN = Math.max(0, fastN - 1); load(); } }, 1000);

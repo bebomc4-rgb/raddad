@@ -108,6 +108,17 @@ def ea_close(what, bot, ticket, targets):
         except Exception:
             pass
         return None
+    end = time.time() + 5                     # الـ EA بيكتب ko_done.txt لما الوسيط يأكّد آخر تسكير (الوقت الحقيقي)
+    while got[1] != "0" and time.time() < end:
+        try:
+            with open(os.path.join(COMMON, "ko_done.txt")) as h:
+                f = h.read().strip().split("|")
+            if f[0] == cid:
+                err = ("EA", got[3]) if got[2] != "0" else None
+                return int(f[1]), err, round(int(f[2]) / 1000), round(int(got[4]) / 1000)
+        except Exception:
+            pass
+        time.sleep(0.005)
     end = time.time() + 3
     while time.time() < end:
         still = {p.ticket for p in mt5.positions_get() or []} & targets
@@ -115,7 +126,7 @@ def ea_close(what, bot, ticket, targets):
             break
         time.sleep(0.02)
     err = ("EA", got[3]) if got[2] != "0" else None
-    return len(targets - ({p.ticket for p in mt5.positions_get() or []} & targets)), err
+    return len(targets - ({p.ticket for p in mt5.positions_get() or []} & targets)), err, None, None
 
 
 def bot_of(m):
@@ -166,9 +177,11 @@ def _run_cmd(c):
                 ok_ = mine(p.magic) and (what == "close_all" or (what == "close_win" and p.profit > 0) or (what == "close_lose" and p.profit < 0))
             if ok_:
                 tg.add(p.ticket)
-        r_ = ea_close(what, bot, tk_, tg) if tg else (0, None)
+        r_ = ea_close(what, bot, tk_, tg) if tg else (0, None, None, None)
         if r_ is not None:
             res["closed"], res["via"] = r_[0], "⚡ EA"
+            if len(r_) > 2 and r_[2] is not None:
+                res["broker_ms"], res["send_ms"] = r_[2], r_[3]   # من البعت لتأكيد الوسيط لآخر صفقة / وقت بعت الكل
             if r_[1]:
                 res["err"] = r_[1]
             if len(tg) > r_[0]:

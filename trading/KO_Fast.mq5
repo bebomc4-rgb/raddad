@@ -5,7 +5,7 @@
 //| وبيكتب ko_res.txt: "id|sent|fail|lastRetcode|us". نبض كل ثانية بـ ko_hb.txt |
 //+------------------------------------------------------------------+
 #property copyright "KO SPORT"
-#property version   "1.10"
+#property version   "1.20"
 #include <Trade\Trade.mqh>
 
 input int TimerMs = 20;
@@ -19,6 +19,11 @@ input double GivePct = 0.3;
 ulong pkT[];
 double pkV[];
 ulong doneT[];
+// قياس حقيقي: من لحظة البعت لحد ما الوسيط يأكّد آخر تسكير (OnTradeTransaction)
+ulong waitT[];
+string waitId = "";
+ulong waitT0 = 0;
+int waitGot = 0;
 
 CTrade trade;
 const string CMD = "ko_cmd.txt", RES = "ko_res.txt", HB = "ko_hb.txt";
@@ -130,7 +135,7 @@ void OnTimer()
    if(now != lastHb)
      {
       lastHb = now;
-      WriteFile(HB, IntegerToString(now) + "|1.10");
+      WriteFile(HB, IntegerToString(now) + "|1.20");
      }
    if(!FileIsExist(CMD, FILE_COMMON))
       return;
@@ -146,6 +151,10 @@ void OnTimer()
    string id = p[0], what = p[1], bot = p[2];
    ulong only = (ulong)StringToInteger(p[3]);
    ulong t0 = GetMicrosecondCount();
+   ArrayResize(waitT, 0);
+   waitId = id;
+   waitT0 = t0;
+   waitGot = 0;
    int sent = 0, fail = 0;
    uint rc = 0;
    for(int i = PositionsTotal() - 1; i >= 0; i--)
@@ -168,7 +177,12 @@ void OnTimer()
          continue;
       trade.SetTypeFillingBySymbol(PositionGetString(POSITION_SYMBOL));
       if(trade.PositionClose(tk))
+        {
          sent++;
+         int n = ArraySize(waitT);
+         ArrayResize(waitT, n + 1);
+         waitT[n] = tk;
+        }
       else
         {
          fail++;
@@ -176,5 +190,31 @@ void OnTimer()
         }
      }
    WriteFile(RES, id + "|" + IntegerToString(sent) + "|" + IntegerToString(fail) + "|" + IntegerToString(rc) + "|" + IntegerToString((long)(GetMicrosecondCount() - t0)));
+  }
+//+------------------------------------------------------------------+
+
+void OnTradeTransaction(const MqlTradeTransaction &trans, const MqlTradeRequest &request, const MqlTradeResult &result)
+  {
+   if(trans.type != TRADE_TRANSACTION_DEAL_ADD || ArraySize(waitT) == 0)
+      return;
+   for(int i = 0; i < ArraySize(waitT); i++)
+      if(waitT[i] == trans.position)
+        {
+         waitT[i] = 0;
+         waitGot++;
+         break;
+        }
+   bool all = true;
+   for(int i = 0; i < ArraySize(waitT); i++)
+      if(waitT[i] != 0)
+        {
+         all = false;
+         break;
+        }
+   if(all)
+     {
+      WriteFile("ko_done.txt", waitId + "|" + IntegerToString(waitGot) + "|" + IntegerToString((long)(GetMicrosecondCount() - waitT0)));
+      ArrayResize(waitT, 0);
+     }
   }
 //+------------------------------------------------------------------+
