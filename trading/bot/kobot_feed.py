@@ -2,6 +2,7 @@
 # (الحساب، الصفقات المفتوحة، الأوامر، صفقات اليوم، الأخبار، سرعة الاتصال بالـ ms)، وبينفّذ أوامر اللوحة (cmd.json).
 import json
 import os
+import socket
 import time
 from datetime import datetime, timezone
 
@@ -74,6 +75,27 @@ def do_cmd():
     return res
 
 
+_PING = [0.0, None]
+
+
+def tcp_ping(host="access.metatrader5.com", port=443):
+    """بينغ حقيقي: وقت فتح اتصال لسيرفر MetaQuotes (كل 30 ث). MT5 جوّا Wine بيرجّع رقم وهمي (10000)."""
+    if time.time() - _PING[0] < 30:
+        return _PING[1]
+    _PING[0] = time.time()
+    best = None
+    for _ in range(3):
+        try:
+            t = time.perf_counter()
+            with socket.create_connection((host, port), timeout=3):
+                ms = (time.perf_counter() - t) * 1000
+            best = ms if best is None else min(best, ms)
+        except Exception:
+            pass
+    _PING[1] = round(best, 1) if best is not None else None
+    return _PING[1]
+
+
 def news():
     try:
         with open(os.path.join(HERE, "ff_calendar.json"), encoding="utf-8") as f:
@@ -122,7 +144,7 @@ def main():
             live = dict(at=datetime.now(timezone.utc).isoformat(), login=a.login, server=a.server,
                         balance=a.balance, equity=a.equity, profit=round(a.profit, 2), margin=a.margin, free=a.margin_free,
                         connected=bool(ti.connected), trade_allowed=bool(ti.trade_allowed),
-                        ping_ms=round((ti.ping_last or 0) / 1000, 1), api_ms=api_ms,
+                        ping_ms=tcp_ping(), ping_mt5=round((ti.ping_last or 0) / 1000, 1), api_ms=api_ms,
                         pos=pos, orders=ords, today=hist[-60:], today_pl=round(sum(h["pl"] for h in hist), 2),
                         today_n=len(hist), news=news(), cmd=last_cmd, loop_ms=round((time.time() - t0) * 1000))
             wjson(LIVE, live)
