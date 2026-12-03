@@ -19,9 +19,9 @@ sleep 1
 exec 9>"$D/.setup3.lock"; flock -n 9 || { echo "[$(date -Is)] setup already running"; exit 0; }
 say() { echo "[$(date -Is)] $*"; echo "$*" > "$D/stage.txt"; chown raddad:raddad "$D/stage.txt"; }
 echo "[$(date -Is)] start (pid $$)"
-as() { sudo -u raddad env HOME="$K" WINEPREFIX="$K/wine" WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 "$@" 9>&-; }   # 9>&-: wineserver ما بيمسك القفل
+as() { sudo -u raddad env HOME="$K" WINEPREFIX="$K/wine" WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 WINEDLLOVERRIDES="mscoree=d;mshtml=d;winedbg.exe=d" "$@" 9>&-; }   # 9>&-: wineserver ما بيمسك القفل
 # بايثون ويندوز جوّا Wine بيوقع («init_sys_streams: Invalid handle») إذا الدخل/الخرج /dev/null أو ملف ← منعطيه pipes
-pyw() { true | timeout -k 5 600 sudo -u raddad env HOME="$K" WINEPREFIX="$K/wine" WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 WINEDLLOVERRIDES=winedbg.exe=d PIP_DISABLE_PIP_VERSION_CHECK=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 wine "$K/py/python.exe" "$@" 9>&- 2>&1 | cat; return "${PIPESTATUS[1]}"; }
+pyw() { true | timeout -k 5 600 sudo -u raddad env HOME="$K" WINEPREFIX="$K/wine" WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 WINEDLLOVERRIDES="mscoree=d;mshtml=d;winedbg.exe=d" PIP_DISABLE_PIP_VERSION_CHECK=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 wine "$K/py/python.exe" "$@" 9>&- 2>&1 | cat; return "${PIPESTATUS[1]}"; }
 
 if [ -f "$D/off" ]; then
   systemctl stop kobot-bots kobot-xvfb 2>/dev/null; systemctl disable kobot-bots 2>/dev/null
@@ -87,7 +87,8 @@ fi
 [ -d "$K/py" ] && cp "$SRC/sitecustomize.py" "$K/py/sitecustomize.py"
 # wineserver وخدمات Wine بيورثوا الـ pipe تبع أول برنامج ← «cat» ما بيخلص أبداً. منشغّلهن من قبل بلا pipes
 as wineserver -p </dev/null >/dev/null 2>&1
-as wineboot -u </dev/null >/dev/null 2>&1 || true
+timeout -k 5 300 sudo -u raddad env HOME="$K" WINEPREFIX="$K/wine" WINEDEBUG=-all DISPLAY=:99 WINEDLLOVERRIDES="mscoree=d;mshtml=d;winedbg.exe=d" wineboot -u </dev/null >/dev/null 2>&1 9>&- || true
+echo "[$(date -Is)] wineboot done"
 echo "[$(date -Is)] diag: processes"; ps -eo pid,user,etime,args | grep -iE "wine|\.exe|Xvfb" | grep -v grep | cut -c1-160
 t40() { true | timeout -k 5 60 sudo -u raddad env HOME="$K" WINEPREFIX="$K/wine" WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 wine "$K/py/python.exe" "$@" 9>&- 2>&1 | cat | tail -3; echo "rc=${PIPESTATUS[1]}"; }
 echo "[$(date -Is)] pip check"

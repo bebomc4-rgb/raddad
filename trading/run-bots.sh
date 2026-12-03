@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # البوتات الأربعة الخفاف بس (الرابحة): الكسر أ، الكسر ب، الصياد، ومختبر الدهب بالاستراتيجيات الرابحة.
 # إذا وقف واحد، systemd بيرجّع الكل بعد 30 ثانية.
-export HOME=/opt/kobot WINEPREFIX=/opt/kobot/wine WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 WINEDLLOVERRIDES=winedbg.exe=d
+export HOME=/opt/kobot WINEPREFIX=/opt/kobot/wine WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 WINEDLLOVERRIDES="mscoree=d;mshtml=d;winedbg.exe=d"
 export PYTHONIOENCODING=utf-8 PYTHONUTF8=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
 L=/opt/raddad/data/kobot
 cd /opt/kobot/bot || exit 1
@@ -9,7 +9,7 @@ PY="wine /opt/kobot/py/python.exe -u"
 # wineserver وخدماتو من قبل بلا pipes (وإلا بيمسكوا pipe أول بوت وما منعرف إيمتى يوقف)
 wineserver -k </dev/null >/dev/null 2>&1; sleep 1
 wineserver -p </dev/null >/dev/null 2>&1
-wineboot -u </dev/null >/dev/null 2>&1
+timeout -k 5 300 wineboot -u </dev/null >/dev/null 2>&1
 # MT5 منشغّلو نحنا أول (مع تسجيل الدخول والتداول الآلي مفعّل) وبعدين البوتات بتتصل فيه
 MT="C:\\Program Files\\MetaTrader 5\\terminal64.exe"
 INI=/opt/kobot/start.ini
