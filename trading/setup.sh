@@ -123,10 +123,13 @@ if [ -f "$SRC/KO_Fast.mq5" ]; then
   for ex in "$K/wine/drive_c/Program Files/MetaTrader 5/MQL5/Experts" "$K"/wine/drive_c/users/*/AppData/Roaming/MetaQuotes/Terminal/*/MQL5/Experts; do
     [ -d "$ex" ] || continue
     if ! cmp -s "$SRC/KO_Fast.mq5" "$ex/KO_Fast.mq5" || [ ! -f "$ex/KO_Fast.ex5" ]; then
-      cp -f "$SRC/KO_Fast.mq5" "$ex/KO_Fast.mq5"; rm -f "$ex/KO_Fast.ex5"; chown raddad:raddad "$ex/KO_Fast.mq5"
+      [ -f "$ex/KO_Fast.ex5" ] && mv -f "$ex/KO_Fast.ex5" "$ex/KO_Fast.ex5.old"
+      cp -f "$SRC/KO_Fast.mq5" "$ex/KO_Fast.mq5"; chown raddad:raddad "$ex/KO_Fast.mq5"
       W=$(as winepath -w "$ex/KO_Fast.mq5" 2>/dev/null)
       true | as timeout -k 5 180 wine "$ME" /compile:"$W" /log 2>/dev/null | cat >/dev/null
-      echo "[$(date -Is)] KO_Fast compile in $ex: $([ -f "$ex/KO_Fast.ex5" ] && echo OK || echo FAIL) $(iconv -f UTF-16LE -t UTF-8 "$ex/KO_Fast.log" 2>/dev/null | tr -d '\r' | grep -iE 'result|error' | tail -2 | tr '\n' ' ')"
+      for _ in $(seq 30); do [ -f "$ex/KO_Fast.ex5" ] && break; sleep 1; done   # MetaEditor ممكن يرجع قبل ما يخلص البناء
+      [ -f "$ex/KO_Fast.ex5" ] || { [ -f "$ex/KO_Fast.ex5.old" ] && cp -f "$ex/KO_Fast.ex5.old" "$ex/KO_Fast.ex5"; }   # فشل ← منرجّع النسخة الشغّالة
+      echo "[$(date -Is)] KO_Fast compile in $ex: $([ -f "$ex/KO_Fast.ex5" ] && ! cmp -s "$ex/KO_Fast.ex5" "$ex/KO_Fast.ex5.old" && echo OK || echo FAIL-kept-old) $(iconv -f UTF-16LE -t UTF-8 "$ex/KO_Fast.log" 2>/dev/null | tr -d '\r' | grep -iE 'result|error' | tail -2 | tr '\n' ' ')"
     fi
   done
 fi

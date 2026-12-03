@@ -5,10 +5,16 @@
 //| وبيكتب ko_res.txt: "id|sent|fail|lastRetcode|us". نبض كل ثانية بـ ko_hb.txt |
 //+------------------------------------------------------------------+
 #property copyright "KO SPORT"
-#property version   "1.00"
+#property version   "1.10"
 #include <Trade\Trade.mqh>
 
 input int TimerMs = 20;
+// 🔒 قفل الربح بالدولار للكسر أ وب (نفس أرقام strategies_bot.py): وصل الربح lock_from ← ما بيرجع تحت (الأعلى − min(give_max, 30%))
+input double A_LockFrom = 12.0, A_GiveMax = 8.0, B_LockFrom = 25.0, B_GiveMax = 15.0, GivePct = 0.3;
+
+ulong pkT[];
+double pkV[];
+ulong doneT[];
 
 CTrade trade;
 const string CMD = "ko_cmd.txt", RES = "ko_res.txt", HB = "ko_hb.txt";
@@ -52,8 +58,70 @@ int OnInit()
 
 void OnDeinit(const int reason) { EventKillTimer(); }
 
+int PkIdx(ulong tk)
+  {
+   for(int i = 0; i < ArraySize(pkT); i++)
+      if(pkT[i] == tk)
+         return i;
+   int n = ArraySize(pkT);
+   ArrayResize(pkT, n + 1);
+   ArrayResize(pkV, n + 1);
+   pkT[n] = tk;
+   pkV[n] = -1e9;
+   return n;
+  }
+
+bool Done(ulong tk)
+  {
+   for(int i = 0; i < ArraySize(doneT); i++)
+      if(doneT[i] == tk)
+         return true;
+   return false;
+  }
+
+// كل 20ms: أعلى ربح لكل صفقة كسر، وإذا رجع للحد ← تسكير فوري (ما منستنى البوت)
+void Guard()
+  {
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+     {
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0 || !PositionSelectByTicket(tk))
+         continue;
+      long mg = PositionGetInteger(POSITION_MAGIC);
+      bool isB = (mg >= 1088400 && mg <= 1088799), isA = (mg >= 88400 && mg <= 88799);   // magic الكسر (straddle)
+      if(!isA && !isB)
+         continue;
+      double pl = PositionGetDouble(POSITION_PROFIT);
+      int k = PkIdx(tk);
+      if(pl > pkV[k])
+         pkV[k] = pl;
+      double lf = isB ? B_LockFrom : A_LockFrom, give = isB ? B_GiveMax : A_GiveMax;
+      if(pkV[k] < lf || Done(tk))
+         continue;
+      double lim = pkV[k] - MathMin(give, GivePct * pkV[k]);
+      if(pl <= lim)
+        {
+         trade.SetTypeFillingBySymbol(PositionGetString(POSITION_SYMBOL));
+         if(trade.PositionClose(tk))
+           {
+            int n = ArraySize(doneT);
+            ArrayResize(doneT, n + 1);
+            doneT[n] = tk;
+            PrintFormat("KO_Fast lock: #%I64u peak %.2f now %.2f floor %.2f -> close", tk, pkV[k], pl, lim);
+           }
+        }
+     }
+   if(ArraySize(pkT) > 200)   // تنظيف
+     {
+      ArrayResize(pkT, 0);
+      ArrayResize(pkV, 0);
+      ArrayResize(doneT, 0);
+     }
+  }
+
 void OnTimer()
   {
+   Guard();
    long now = (long)TimeGMT();
    if(now != lastHb)
      {
