@@ -17,6 +17,8 @@ const kick = () => {
   fs.writeFileSync(path.join(DATA_DIR, 'update-now'), String(Date.now()));   // بيصحّي server-update.sh (root) فوراً
 };
 const memNow = () => { try { return Math.round(Number(fs.readFileSync('/sys/fs/cgroup/kobot.slice/memory.current', 'utf8')) / 1048576); } catch { return null; } };
+// الرام الحقيقية (بلا كاش الملفات يلي الكرنل بيرجّعو لحالو)
+const memAnon = () => { try { const m = /^anon (\d+)/m.exec(fs.readFileSync('/sys/fs/cgroup/kobot.slice/memory.stat', 'utf8')); return m ? Math.round(Number(m[1]) / 1048576) : null; } catch { return null; } };
 
 export function kobotStatus() {
   let login = null;
@@ -24,7 +26,7 @@ export function kobotStatus() {
   return {
     stage: read('stage.txt') || 'لسا ما بلّش التركيب',
     off: fs.existsSync(path.join(D, 'off')),
-    login, alive: read('alive.txt'), memMB: memNow(), memMaxMB: 2048,
+    login, alive: read('alive.txt'), memMB: memNow(), memAnonMB: memAnon(), memMaxMB: 2048,
     setup: tail('setup.log', 25), run: tail('run.log', 8),
     strats: tail('strats.log', 12), b: tail('straddle_b.log', 8), hunter: (() => { try { return fs.readFileSync('/opt/kobot/bot/logs/hunter.log', 'utf8').split('\n').slice(-12).join('\n'); } catch { return tail('hunter.log', 12); } })(), lab: tail('lab_xau.log', 8),
   };

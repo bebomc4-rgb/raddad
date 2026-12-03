@@ -58,6 +58,16 @@ def bot_of(m):
     return None
 
 
+def wanted(b):
+    if os.path.exists(os.path.join(D, "off")):
+        return False
+    try:
+        with open(os.path.join(D, "bots.json"), encoding="utf-8") as h:
+            return bool(json.load(h).get(b, 1))
+    except Exception:
+        return True
+
+
 def run_cmd(c):
     """c = {"do": ..., "bot": "A"/"B"/"hunter" (اختياري), "at": ms}. بس صفقات البوت (مو اليدوي)."""
     what, bot = c.get("do"), c.get("bot")
@@ -66,6 +76,8 @@ def run_cmd(c):
         res["skipped"] = "قديم"          # أمر انبعت من أكتر من 10 دقايق (كان كلشي واقف) ← ما منفّذو
         return res
     mine = lambda m: is_ko(m) and (bot is None or bot_of(m) == bot)
+    if c.get("by") == "retry":               # إعادة المحاولة بتلغي أوامر البوتات الواقفة بس (مو بوت رجّعتو تشغّلو بعدين)
+        mine = lambda m, f=mine: f(m) and not wanted(bot_of(m))
     if what in ("close_all", "close_win", "close_lose"):
         n = 0
         for p in mt5.positions_get() or []:
@@ -87,6 +99,9 @@ def run_cmd(c):
                     k += 1
                 else:                        # سبب الرفض بيطلع باللوحة (مثلاً السوق مسكّر)
                     res["err"] = (r.retcode, r.comment) if r is not None else ("none", str(mt5.last_error()))
+                    if r is not None and r.retcode == 10018:   # السوق مسكّر (استراحة الدهب اليومية) ← منعيد كل دقيقة لحد ما يفتح
+                        wjson(os.path.join(D, "retry_%s.json" % (bot or "all")), dict(do="cancel_orders", bot=bot, by="retry", after=time.time() + 60))
+                        res["retry"] = True
             time.sleep(0.3)
         left = len([o for o in mt5.orders_get() or [] if mine(o.magic)])
         res["cancelled"], res["left"] = k, left
@@ -100,11 +115,17 @@ def do_cmd():
         files = sorted(f for f in os.listdir(D) if f.startswith("cmd") and f.endswith(".json"))
     except Exception:
         return None
+    try:
+        files += sorted(f for f in os.listdir(D) if f.startswith("retry_") and f.endswith(".json"))
+    except Exception:
+        pass
     for f in files:
         path = os.path.join(D, f)
         try:
             with open(path, encoding="utf-8") as h:
                 c = json.load(h)
+            if c.get("after", 0) > time.time():
+                continue
             os.remove(path)
         except Exception:
             continue
