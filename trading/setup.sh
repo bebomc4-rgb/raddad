@@ -77,10 +77,6 @@ as wineserver -p </dev/null >/dev/null 2>&1
 as wineboot -u </dev/null >/dev/null 2>&1 || true
 echo "[$(date -Is)] diag: processes"; ps -eo pid,user,etime,args | grep -iE "wine|\.exe|Xvfb" | grep -v grep | cut -c1-160
 t40() { true | timeout -k 5 60 sudo -u raddad env HOME="$K" WINEPREFIX="$K/wine" WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 wine "$K/py/python.exe" "$@" 9>&- 2>&1 | cat | tail -3; echo "rc=${PIPESTATUS[1]}"; }
-echo "diag platform:"; t40 -c "import platform;print(platform.platform())"
-echo "diag import pip:"; t40 -c "import pip;print('pip ok')"
-echo "diag numpy:"; t40 -c "import numpy;print('numpy', numpy.__version__)"
-echo "diag mt5:"; t40 -c "import MetaTrader5 as m;print('mt5', m.__version__)"
 echo "[$(date -Is)] pip check"
 if ! pyw -c "import pip" >/dev/null; then
   say "عم ركّب pip..."
@@ -95,6 +91,8 @@ if ! pyw -c "import MetaTrader5, numpy" >/dev/null; then
 fi
 
 cp "$SRC/sitecustomize.py" "$K/py/sitecustomize.py"
+# بايثون المضمّن (._pth) ما بيضيف مجلد السكربت لـ sys.path ← منضيف مجلد البوت
+grep -qx 'Z:\\opt\\kobot\\bot' "$K/py/python312._pth" || echo 'Z:\opt\kobot\bot' >> "$K/py/python312._pth"
 echo "[$(date -Is)] python ok"
 echo "[$(date -Is)] mt5 check"
 # 5) MetaTrader 5
