@@ -17,6 +17,7 @@ for _v in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXP
 import sys
 import json
 import time
+from datetime import datetime
 
 import numpy as np
 import MetaTrader5 as mt5
@@ -176,6 +177,48 @@ def _allowed(key, syms, mode=None, res=None, ad=None):
         return {s for s in syms if key in ad.get(s, {}).get("strats", [])}, mode
     res = res if res is not None else _j(RESULTS, {})
     return {s for s in syms if res.get(f"{key}:{s}", {}).get("ok")}, mode
+
+
+NEWS_BEFORE, NEWS_AFTER = 15 * 60, 15 * 60   # الكسر بيوقف 15 د قبل الخبر القوي و15 د بعدو (وقت الانزلاق الكبير)
+_NEWS = [0.0, []]
+
+
+def news_near(sym):
+    """خبر قوي (High) على عملة من عملات الرمز قريب؟ بيرجّع عنوانو أو None. الرزنامة مشتركة (ffcal)."""
+    if time.time() - _NEWS[0] > 300:
+        _NEWS[0] = time.time()
+        try:
+            import ffcal
+            data, _ = ffcal.get()
+            ev = []
+            for e in data or []:
+                if str(e.get("impact", "")).lower() != "high":
+                    continue
+                try:
+                    ts = datetime.fromisoformat(str(e["date"])).timestamp()
+                except Exception:
+                    continue
+                ev.append((ts, str(e.get("country", "")).upper(), str(e.get("title", ""))))
+            _NEWS[1] = ev
+        except Exception:
+            pass
+    c = {sym[:3], sym[3:6]}
+    if c & {"XAU", "XAG"}:
+        c |= {"USD"}
+    now = time.time()
+    for ts, cur, title in _NEWS[1]:
+        if cur in c and -NEWS_AFTER <= ts - now <= NEWS_BEFORE:
+            return f"{cur} {title}"
+    return None
+
+
+def spread_wide(s, tick, info):
+    """السبريد هلق أعرض من 3 أضعاف العادي (وسيط آخر ساعة)؟ = السوق متوتر."""
+    r = mt5.copy_rates_from_pos(s, mt5.TIMEFRAME_M1, 1, 60)
+    if r is None or len(r) < 20 or "spread" not in r.dtype.names:
+        return False
+    norm = float(np.median(r["spread"])) * info.point
+    return norm > 0 and (tick.ask - tick.bid) > SPREAD_X * norm
 
 
 def filling(info):
@@ -433,6 +476,17 @@ class Runner:
         a = self.atr_now(s)
         if not a or my:
             return
+        if self.key == "straddle":                                  # 📰 خبر قوي قريب أو سبريد عريض ← ما في أوامر معلّقة (هون بيصير الانزلاق)
+            why = news_near(s)
+            why = f"خبر قوي: {why}" if why else ("السبريد عريض (أكتر من 3 أضعاف العادي)" if spread_wide(s, tick, info) else None)
+            if why:
+                for o in (mt5.orders_get(symbol=s) or []):
+                    if o.magic == self.magic[s]:
+                        mt5.order_send(dict(action=mt5.TRADE_ACTION_REMOVE, order=o.ticket))
+                if time.time() - self.__dict__.setdefault("blk_said", {}).get(s, 0) > 600:
+                    self.blk_said[s] = time.time()
+                    self.say(f"⏸ {s} {self.name}: وقّفت الأوامر — {why}")
+                return
         dg = info.digits
         sp = tick.ask - tick.bid
         sl_d = self.sl_dist(s, a, 1.2)
