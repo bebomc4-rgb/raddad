@@ -151,9 +151,8 @@ async function setBots(nb) {
   catch (e) { say(e.message); }
 }
 $('allOn').onclick = () => api('/api/kobot/power', { on: true }).then(() => setBots({ A: 1, B: 1, hunter: 1 })).catch(e => say(e.message));
-$('allOff').onclick = () => { if (confirm('توقّف كل البوتات عالسيرفر؟')) api('/api/kobot/power', { on: false }).then(() => { say('⏸ وقّفت البوتات وعم الغي أوامرهن المعلّقة.', true); fast(); }).catch(e => say(e.message)); };
+$('allOff').onclick = () => { api('/api/kobot/power', { on: false }).then(() => { say('⏸ وقّفت البوتات وعم الغي أوامرهن المعلّقة.', true); fast(); }).catch(e => say(e.message)); };
 document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => {
-  if (!confirm('متأكد؟ «' + b.textContent + '»')) return;
   say('⏳ عم يتنفّذ...', true); api('/api/kobot/cmd', { do: b.dataset.c }).then(r => { say(resTxt(r.result), !r.result?.err); load(); }).catch(e => say(e.message));
 });
 
