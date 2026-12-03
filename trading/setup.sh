@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# بوت التداول KO_Bot (تجربة) على نفس سيرفر المجيب — محدود: 1.2GB رام ونص نواة (kobot.slice)، فالمجيب ما بيتأثر.
+# بيشتغل كـ root من deploy/server-update.sh (بالخلفية). بيتكرّر بلا ضرر.
+# إيقاف كامل: ملف /opt/raddad/data/kobot/off (زر «وقّف» بصفحة /kobot.html)، أو احذف فولدر trading/ من الريبو.
+set -u
+D=/opt/raddad/data/kobot          # سجلات + كلمة سر MT5 (ما بتنرفع عالريبو)
+K=/opt/kobot                      # Wine + بايثون + MT5 + نسخة البوت الشغّالة
+SRC=/opt/raddad/trading
+mkdir -p "$D" "$K"
+chown raddad:raddad "$D" "$K"
+exec >>"$D/setup.log" 2>&1
+exec 9>"$D/.setup.lock"; flock -n 9 || { echo "[$(date -Is)] setup already running"; exit 0; }
+say() { echo "[$(date -Is)] $*"; echo "$*" > "$D/stage.txt"; chown raddad:raddad "$D/stage.txt"; }
+as() { sudo -u raddad env HOME="$K" WINEPREFIX="$K/wine" WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 "$@"; }
+
+if [ -f "$D/off" ]; then
+  systemctl stop kobot-bots kobot-xvfb 2>/dev/null; systemctl disable kobot-bots 2>/dev/null
+  say "واقف (زر الإيقاف)"; exit 0
+fi
+
+# 1) برامج لينكس
+if ! command -v wine >/dev/null || ! command -v Xvfb >/dev/null || ! command -v unzip >/dev/null; then
+  say "عم ركّب Wine و Xvfb (دقايق)..."
+  dpkg --add-architecture i386
+  apt-get update -q
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends wine wine64 wine32:i386 xvfb xauth cabextract unzip curl ca-certificates sudo || { say "فشل تركيب Wine"; exit 1; }
+fi
+
+# 2) خدمات systemd (حدود الرام والمعالج)
+for u in kobot.slice kobot-xvfb.service kobot-bots.service; do
+  cmp -s "$SRC/$u" "/etc/systemd/system/$u" || { cp "$SRC/$u" /etc/systemd/system/; CH=1; }
+done
+[ "${CH:-0}" = 1 ] && systemctl daemon-reload
+systemctl start kobot-xvfb
+sleep 2
+
+# 3) Wine prefix
+if [ ! -f "$K/wine/system.reg" ]; then
+  say "عم جهّز Wine..."
+  as wineboot -i || true
+  as wineserver -w || true
+fi
+
+# 4) بايثون ويندوز (النسخة المضمّنة، بلا مثبّت)
+PYV=3.12.8
+if [ ! -f "$K/py/python.exe" ]; then
+  say "عم نزّل بايثون..."
+  mkdir -p "$K/py"; cd "$K/py"
+  curl -fsSL -o py.zip "https://www.python.org/ftp/python/$PYV/python-$PYV-embed-amd64.zip" && unzip -oq py.zip && rm -f py.zip
+  sed -i 's/^#import site/import site/' python312._pth
+  grep -q '^Lib\\site-packages' python312._pth || echo 'Lib\site-packages' >> python312._pth
+  curl -fsSL -o get-pip.py https://bootstrap.pypa.io/get-pip.py
+  chown -R raddad:raddad "$K"
+  as wine "$K/py/python.exe" get-pip.py --no-warn-script-location -q || { say "فشل تركيب pip"; exit 1; }
+fi
+if ! as wine "$K/py/python.exe" -c "import MetaTrader5, numpy" 2>/dev/null; then
+  say "عم ركّب مكتبة MetaTrader5..."
+  as wine "$K/py/python.exe" -m pip install -q --no-warn-script-location MetaTrader5 numpy || { say "فشل تركيب MetaTrader5"; exit 1; }
+fi
+cp "$SRC/sitecustomize.py" "$K/py/sitecustomize.py"
+
+# 5) MetaTrader 5
+MT="$K/wine/drive_c/Program Files/MetaTrader 5/terminal64.exe"
+if [ ! -f "$MT" ]; then
+  say "عم نزّل وركّب MetaTrader 5 (دقايق)..."
+  curl -fsSL -o "$K/mt5setup.exe" "https://download.mql5.com/cdn/web/metaquotes.software.corp/mt5/mt5setup.exe"
+  chown raddad:raddad "$K/mt5setup.exe"
+  as timeout 900 wine "$K/mt5setup.exe" /auto || true
+  as wineserver -k || true
+  [ -f "$MT" ] || { say "فشل تركيب MetaTrader 5"; exit 1; }
+fi
+
+# 6) نسخة البوت: الكود بيتحدّث دايماً، وملفات الحالة (json) ما بتنكتب فوقها
+mkdir -p "$K/bot/logs"
+cp -f "$SRC"/bot/*.py "$K/bot/"
+for f in "$SRC"/bot/*.json; do [ -f "$K/bot/$(basename "$f")" ] || cp "$f" "$K/bot/"; done
+chown -R raddad:raddad "$K"
+
+# 7) التشغيل: بس إذا صاحب المنصة حط بيانات حساب MT5 من صفحة /kobot.html
+if [ ! -s "$D/login.json" ]; then
+  say "جاهز ✅ — ناطر بيانات حساب MT5 من صفحة /kobot.html"
+  exit 0
+fi
+systemctl enable kobot-bots >/dev/null 2>&1
+systemctl restart kobot-bots
+say "شغّال ✅"

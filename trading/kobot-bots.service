@@ -1,0 +1,17 @@
+[Unit]
+Description=KO_Bot trading bots (trial)
+After=kobot-xvfb.service network-online.target
+Requires=kobot-xvfb.service
+
+[Service]
+Slice=kobot.slice
+User=raddad
+WorkingDirectory=/opt/kobot/bot
+ExecStart=/bin/bash /opt/raddad/trading/run-bots.sh
+KillMode=control-group
+Restart=always
+RestartSec=30
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

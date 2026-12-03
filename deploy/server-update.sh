@@ -7,6 +7,8 @@ main() {
   git config --system --get-all safe.directory 2>/dev/null | grep -qx /opt/raddad || git config --system --add safe.directory /opt/raddad
   rm -f /opt/raddad/data/update-now
   cd /opt/raddad || return 0
+  # بوت التداول (تجربة، trading/): طلب من صفحة /kobot.html (حفظ بيانات MT5 أو إيقاف) ← منشغّل التركيب بالخلفية
+  if [ -f /opt/raddad/data/kobot/kick ] && [ -f trading/setup.sh ]; then rm -f /opt/raddad/data/kobot/kick; systemd-run --quiet --collect bash /opt/raddad/trading/setup.sh || true; fi
   git fetch -q origin main || return 0
   [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] && return 0
   local OLD; OLD=$(git rev-parse HEAD:package.json)
@@ -23,8 +25,10 @@ main() {
     echo "$CHANGED" | grep -q '^hero-sync/' && systemctl start --no-block hero-sync.service
   fi
   echo "[$(date -Is)] updated to $(git log -1 --format='%h %s')" >> /opt/raddad/data/update.log
+  # بوت التداول: إذا تغيّر شي بـ trading/ منشغّل التركيب/التحديث بالخلفية (محدود بـ kobot.slice، والمجيب ما بيوقف)
+  if [ -f trading/setup.sh ] && echo "$CHANGED" | grep -q '^trading/'; then systemd-run --quiet --collect bash /opt/raddad/trading/setup.sh || true; fi
   # تعديلات ما بتأثر عالمجيب (طلب سجل، GitHub، ملاحظات): ما منعيد التشغيل
-  if [ -n "$CHANGED" ] && ! echo "$CHANGED" | grep -qvE '^(deploy/diag-request|deploy/diag\.pub\.pem|\.github/|hero-sync/|README|.*\.md$)'; then return 0; fi
+  if [ -n "$CHANGED" ] && ! echo "$CHANGED" | grep -qvE '^(deploy/diag-request|deploy/diag\.pub\.pem|\.github/|hero-sync/|trading/|README|.*\.md$)'; then return 0; fi
   systemctl restart raddad
 }
 main "$@"; exit 0

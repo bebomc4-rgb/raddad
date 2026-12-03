@@ -1,0 +1,21 @@
+{
+  "XAUUSD": {
+    "ema": 100,
+    "sl": 500,
+    "tp": 1000,
+    "pattern": "engulf",
+    "session": "all",
+    "be": false,
+    "total_points": 10868,
+    "risky": true
+  },
+  "EURUSD": {
+    "ema": 100,
+    "sl": 60,
+    "tp": 120,
+    "pattern": "both",
+    "session": "all",
+    "be": false,
+    "test_points": 809
+  }
+}

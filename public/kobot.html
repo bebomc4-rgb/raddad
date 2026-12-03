@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>بوت التداول — K FAST AI</title>
+<style>
+  :root { --bg:#0f1218; --card:#171c25; --line:#273040; --fg:#e8ecf3; --mut:#93a0b5; --ok:#22c55e; --bad:#ef4444; --gold:#f5b301; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, "Segoe UI", Tahoma, sans-serif; background:var(--bg); color:var(--fg); }
+  main { max-width: 760px; margin: 0 auto; padding: 18px; }
+  h1 { font-size: 22px; margin: 6px 0 4px; }
+  .sub { color: var(--mut); font-size: 14px; margin-bottom: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .big { font-size: 18px; font-weight: 700; }
+  label { display:block; font-size: 14px; color: var(--mut); margin: 10px 0 4px; }
+  input { width:100%; padding: 11px 12px; border-radius: 10px; border:1px solid var(--line); background:#0c0f14; color:var(--fg); font-size:16px; direction:ltr; text-align:left; }
+  button { padding: 11px 18px; border-radius: 10px; border:0; font-size: 15px; font-weight: 700; cursor:pointer; }
+  .go { background: var(--gold); color:#111; } .stop { background:#3a1f22; color:#fca5a5; } .start { background:#173826; color:#86efac; }
+  pre { white-space: pre-wrap; direction:ltr; text-align:left; font-size:12px; color:#c9d3e3; background:#0c0f14; border-radius:10px; padding:10px; max-height:220px; overflow:auto; margin:6px 0 0; }
+  .pill { padding:4px 10px; border-radius:99px; font-size:13px; background:#222a38; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  .meter { height:10px; background:#0c0f14; border-radius:99px; overflow:hidden; flex:1; min-width:140px; }
+  .meter i { display:block; height:100%; background: var(--ok); }
+  .note { font-size: 13px; color: var(--mut); margin-top: 8px; }
+  #msg { margin-top:10px; font-size:14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>📈 بوت التداول (تجربة)</h1>
+  <div class="sub">شغّال على سيرفر المجيب نفسو، محدود بـ 1.2GB رام ونص نواة، فالمجيب ما بيتأثر.</div>
+
+  <div class="card">
+    <div class="row"><span class="big" id="stage">…</span></div>
+    <div class="row" style="margin-top:12px">
+      <span class="pill">الرام: <b id="mem">—</b></span>
+      <div class="meter"><i id="memBar" style="width:0"></i></div>
+    </div>
+    <div class="note" id="alive"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="start" id="on">▶ شغّل</button>
+      <button class="stop" id="off">■ وقّف</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="big">🔑 حساب MT5 (مرة وحدة)</div>
+    <div class="note" id="acct">بتكتبهن هون بس، وبينحفظوا عالسيرفر لحالو. ما بيرجعوا يبيّنوا بالصفحة، وما بينرفعوا عالريبو.</div>
+    <label>رقم الحساب (Login)</label><input id="login" inputmode="numeric" autocomplete="off">
+    <label>السيرفر</label><input id="server" value="MetaQuotes-Demo" autocomplete="off">
+    <label>كلمة السر</label><input id="password" type="password" autocomplete="new-password">
+    <div class="row" style="margin-top:12px"><button class="go" id="save">حفظ وتشغيل</button></div>
+    <div id="msg"></div>
+  </div>
+
+  <div class="card"><div class="big">🎣 الكسر أ</div><pre id="strats"></pre></div>
+  <div class="card"><div class="big">🎣 الكسر ب</div><pre id="b"></pre></div>
+  <div class="card"><div class="big">🎯 الصياد</div><pre id="hunter"></pre></div>
+  <div class="card"><div class="big">🧪 مختبر الدهب</div><pre id="lab"></pre></div>
+  <div class="card"><div class="big">🛠 التركيب</div><pre id="setup"></pre></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const api = (u, body) => fetch(u, { method: body ? 'POST' : 'GET', credentials: 'same-origin',
+  headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined })
+  .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ('خطأ ' + r.status)); return j; });
+const say = (t, ok) => { $('msg').textContent = t; $('msg').className = ok ? 'ok' : 'bad'; };
+
+async function load() {
+  try {
+    const s = await api('/api/kobot/status');
+    $('stage').textContent = s.off ? '⏸ واقف' : s.stage;
+    if (s.memMB != null) { $('mem').textContent = s.memMB + ' / ' + s.memMaxMB + ' MB'; const p = Math.min(100, s.memMB / s.memMaxMB * 100); $('memBar').style.width = p + '%'; $('memBar').style.background = p > 85 ? 'var(--bad)' : 'var(--ok)'; }
+    else $('mem').textContent = 'لسا مو شغّال';
+    $('alive').textContent = s.alive ? ('آخر نبض: ' + new Date(s.alive).toLocaleString('ar-SY', { timeZone: 'Asia/Damascus' })) : '';
+    if (s.login) $('acct').textContent = '✅ محفوظ: حساب ' + s.login.login + ' على ' + s.login.server + '. إذا بدك تغيّرو اكتب من جديد.';
+    for (const k of ['strats', 'b', 'hunter', 'lab', 'setup']) $(k).textContent = s[k] || '—';
+  } catch (e) {
+    $('stage').textContent = e.message.includes('401') || e.message.includes('سجّل') ? 'سجّل دخول بلوحة K FAST أول، وبعدين ارجع لهالصفحة.' : e.message;
+  }
+}
+$('save').onclick = async () => {
+  try { await api('/api/kobot/login', { login: $('login').value, server: $('server').value, password: $('password').value });
+    $('password').value = ''; say('✅ انحفظ. البوت رح يشتغل خلال دقيقة أو دقيقتين.', true); load(); }
+  catch (e) { say(e.message); }
+};
+$('on').onclick = () => api('/api/kobot/power', { on: true }).then(() => { say('✅ عم يشتغل…', true); load(); }).catch(e => say(e.message));
+$('off').onclick = () => api('/api/kobot/power', { on: false }).then(() => { say('⏸ وقّفتو.', true); load(); }).catch(e => say(e.message));
+load(); setInterval(load, 10000);
+</script>
+</body>
+</html>
