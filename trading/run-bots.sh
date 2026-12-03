@@ -9,6 +9,10 @@ PY="wine /opt/kobot/py/python.exe -u"
 # بايثون ويندوز جوّا Wine بدو pipes للدخل والخرج (مو /dev/null ولا ملف)
 run() { local log="$1"; shift; true | $PY "$@" 2>&1 | cat >> "$L/$log" & }
 echo "[$(date -Is)] start" >> "$L/run.log"
+# wineserver وخدماتو من قبل بلا pipes (وإلا بيمسكوا pipe أول بوت وما منعرف إيمتى يوقف)
+wineserver -k </dev/null >/dev/null 2>&1; sleep 1
+wineserver -p </dev/null >/dev/null 2>&1
+wineboot -u </dev/null >/dev/null 2>&1
 run strats.log strategies_bot.py all
 sleep 40                                    # الأول بيفتح MT5 وبيسجّل دخول، والباقي بيتصلوا فيه
 run straddle_b.log strategies_bot.py all XAUUSD --b

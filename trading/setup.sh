@@ -72,6 +72,9 @@ if [ ! -f "$K/py/python.exe" ]; then
   chown -R raddad:raddad "$K"
 fi
 [ -d "$K/py" ] && cp "$SRC/sitecustomize.py" "$K/py/sitecustomize.py"
+# wineserver وخدمات Wine بيورثوا الـ pipe تبع أول برنامج ← «cat» ما بيخلص أبداً. منشغّلهن من قبل بلا pipes
+as wineserver -p </dev/null >/dev/null 2>&1
+as wineboot -u </dev/null >/dev/null 2>&1 || true
 echo "[$(date -Is)] pip check"
 if ! pyw -m pip --version >/dev/null; then
   say "عم ركّب pip..."
