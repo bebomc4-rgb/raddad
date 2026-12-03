@@ -22,8 +22,13 @@ fi
 if ! command -v wine >/dev/null || ! command -v Xvfb >/dev/null || ! command -v unzip >/dev/null; then
   say "عم ركّب Wine و Xvfb (دقايق)..."
   dpkg --add-architecture i386
-  apt-get update -q
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends wine wine64 wine32:i386 xvfb xauth cabextract unzip curl ca-certificates sudo || { say "فشل تركيب Wine"; exit 1; }
+  ok=0
+  for i in 1 2 3; do                          # مرآة Hetzner أحياناً متأخرة (404): منعيد التحديث ومنجرّب
+    apt-get clean; apt-get update -q
+    if DEBIAN_FRONTEND=noninteractive apt-get install -y -q --fix-missing --no-install-recommends wine wine64 wine32:i386 xvfb xauth cabextract unzip curl ca-certificates sudo; then ok=1; break; fi
+    sleep 60
+  done
+  [ "$ok" = 1 ] || { say "فشل تركيب Wine (مرآة التحديثات)، رح جرّب بالتحديث الجاي"; exit 1; }
 fi
 
 # 2) خدمات systemd (حدود الرام والمعالج)
