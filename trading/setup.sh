@@ -77,7 +77,7 @@ as wineserver -p </dev/null >/dev/null 2>&1
 as wineboot -u </dev/null >/dev/null 2>&1 || true
 echo "[$(date -Is)] diag: processes"; ps -eo pid,user,etime,args | grep -iE "wine|\.exe|Xvfb" | grep -v grep | cut -c1-160
 echo "[$(date -Is)] pip check"
-if ! pyw -m pip --version >/dev/null; then
+if ! pyw -c "import pip" >/dev/null; then
   say "عم ركّب pip..."
   curl -fsSL -o "$K/py/get-pip.py" https://bootstrap.pypa.io/get-pip.py; chown raddad:raddad "$K/py/get-pip.py"
   pyw "Z:$K/py/get-pip.py" --no-warn-script-location -q || { say "فشل تركيب pip"; exit 1; }
