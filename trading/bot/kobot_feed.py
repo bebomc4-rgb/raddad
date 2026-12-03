@@ -82,8 +82,11 @@ def run_cmd(c):
             if not todo:
                 break
             for o in todo:
-                r = mt5.order_send(dict(action=mt5.TRADE_ACTION_REMOVE, order=o.ticket))
-                k += r is not None and r.retcode == mt5.TRADE_RETCODE_DONE
+                r = mt5.order_send(dict(action=mt5.TRADE_ACTION_REMOVE, order=o.ticket, symbol=o.symbol, magic=o.magic))
+                if r is not None and r.retcode == mt5.TRADE_RETCODE_DONE:
+                    k += 1
+                else:                        # سبب الرفض بيطلع باللوحة (مثلاً السوق مسكّر)
+                    res["err"] = (r.retcode, r.comment) if r is not None else ("none", str(mt5.last_error()))
             time.sleep(0.3)
         left = len([o for o in mt5.orders_get() or [] if mine(o.magic)])
         res["cancelled"], res["left"] = k, left
@@ -157,18 +160,21 @@ def news():
 
 
 def main():
-    last_cmd = None
+    last_cmd, ready = None, 0
     while not mt5.initialize():
         time.sleep(10)
     while True:
         t0 = time.time()
         try:
-            last_cmd = do_cmd() or last_cmd
             a, ti = mt5.account_info(), mt5.terminal_info()
             if a is None or ti is None:
                 mt5.initialize()
                 time.sleep(3)
                 continue
+            if ti.connected:
+                ready = ready or time.time()
+            if ready and time.time() - ready > 15:   # ننطر MT5 يتزامن مع الوسيط (وإلا orders_get بترجع فاضية والإلغاء بيضيع)
+                last_cmd = do_cmd() or last_cmd
             pos = [dict(t=p.ticket, sym=p.symbol, who=who(p.magic), side="شراء" if p.type == 0 else "بيع", lot=p.volume,
                         open=p.price_open, cur=p.price_current, sl=p.sl, tp=p.tp, pl=round(p.profit + p.swap, 2),
                         since=datetime.fromtimestamp(p.time, timezone.utc).isoformat())
@@ -195,7 +201,7 @@ def main():
             except Exception:
                 pass
         end = t0 + 2                          # ننطر لحد ثانيتين، بس أمر اللوحة بيتنفّذ فوراً (كل ربع ثانية منشيّك)
-        while time.time() < end and not has_cmd():
+        while time.time() < end and not (ready and has_cmd()):
             time.sleep(0.25)
 
 
