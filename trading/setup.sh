@@ -9,12 +9,18 @@ SRC=/opt/raddad/trading
 mkdir -p "$D" "$K"
 chown raddad:raddad "$D" "$K"
 exec >>"$D/setup.log" 2>&1
-exec 9>"$D/.setup2.lock"; flock -n 9 || { echo "[$(date -Is)] setup already running"; exit 0; }
+# تركيب قديم علقان؟ منوقّفو (هو وولادو) قبل ما ناخد القفل
+for p in $(pgrep -f '/opt/raddad/trading/setup.sh'); do
+  [ "$p" = "$$" ] && continue
+  echo "[$(date -Is)] killing stuck setup $p"; pkill -KILL -P "$p" 2>/dev/null; kill -KILL "$p" 2>/dev/null
+done
+sleep 1
+exec 9>"$D/.setup3.lock"; flock -n 9 || { echo "[$(date -Is)] setup already running"; exit 0; }
 say() { echo "[$(date -Is)] $*"; echo "$*" > "$D/stage.txt"; chown raddad:raddad "$D/stage.txt"; }
 echo "[$(date -Is)] start (pid $$)"
 as() { sudo -u raddad env HOME="$K" WINEPREFIX="$K/wine" WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 "$@" 9>&-; }   # 9>&-: wineserver ما بيمسك القفل
 # بايثون ويندوز جوّا Wine بيوقع («init_sys_streams: Invalid handle») إذا الدخل/الخرج /dev/null أو ملف ← منعطيه pipes
-pyw() { true | as wine "$K/py/python.exe" "$@" 2>&1 | cat; return "${PIPESTATUS[1]}"; }
+pyw() { true | as timeout 600 wine "$K/py/python.exe" "$@" 2>&1 | cat; return "${PIPESTATUS[1]}"; }
 
 if [ -f "$D/off" ]; then
   systemctl stop kobot-bots kobot-xvfb 2>/dev/null; systemctl disable kobot-bots 2>/dev/null
