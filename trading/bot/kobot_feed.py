@@ -37,15 +37,26 @@ def wjson(path, obj):
     os.replace(tmp, path)
 
 
+LAST_ERR = [None]
+
+
 def close_pos(p):
-    tk = mt5.symbol_info_tick(p.symbol)
-    if not tk:
-        return False
-    r = mt5.order_send(dict(action=mt5.TRADE_ACTION_DEAL, symbol=p.symbol, volume=p.volume, position=p.ticket,
-                            type=mt5.ORDER_TYPE_SELL if p.type == 0 else mt5.ORDER_TYPE_BUY,
-                            price=tk.bid if p.type == 0 else tk.ask, deviation=50, magic=p.magic, comment="KO panel",
-                            type_filling=mt5.ORDER_FILLING_IOC))
-    return r is not None and r.retcode == mt5.TRADE_RETCODE_DONE
+    """بيسكّر صفقة. بيجرّب أنواع التنفيذ الثلاثة (كل رمز بيقبل نوع: FOK أو IOC أو RETURN) وبيحفظ سبب الرفض."""
+    for fill in (mt5.ORDER_FILLING_FOK, mt5.ORDER_FILLING_IOC, mt5.ORDER_FILLING_RETURN):
+        tk = mt5.symbol_info_tick(p.symbol)
+        if not tk:
+            LAST_ERR[0] = ("tick", p.symbol)
+            return False
+        r = mt5.order_send(dict(action=mt5.TRADE_ACTION_DEAL, symbol=p.symbol, volume=p.volume, position=p.ticket,
+                                type=mt5.ORDER_TYPE_SELL if p.type == 0 else mt5.ORDER_TYPE_BUY,
+                                price=tk.bid if p.type == 0 else tk.ask, deviation=50, magic=p.magic, comment="KO panel",
+                                type_time=mt5.ORDER_TIME_GTC, type_filling=fill))
+        if r is not None and r.retcode == mt5.TRADE_RETCODE_DONE:
+            return True
+        LAST_ERR[0] = (r.retcode, r.comment) if r is not None else ("none", str(mt5.last_error()))
+        if r is not None and r.retcode != 10030:   # 10030 = نوع التنفيذ مو مقبول ← جرّب الجاي. غير هيك ما في داعي نعيد
+            return False
+    return False
 
 
 def bot_of(m):
@@ -82,16 +93,16 @@ def run_cmd(c):
         res["closed"] = sum(close_pos(p) for p in mt5.positions_get() or [] if not is_ko(p.magic))
         left = [p for p in mt5.positions_get() or [] if not is_ko(p.magic)]
         if left:
-            res["left"], res["err"] = len(left), ("—", str(mt5.last_error()))
+            res["left"], res["err"] = len(left), LAST_ERR[0]
     if what == "close_ticket":               # زر «سكّر» جنب كل صفقة باللوحة (حتى اليدوية)
         ok = [close_pos(p) for p in mt5.positions_get() or [] if p.ticket == int(c.get("t") or 0)]
         res["closed"] = sum(ok)
         if not ok:
             res["err"] = ("—", "الصفقة مو موجودة")
         elif not res["closed"]:
-            res["err"] = ("—", str(mt5.last_error()))
+            res["err"] = LAST_ERR[0]
     if what in ("close_all", "close_win", "close_lose"):
-        n = 0
+        n, LAST_ERR[0] = 0, None
         for p in mt5.positions_get() or []:
             if not mine(p.magic):
                 continue
@@ -99,6 +110,8 @@ def run_cmd(c):
                 continue
             n += close_pos(p)
         res["closed"] = n
+        if LAST_ERR[0]:
+            res["err"] = LAST_ERR[0]
     if what in ("close_all", "cancel_orders"):
         k = left = 0
         for _ in range(3):                   # البوت ممكن يحط أمر جديد بنفس اللحظة ← منعيد لحد 3 مرات
@@ -141,7 +154,9 @@ def do_cmd():
             os.remove(path)
         except Exception:
             continue
-        out = run_cmd(c)
+        r = run_cmd(c)
+        if out is None or out.get("by") in ("stop", "retry") or r.get("by") not in ("stop", "retry"):
+            out = r
     return out
 
 
