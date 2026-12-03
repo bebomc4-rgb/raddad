@@ -31,11 +31,13 @@ import -display :99 -window root -resize 50% "$L/screen.png" 2>/dev/null   # ل�
 # بايثون ويندوز جوّا Wine بدو pipes للدخل والخرج (مو /dev/null ولا ملف)
 run() { local log="$1"; shift; true | $PY "$@" 2>&1 | cat >> "$L/$log" & }
 echo "[$(date -Is)] start" >> "$L/run.log"
-run strats.log strategies_bot.py all
+on() { python3 -c "import json,sys;d=json.load(open('$L/bots.json')) if __import__('os').path.exists('$L/bots.json') else {};sys.exit(0 if d.get('$1',1) else 1)"; }   # مفاتيح اللوحة
+run feed.log kobot_feed.py
+on A && run strats.log strategies_bot.py all
 sleep 20
-run straddle_b.log strategies_bot.py all XAUUSD --b
+on B && run straddle_b.log strategies_bot.py all XAUUSD --b
 sleep 5
-run hunter.log hunter_bot.py
+on hunter && run hunter.log hunter_bot.py
 sleep 5
 ( while sleep 30; do date -Is > "$L/alive.txt"; done ) &
 wait -n

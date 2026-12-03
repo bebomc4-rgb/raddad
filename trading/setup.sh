@@ -124,6 +124,13 @@ fi
 mkdir -p "$K/bot/logs"
 cp -f "$SRC"/bot/*.py "$K/bot/"
 for f in "$SRC"/bot/*.json; do [ -f "$K/bot/$(basename "$f")" ] || cp "$f" "$K/bot/"; done
+python3 - <<'P'
+import json
+f = "/opt/kobot/bot/allowed_symbols.json"
+d = json.load(open(f, encoding="utf-8"))
+d["lab_syms"] = []          # عالسيرفر ما في مختبر: الكسر أ بيشتغل عالدهب كمان
+json.dump(d, open(f, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+P
 chown -R raddad:raddad "$K"
 
 # 7) التشغيل: بس إذا صاحب المنصة حط بيانات حساب MT5 من صفحة /kobot.html

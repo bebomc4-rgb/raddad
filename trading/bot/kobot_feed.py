@@ -1,0 +1,138 @@
+# لوحة بوت التداول (K FAST ← /kobot.html): كل ثانيتين بيقرا MT5 وبيكتب data/kobot/live.json
+# (الحساب، الصفقات المفتوحة، الأوامر، صفقات اليوم، الأخبار، سرعة الاتصال بالـ ms)، وبينفّذ أوامر اللوحة (cmd.json).
+import json
+import os
+import time
+from datetime import datetime, timezone
+
+import MetaTrader5 as mt5
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+D = r"Z:\opt\raddad\data\kobot"
+LIVE, CMD = os.path.join(D, "live.json"), os.path.join(D, "cmd.json")
+
+
+def is_ko(m):
+    m = m - 1000000 if 1000000 <= m < 2000000 else m
+    return 76000 <= m <= 77299 or 78000 <= m <= 89999
+
+
+def who(m):
+    if 1000000 <= m < 2000000:
+        return "الكسر ب"
+    if 88000 <= m <= 88999:
+        return "الكسر أ"
+    if 76000 <= m <= 77299:
+        return "الصياد"
+    if 78000 <= m <= 89999:
+        return "استراتيجية"
+    return "يدوي"
+
+
+def wjson(path, obj):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False)
+    os.replace(tmp, path)
+
+
+def close_pos(p):
+    tk = mt5.symbol_info_tick(p.symbol)
+    if not tk:
+        return False
+    r = mt5.order_send(dict(action=mt5.TRADE_ACTION_DEAL, symbol=p.symbol, volume=p.volume, position=p.ticket,
+                            type=mt5.ORDER_TYPE_SELL if p.type == 0 else mt5.ORDER_TYPE_BUY,
+                            price=tk.bid if p.type == 0 else tk.ask, deviation=50, magic=p.magic, comment="KO panel",
+                            type_filling=mt5.ORDER_FILLING_IOC))
+    return r is not None and r.retcode == mt5.TRADE_RETCODE_DONE
+
+
+def do_cmd():
+    try:
+        with open(CMD, encoding="utf-8") as f:
+            c = json.load(f)
+        os.remove(CMD)
+    except Exception:
+        return None
+    what, res = c.get("do"), {"do": c.get("do"), "at": datetime.now(timezone.utc).isoformat()}
+    if what in ("close_all", "close_win", "close_lose"):
+        n = 0
+        for p in mt5.positions_get() or []:
+            if not is_ko(p.magic):
+                continue
+            if what == "close_win" and p.profit <= 0 or what == "close_lose" and p.profit >= 0:
+                continue
+            n += close_pos(p)
+        res["closed"] = n
+    if what in ("close_all", "cancel_orders"):
+        k = 0
+        for o in mt5.orders_get() or []:
+            if is_ko(o.magic):
+                r = mt5.order_send(dict(action=mt5.TRADE_ACTION_REMOVE, order=o.ticket))
+                k += r is not None and r.retcode == mt5.TRADE_RETCODE_DONE
+        res["cancelled"] = k
+    return res
+
+
+def news():
+    try:
+        with open(os.path.join(HERE, "ff_calendar.json"), encoding="utf-8") as f:
+            ev = json.load(f).get("data") or []
+    except Exception:
+        return []
+    now, out = datetime.now(timezone.utc), []
+    for e in ev:
+        try:
+            t = datetime.fromisoformat(e["date"]).astimezone(timezone.utc)
+        except Exception:
+            continue
+        if e.get("impact") in ("High", "Medium") and (t - now).total_seconds() > -3 * 3600:
+            out.append(dict(t=t.isoformat(), cur=e.get("country"), title=e.get("title"), imp=e.get("impact"),
+                            fc=e.get("forecast"), prev=e.get("previous")))
+    out.sort(key=lambda x: x["t"])
+    return out[:25]
+
+
+def main():
+    last_cmd = None
+    while not mt5.initialize():
+        time.sleep(10)
+    while True:
+        t0 = time.time()
+        try:
+            last_cmd = do_cmd() or last_cmd
+            a, ti = mt5.account_info(), mt5.terminal_info()
+            if a is None or ti is None:
+                mt5.initialize()
+                time.sleep(3)
+                continue
+            pos = [dict(t=p.ticket, sym=p.symbol, who=who(p.magic), side="شراء" if p.type == 0 else "بيع", lot=p.volume,
+                        open=p.price_open, cur=p.price_current, sl=p.sl, tp=p.tp, pl=round(p.profit + p.swap, 2),
+                        since=datetime.fromtimestamp(p.time, timezone.utc).isoformat())
+                   for p in mt5.positions_get() or []]
+            ords = [dict(t=o.ticket, sym=o.symbol, who=who(o.magic), type=o.type, lot=o.volume_current, price=o.price_open)
+                    for o in mt5.orders_get() or []]
+            day0 = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+            deals = [d for d in (mt5.history_deals_get(day0, datetime.now(timezone.utc)) or []) if d.entry in (1, 3) and d.type in (0, 1)]
+            hist = [dict(t=d.ticket, sym=d.symbol, who=who(d.magic), lot=d.volume, pl=round(d.profit + d.commission + d.swap, 2),
+                         at=datetime.fromtimestamp(d.time, timezone.utc).isoformat()) for d in deals]
+            t1 = time.time()
+            mt5.symbol_info_tick("XAUUSD")
+            api_ms = round((time.time() - t1) * 1000, 1)
+            live = dict(at=datetime.now(timezone.utc).isoformat(), login=a.login, server=a.server,
+                        balance=a.balance, equity=a.equity, profit=round(a.profit, 2), margin=a.margin, free=a.margin_free,
+                        connected=bool(ti.connected), trade_allowed=bool(ti.trade_allowed),
+                        ping_ms=round((ti.ping_last or 0) / 1000, 1), api_ms=api_ms,
+                        pos=pos, orders=ords, today=hist[-60:], today_pl=round(sum(h["pl"] for h in hist), 2),
+                        today_n=len(hist), news=news(), cmd=last_cmd, loop_ms=round((time.time() - t0) * 1000))
+            wjson(LIVE, live)
+        except Exception as e:
+            try:
+                wjson(LIVE, dict(at=datetime.now(timezone.utc).isoformat(), error=repr(e)[:300]))
+            except Exception:
+                pass
+        time.sleep(max(0.5, 2 - (time.time() - t0)))
+
+
+if __name__ == "__main__":
+    main()

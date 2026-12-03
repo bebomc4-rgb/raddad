@@ -24,10 +24,9 @@ export function kobotStatus() {
   return {
     stage: read('stage.txt') || 'لسا ما بلّش التركيب',
     off: fs.existsSync(path.join(D, 'off')),
-    login, alive: read('alive.txt'), memMB: memNow(), memMaxMB: 1200,
+    login, alive: read('alive.txt'), memMB: memNow(), memMaxMB: 2048,
     setup: tail('setup.log', 25), run: tail('run.log', 8),
-    screen: (() => { try { const b = fs.readFileSync(path.join(D, 'screen.png')); return b.length < 400000 ? b.toString('base64') : 'big ' + b.length; } catch { return null; } })(),
-    strats: tail('strats.log', 12), b: tail('straddle_b.log', 8), hunter: tail('hunter.log', 12), lab: tail('lab_xau.log', 8),
+    strats: tail('strats.log', 12), b: tail('straddle_b.log', 8), hunter: (() => { try { return fs.readFileSync('/opt/kobot/bot/logs/hunter.log', 'utf8').split('\n').slice(-12).join('\n'); } catch { return tail('hunter.log', 12); } })(), lab: tail('lab_xau.log', 8),
   };
 }
 
@@ -55,4 +54,31 @@ router.post('/api/kobot/power', ctx => {
   if (on) { try { fs.unlinkSync(path.join(D, 'off')); } catch {} } else fs.writeFileSync(path.join(D, 'off'), String(Date.now()));
   kick();
   return { ok: true, on };
+});
+
+// اللوحة الحيّة: الحساب، الصفقات، الأخبار، السرعة (بيكتبها kobot_feed.py جوّا Wine كل ثانيتين)
+router.get('/api/kobot/live', ctx => {
+  sup(ctx);
+  let live = null; try { live = JSON.parse(fs.readFileSync(path.join(D, 'live.json'), 'utf8')); } catch {}
+  let bots = {}; try { bots = JSON.parse(fs.readFileSync(path.join(D, 'bots.json'), 'utf8')); } catch {}
+  return { live, bots: { A: bots.A ?? 1, B: bots.B ?? 1, hunter: bots.hunter ?? 1 }, ...kobotStatus() };
+});
+
+// تشغيل/إيقاف كل بوت لحالو (الكسر أ، الكسر ب، الصياد) ← بيعيد تشغيل البوتات (دقيقتين تقريباً)
+router.post('/api/kobot/bots', ctx => {
+  sup(ctx);
+  const b = {}; for (const k of ['A', 'B', 'hunter']) b[k] = ctx.body[k] ? 1 : 0;
+  fs.mkdirSync(D, { recursive: true });
+  fs.writeFileSync(path.join(D, 'bots.json'), JSON.stringify(b));
+  kick();
+  return { ok: true, bots: b };
+});
+
+// أوامر فورية: سكّر الكل / الرابح / الخاسر، أو الغي الأوامر المعلّقة (بس صفقات البوت، مو اليدوي)
+router.post('/api/kobot/cmd', ctx => {
+  sup(ctx);
+  const d = String(ctx.body.do || '');
+  need(['close_all', 'close_win', 'close_lose', 'cancel_orders'].includes(d), 400, 'أمر مو معروف');
+  fs.writeFileSync(path.join(D, 'cmd.json'), JSON.stringify({ do: d, at: Date.now() }));
+  return { ok: true };
 });
