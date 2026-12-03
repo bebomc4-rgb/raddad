@@ -123,7 +123,7 @@ if [ -f "$SRC/KO_Fast.mq5" ]; then
   ME='C:\Program Files\MetaTrader 5\metaeditor64.exe'
   for ex in "$K/wine/drive_c/Program Files/MetaTrader 5/MQL5/Experts" "$K"/wine/drive_c/users/*/AppData/Roaming/MetaQuotes/Terminal/*/MQL5/Experts; do
     [ -d "$ex" ] || continue
-    if ! cmp -s "$SRC/KO_Fast.mq5" "$ex/KO_Fast.mq5" || [ ! -f "$ex/KO_Fast.ex5" ]; then
+    if ! cmp -s "$SRC/KO_Fast.mq5" "$ex/KO_Fast.built" || [ ! -f "$ex/KO_Fast.ex5" ]; then   # .built = آخر مصدر انبنى بنجاح
       [ -f "$ex/KO_Fast.ex5" ] && mv -f "$ex/KO_Fast.ex5" "$ex/KO_Fast.ex5.old"
       cp -f "$SRC/KO_Fast.mq5" "$ex/KO_Fast.mq5"; chown raddad:raddad "$ex/KO_Fast.mq5"
       W=$(as winepath -w "$ex/KO_Fast.mq5" 2>/dev/null)
@@ -131,7 +131,8 @@ if [ -f "$SRC/KO_Fast.mq5" ]; then
       for _ in $(seq 180); do [ -f "$ex/KO_Fast.ex5" ] && break; sleep 1; done   # MetaEditor ممكن يرجع قبل ما يخلص البناء
       for lg in "$ex/KO_Fast.log" "$K/wine/drive_c/Program Files/MetaTrader 5/logs/metaeditor.log"; do   # سجل البناء (أخطاء الكود)
         [ -f "$lg" ] && { echo "  --- $lg"; (iconv -f UTF-16LE -t UTF-8 "$lg" 2>/dev/null || cat "$lg") | tr -d '\r\000' | tail -8 | sed 's/^/  /'; }; done
-      [ -f "$ex/KO_Fast.ex5" ] || { [ -f "$ex/KO_Fast.ex5.old" ] && cp -f "$ex/KO_Fast.ex5.old" "$ex/KO_Fast.ex5"; }   # فشل ← منرجّع النسخة الشغّالة
+      if [ -f "$ex/KO_Fast.ex5" ]; then cp -f "$SRC/KO_Fast.mq5" "$ex/KO_Fast.built"
+      else [ -f "$ex/KO_Fast.ex5.old" ] && cp -f "$ex/KO_Fast.ex5.old" "$ex/KO_Fast.ex5"; fi   # فشل ← منرجّع النسخة الشغّالة (وبنعيد نجرّب بالتحديث الجاي)
       echo "[$(date -Is)] KO_Fast compile in $ex: $([ -f "$ex/KO_Fast.ex5" ] && ! cmp -s "$ex/KO_Fast.ex5" "$ex/KO_Fast.ex5.old" && echo OK || echo FAIL-kept-old) $( (iconv -f UTF-16LE -t UTF-8 "$ex/KO_Fast.log" 2>/dev/null || cat "$ex/KO_Fast.log" 2>/dev/null) | tr -d '\r\000' | grep -iE 'result|error|warning' | tail -4 | tr '\n' ' ')"
     fi
   done
