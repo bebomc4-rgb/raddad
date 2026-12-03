@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # بوت التداول KO_Bot (تجربة) على نفس سيرفر المجيب — محدود: 1.2GB رام ونص نواة (kobot.slice)، فالمجيب ما بيتأثر.
 # بيشتغل كـ root من deploy/server-update.sh (بالخلفية). بيتكرّر بلا ضرر.
-# إيقاف كامل: ملف /opt/raddad/data/kobot/off (زر «وقّف» بصفحة /kobot.html)، أو احذف فولدر trading/ من الريبو.
+# إيقاف البوتات: ملف /opt/raddad/data/kobot/off (زر «وقّف الكل» بصفحة /kobot.html). إيقاف كامل: احذف فولدر trading/ من الريبو.
 set -u
 D=/opt/raddad/data/kobot          # سجلات + كلمة سر MT5 (ما بتنرفع عالريبو)
 K=/opt/kobot                      # Wine + بايثون + MT5 + نسخة البوت الشغّالة
@@ -23,10 +23,7 @@ as() { sudo -u raddad env HOME="$K" WINEPREFIX="$K/wine" WINEDEBUG=-all WINEARCH
 # بايثون ويندوز جوّا Wine بيوقع («init_sys_streams: Invalid handle») إذا الدخل/الخرج /dev/null أو ملف ← منعطيه pipes
 pyw() { true | timeout -k 5 600 sudo -u raddad env HOME="$K" WINEPREFIX="$K/wine" WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 WINEDLLOVERRIDES="mscoree=d;mshtml=d;winedbg.exe=d" PIP_DISABLE_PIP_VERSION_CHECK=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 wine "$K/py/python.exe" "$@" 9>&- 2>&1 | cat; return "${PIPESTATUS[1]}"; }
 
-if [ -f "$D/off" ]; then
-  systemctl stop kobot-bots kobot-xvfb 2>/dev/null; systemctl disable kobot-bots 2>/dev/null
-  say "واقف (زر الإيقاف)"; exit 0
-fi
+# ملف off (زر «وقّف الكل») بيوقّف البوتات بس؛ MT5 واللوحة بيضلّوا شغّالين (run-bots.sh بيقراه كل ثانيتين).
 
 # 1) برامج لينكس
 if ! command -v wine >/dev/null || ! command -v Xvfb >/dev/null || ! command -v unzip >/dev/null; then

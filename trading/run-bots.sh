@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # البوتات الخفاف بس (الرابحة): الكسر أ، الكسر ب، والصياد. (مختبر الدهب بيطفي حالو بلا lab.py، وكان يعيد تشغيل الكل.)
-# إذا وقف واحد، systemd بيرجّع الكل بعد 30 ثانية.
+# MT5 واللوحة (kobot_feed) شغّالين دايماً. كل بوت بيشتغل/بيوقف لحالو خلال ثواني حسب bots.json و off
+# (بلا ما نعيد تشغيل MT5). لما يوقف بوت منلغي أوامرو المعلّقة (ما في مين يدير أمر بلا بوت). إذا وقع بوت منرجّعو بعد 20 ث.
+# إذا MT5 نفسو وقف ← exit 1 وsystemd بيرجّع الكل.
 export HOME=/opt/kobot WINEPREFIX=/opt/kobot/wine WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 WINEDLLOVERRIDES="mscoree=d;mshtml=d;winedbg.exe=d"
 export PYTHONIOENCODING=utf-8 PYTHONUTF8=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
 L=/opt/raddad/data/kobot
@@ -28,18 +30,35 @@ sleep 90
   for lf in $(ls -t /opt/kobot/wine/drive_c/users/*/AppData/Roaming/MetaQuotes/Terminal/*/logs/*.log "/opt/kobot/wine/drive_c/Program Files/MetaTrader 5/logs/"*.log 2>/dev/null | head -2); do
     echo "--- $lf"; iconv -f UTF-16LE -t UTF-8 "$lf" 2>/dev/null | tail -12 | cut -c1-200; done; } >> "$L/run.log" 2>&1
 import -display :99 -window root -resize 50% "$L/screen.png" 2>/dev/null   # لقطة شاشة MT5 (بتطلع بالتشخيص المشفّر بس)
-# بايثون ويندوز جوّا Wine بدو pipes للدخل والخرج (مو /dev/null ولا ملف)
-run() { local log="$1"; shift; true | $PY "$@" 2>&1 | cat >> "$L/$log" & }
+# بايثون ويندوز جوّا Wine بدو pipes للدخل والخرج (مو /dev/null ولا ملف). كل بوت بمجموعة عمليات لحالو (setsid) لنقدر نوقّفو لحالو.
+start() { local name="$1" log="$2"; shift 2
+  setsid bash -c 'true | '"$PY"' "$@" 2>&1 | cat >> "'"$L/$log"'"' _ "$@" </dev/null &
+  PG[$name]=$!; echo "[$(date -Is)] ▶ $name (pg ${PG[$name]})" >> "$L/run.log"; }
+alive() { local g="${PG[$1]:-}"; [ -n "$g" ] && kill -0 -- "-$g" 2>/dev/null; }
+stop() { local g="${PG[$1]:-}"; [ -n "$g" ] || return 0
+  kill -TERM -- "-$g" 2>/dev/null; for _ in 1 2 3 4 5; do kill -0 -- "-$g" 2>/dev/null || break; sleep 1; done
+  kill -KILL -- "-$g" 2>/dev/null; PG[$1]=""; echo "[$(date -Is)] ■ $1" >> "$L/run.log"
+  [ "$1" = feed ] || printf '{"do":"cancel_orders","bot":"%s","by":"stop"}' "$1" > "$L/cmd_stop_$1.json"; }   # أوامرو المعلّقة بتنلغى
+want() { [ -f "$L/off" ] && return 1; [ -f "$L/bots.json" ] || return 0; ! grep -Eq "\"$1\": *0" "$L/bots.json"; }
+declare -A PG=() ARGS=() LOGF=() LAST=()
+ARGS[A]="strategies_bot.py all";            LOGF[A]=strats.log
+ARGS[B]="strategies_bot.py all XAUUSD --b"; LOGF[B]=straddle_b.log
+ARGS[hunter]="hunter_bot.py";               LOGF[hunter]=hunter.log
 echo "[$(date -Is)] start" >> "$L/run.log"
-on() { python3 -c "import json,sys;d=json.load(open('$L/bots.json')) if __import__('os').path.exists('$L/bots.json') else {};sys.exit(0 if d.get('$1',1) else 1)"; }   # مفاتيح اللوحة
-run feed.log kobot_feed.py
-on A && run strats.log strategies_bot.py all
-sleep 20
-on B && run straddle_b.log strategies_bot.py all XAUUSD --b
-sleep 5
-on hunter && run hunter.log hunter_bot.py
-sleep 5
-( while sleep 30; do date -Is > "$L/alive.txt"; done ) &
-wait -n
-echo "[$(date -Is)] a bot stopped — restarting all" >> "$L/run.log"
-exit 1
+start feed feed.log kobot_feed.py
+for b in A B hunter; do want "$b" || printf '{"do":"cancel_orders","bot":"%s","by":"stop"}' "$b" > "$L/cmd_stop_$b.json"; done   # بوت واقف ← ما منخلّي أوامرو معلّقة
+n=0
+while sleep 2; do
+  pgrep -u "$(id -u)" -f terminal64.exe >/dev/null || { echo "[$(date -Is)] MT5 وقف — إعادة تشغيل الكل" >> "$L/run.log"; for b in A B hunter feed; do stop "$b"; done; exit 1; }
+  alive feed || { echo "[$(date -Is)] feed وقع — رجّعتو" >> "$L/run.log"; start feed feed.log kobot_feed.py; }
+  now=$(date +%s)
+  for b in A B hunter; do
+    if want "$b"; then
+      if ! alive "$b" && [ $((now - ${LAST[$b]:-0})) -ge 20 ]; then
+        [ -n "${PG[$b]:-}" ] && echo "[$(date -Is)] $b وقع — رجّعتو" >> "$L/run.log"
+        LAST[$b]=$now; start "$b" "${LOGF[$b]}" ${ARGS[$b]}
+      fi
+    elif [ -n "${PG[$b]:-}" ]; then stop "$b"; fi
+  done
+  n=$((n + 1)); [ $((n % 15)) = 0 ] && date -Is > "$L/alive.txt"
+done

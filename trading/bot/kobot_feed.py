@@ -48,31 +48,72 @@ def close_pos(p):
     return r is not None and r.retcode == mt5.TRADE_RETCODE_DONE
 
 
-def do_cmd():
-    try:
-        with open(CMD, encoding="utf-8") as f:
-            c = json.load(f)
-        os.remove(CMD)
-    except Exception:
-        return None
-    what, res = c.get("do"), {"do": c.get("do"), "at": datetime.now(timezone.utc).isoformat()}
+def bot_of(m):
+    if 1000000 <= m < 2000000:
+        return "B"
+    if 76000 <= m <= 77299:
+        return "hunter"
+    if 78000 <= m <= 89999:
+        return "A"
+    return None
+
+
+def run_cmd(c):
+    """c = {"do": ..., "bot": "A"/"B"/"hunter" (اختياري), "at": ms}. بس صفقات البوت (مو اليدوي)."""
+    what, bot = c.get("do"), c.get("bot")
+    res = {"do": what, "bot": bot, "by": c.get("by"), "at": datetime.now(timezone.utc).isoformat()}
+    if c.get("at") and time.time() * 1000 - c["at"] > 10 * 60 * 1000:
+        res["skipped"] = "قديم"          # أمر انبعت من أكتر من 10 دقايق (كان كلشي واقف) ← ما منفّذو
+        return res
+    mine = lambda m: is_ko(m) and (bot is None or bot_of(m) == bot)
     if what in ("close_all", "close_win", "close_lose"):
         n = 0
         for p in mt5.positions_get() or []:
-            if not is_ko(p.magic):
+            if not mine(p.magic):
                 continue
             if what == "close_win" and p.profit <= 0 or what == "close_lose" and p.profit >= 0:
                 continue
             n += close_pos(p)
         res["closed"] = n
     if what in ("close_all", "cancel_orders"):
-        k = 0
-        for o in mt5.orders_get() or []:
-            if is_ko(o.magic):
+        k = left = 0
+        for _ in range(3):                   # البوت ممكن يحط أمر جديد بنفس اللحظة ← منعيد لحد 3 مرات
+            todo = [o for o in mt5.orders_get() or [] if mine(o.magic)]
+            if not todo:
+                break
+            for o in todo:
                 r = mt5.order_send(dict(action=mt5.TRADE_ACTION_REMOVE, order=o.ticket))
                 k += r is not None and r.retcode == mt5.TRADE_RETCODE_DONE
-        res["cancelled"] = k
+            time.sleep(0.3)
+        left = len([o for o in mt5.orders_get() or [] if mine(o.magic)])
+        res["cancelled"], res["left"] = k, left
     return res
+
+
+def do_cmd():
+    """بينفّذ cmd.json (من اللوحة) و cmd_stop_<بوت>.json (من run-bots لما يوقف بوت). بيرجّع آخر نتيجة."""
+    out = None
+    try:
+        files = sorted(f for f in os.listdir(D) if f.startswith("cmd") and f.endswith(".json"))
+    except Exception:
+        return None
+    for f in files:
+        path = os.path.join(D, f)
+        try:
+            with open(path, encoding="utf-8") as h:
+                c = json.load(h)
+            os.remove(path)
+        except Exception:
+            continue
+        out = run_cmd(c)
+    return out
+
+
+def has_cmd():
+    try:
+        return any(f.startswith("cmd") and f.endswith(".json") for f in os.listdir(D))
+    except Exception:
+        return False
 
 
 _PING = [0.0, None]
@@ -153,7 +194,9 @@ def main():
                 wjson(LIVE, dict(at=datetime.now(timezone.utc).isoformat(), error=repr(e)[:300]))
             except Exception:
                 pass
-        time.sleep(max(0.5, 2 - (time.time() - t0)))
+        end = t0 + 2                          # ننطر لحد ثانيتين، بس أمر اللوحة بيتنفّذ فوراً (كل ربع ثانية منشيّك)
+        while time.time() < end and not has_cmd():
+            time.sleep(0.25)
 
 
 if __name__ == "__main__":

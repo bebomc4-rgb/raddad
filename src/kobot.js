@@ -52,7 +52,7 @@ router.post('/api/kobot/power', ctx => {
   const on = !!ctx.body.on;
   fs.mkdirSync(D, { recursive: true });
   if (on) { try { fs.unlinkSync(path.join(D, 'off')); } catch {} } else fs.writeFileSync(path.join(D, 'off'), String(Date.now()));
-  kick();
+  // ما في kick: run-bots.sh بيقرا off كل ثانيتين وبيوقّف/بيشغّل البوتات بلا ما يعيد تشغيل MT5
   return { ok: true, on };
 });
 
@@ -64,13 +64,12 @@ router.get('/api/kobot/live', ctx => {
   return { live, bots: { A: bots.A ?? 1, B: bots.B ?? 1, hunter: bots.hunter ?? 1 }, ...kobotStatus() };
 });
 
-// تشغيل/إيقاف كل بوت لحالو (الكسر أ، الكسر ب، الصياد) ← بيعيد تشغيل البوتات (دقيقتين تقريباً)
+// تشغيل/إيقاف كل بوت لحالو (الكسر أ، الكسر ب، الصياد) ← خلال ثواني، والبوت يلي بيوقف بتنلغى أوامرو المعلّقة
 router.post('/api/kobot/bots', ctx => {
   sup(ctx);
   const b = {}; for (const k of ['A', 'B', 'hunter']) b[k] = ctx.body[k] ? 1 : 0;
   fs.mkdirSync(D, { recursive: true });
-  fs.writeFileSync(path.join(D, 'bots.json'), JSON.stringify(b));
-  kick();
+  fs.writeFileSync(path.join(D, 'bots.json'), JSON.stringify(b));   // run-bots.sh بيطبّقو خلال ثواني (بلا إعادة تشغيل MT5)
   return { ok: true, bots: b };
 });
 
