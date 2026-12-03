@@ -60,9 +60,12 @@ if [ ! -f "$K/py/python.exe" ]; then
   curl -fsSL -o py.zip "https://www.python.org/ftp/python/$PYV/python-$PYV-embed-amd64.zip" && unzip -oq py.zip && rm -f py.zip
   sed -i 's/^#import site/import site/' python312._pth
   grep -q '^Lib\\site-packages' python312._pth || echo 'Lib\site-packages' >> python312._pth
-  curl -fsSL -o get-pip.py https://bootstrap.pypa.io/get-pip.py
   chown -R raddad:raddad "$K"
-  pyw get-pip.py --no-warn-script-location -q || { say "فشل تركيب pip"; exit 1; }
+fi
+if ! pyw -m pip --version >/dev/null; then
+  say "عم ركّب pip..."
+  curl -fsSL -o "$K/py/get-pip.py" https://bootstrap.pypa.io/get-pip.py; chown raddad:raddad "$K/py/get-pip.py"
+  pyw "Z:$K/py/get-pip.py" --no-warn-script-location -q || { say "فشل تركيب pip"; exit 1; }
 fi
 if ! pyw -c "import MetaTrader5, numpy" >/dev/null; then
   say "عم ركّب مكتبة MetaTrader5..."
