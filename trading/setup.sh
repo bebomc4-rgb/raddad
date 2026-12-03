@@ -14,6 +14,7 @@ for p in $(pgrep -f '/opt/raddad/trading/setup.sh'); do
   [ "$p" = "$$" ] && continue
   echo "[$(date -Is)] killing stuck setup $p"; pkill -KILL -P "$p" 2>/dev/null; kill -KILL "$p" 2>/dev/null
 done
+sudo -u raddad env HOME=/opt/kobot WINEPREFIX=/opt/kobot/wine wineserver -k 2>/dev/null; pkill -KILL -u raddad -f "python.exe|wineserver|mt5setup|terminal64" 2>/dev/null
 sleep 1
 exec 9>"$D/.setup3.lock"; flock -n 9 || { echo "[$(date -Is)] setup already running"; exit 0; }
 say() { echo "[$(date -Is)] $*"; echo "$*" > "$D/stage.txt"; chown raddad:raddad "$D/stage.txt"; }
@@ -70,6 +71,8 @@ if [ ! -f "$K/py/python.exe" ]; then
   grep -q '^Lib\\site-packages' python312._pth || echo 'Lib\site-packages' >> python312._pth
   chown -R raddad:raddad "$K"
 fi
+[ -d "$K/py" ] && cp "$SRC/sitecustomize.py" "$K/py/sitecustomize.py"
+echo "[$(date -Is)] pip check"
 if ! pyw -m pip --version >/dev/null; then
   say "عم ركّب pip..."
   curl -fsSL -o "$K/py/get-pip.py" https://bootstrap.pypa.io/get-pip.py; chown raddad:raddad "$K/py/get-pip.py"
@@ -79,8 +82,9 @@ if ! pyw -c "import MetaTrader5, numpy" >/dev/null; then
   say "عم ركّب مكتبة MetaTrader5..."
   pyw -m pip install -q --no-warn-script-location MetaTrader5 numpy || { say "فشل تركيب MetaTrader5"; exit 1; }
 fi
-cp "$SRC/sitecustomize.py" "$K/py/sitecustomize.py"
 
+cp "$SRC/sitecustomize.py" "$K/py/sitecustomize.py"
+echo "[$(date -Is)] python ok"
 # 5) MetaTrader 5
 MT="$K/wine/drive_c/Program Files/MetaTrader 5/terminal64.exe"
 if [ ! -f "$MT" ]; then
