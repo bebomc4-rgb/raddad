@@ -85,6 +85,7 @@
         <button data-c="close_lose" class="off">سكّر الخاسر</button>
         <button data-c="cancel_orders">الغي الأوامر المعلّقة</button>
         <button data-c="close_all" class="off">سكّر الكل</button>
+        <button data-c="close_manual" class="off">✋ سكّر اليدوي</button>
       </div>
       <div class="sub" id="lastCmd" style="margin-top:8px"></div>
       <div id="msg"></div>
@@ -173,7 +174,7 @@ async function load() {
   $('algo').textContent = L.trade_allowed ? '✅ التداول الآلي مفعّل' : '⚠️ التداول الآلي مطفي'; $('algo').className = 'tag ' + (L.trade_allowed ? 'ok' : 'bad');
   if (s.memMB != null) { const p = Math.min(100, (s.memAnonMB ?? s.memMB) / s.memMaxMB * 100); $('ram').textContent = 'رام البوت: ' + (s.memAnonMB ?? s.memMB) + ' / ' + s.memMaxMB + ' MB' + (s.memAnonMB != null ? ' (مع الكاش ' + s.memMB + ')' : ''); $('memBar').style.width = p + '%'; $('memBar').style.background = p > 85 ? 'var(--bad)' : 'var(--ok)'; }
   $('upd').textContent = L.at ? 'آخر تحديث: قبل ' + Math.round(age) + ' ث' : 'لسا ما في بيانات';
-  const C = L.cmd; if (C) { const nm = { A: 'الكسر أ', B: 'الكسر ب', hunter: 'الصياد' }[C.bot] || 'كل البوتات'; $('lastCmd').textContent = 'آخر أمر (' + tm(C.at) + ', ' + nm + '): ' + (C.skipped ? 'ما تنفّذ (قديم)' : [C.closed != null ? 'سكّرت ' + C.closed : '', C.cancelled != null ? 'لغيت ' + C.cancelled + ' أمر' + (C.left ? ' (ضل ' + C.left + ')' : '') : '', C.err ? 'سبب الرفض: ' + C.err.join(' ') + (C.retry ? ' — رح عيد المحاولة كل دقيقة لحد ما يفتح السوق' : '') : ''].filter(Boolean).join('، ')); }
+  const C = L.cmd; if (C) { const nm = { A: 'الكسر أ', B: 'الكسر ب', hunter: 'الصياد' }[C.bot] || 'كل البوتات'; $('lastCmd').textContent = 'آخر أمر (' + tm(C.at) + ', ' + nm + '): ' + (C.skipped ? 'ما تنفّذ (قديم)' : [C.closed != null ? 'سكّرت ' + C.closed : '', C.cancelled != null ? 'لغيت ' + C.cancelled + ' أمر' + (C.left ? ' (ضل ' + C.left + ')' : '') : (C.left ? 'ضل ' + C.left + ' مفتوحة' : ''), C.err ? 'سبب الرفض: ' + C.err.join(' ') + (C.retry ? ' — رح عيد المحاولة كل دقيقة لحد ما يفتح السوق' : '') : ''].filter(Boolean).join('، ')); }
   const pos = L.pos || [], ord = L.orders || [], day = (L.today || []).slice().reverse();
   $('nPos').textContent = '(' + pos.length + ')'; $('nOrd').textContent = '(' + ord.length + ')'; $('nDay').textContent = '(' + (L.today_n || 0) + ' — ' + money(L.today_pl) + ')';
   $('pos').innerHTML = '<tr><th>العملة</th><th>البوت</th><th>النوع</th><th>اللوت</th><th>الفتح</th><th>هلق</th><th>الوقف</th><th>الهدف</th><th>الربح</th><th>من</th><th></th></tr>' +
