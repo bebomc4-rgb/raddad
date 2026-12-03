@@ -78,6 +78,13 @@ def run_cmd(c):
     mine = lambda m: is_ko(m) and (bot is None or bot_of(m) == bot)
     if c.get("by") == "retry":               # إعادة المحاولة بتلغي أوامر البوتات الواقفة بس (مو بوت رجّعتو تشغّلو بعدين)
         mine = lambda m, f=mine: f(m) and not wanted(bot_of(m))
+    if what == "close_ticket":               # زر «سكّر» جنب كل صفقة باللوحة (حتى اليدوية)
+        ok = [close_pos(p) for p in mt5.positions_get() or [] if p.ticket == int(c.get("t") or 0)]
+        res["closed"] = sum(ok)
+        if not ok:
+            res["err"] = ("—", "الصفقة مو موجودة")
+        elif not res["closed"]:
+            res["err"] = ("—", str(mt5.last_error()))
     if what in ("close_all", "close_win", "close_lose"):
         n = 0
         for p in mt5.positions_get() or []:

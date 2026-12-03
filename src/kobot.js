@@ -79,7 +79,9 @@ router.post('/api/kobot/bots', ctx => {
 router.post('/api/kobot/cmd', ctx => {
   sup(ctx);
   const d = String(ctx.body.do || '');
-  need(['close_all', 'close_win', 'close_lose', 'cancel_orders'].includes(d), 400, 'أمر مو معروف');
-  fs.writeFileSync(path.join(D, 'cmd.json'), JSON.stringify({ do: d, at: Date.now() }));
+  need(['close_all', 'close_win', 'close_lose', 'cancel_orders', 'close_ticket'].includes(d), 400, 'أمر مو معروف');
+  const t = d === 'close_ticket' ? String(ctx.body.t || '') : '';
+  need(d !== 'close_ticket' || /^\d{1,20}$/.test(t), 400, 'رقم الصفقة غلط');
+  fs.writeFileSync(path.join(D, 'cmd.json'), JSON.stringify({ do: d, t: t ? Number(t) : undefined, at: Date.now() }));
   return { ok: true };
 });
