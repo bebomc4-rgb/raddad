@@ -41,7 +41,7 @@
 </head>
 <body>
 <main>
-  <h1>📈 لوحة بوت التداول</h1>
+  <h1>📈 لوحة بوت التداول <a href="/" style="font-size:14px;font-weight:400;margin-inline-start:10px">↩ رجوع لـ K FAST</a></h1>
   <div class="sub" id="state">…</div>
 
   <div class="tabs">
@@ -158,7 +158,7 @@ document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => {
 async function load() {
   let s;
   try { s = await api('/api/kobot/live'); }
-  catch (e) { $('state').textContent = /401|سجّل/.test(e.message) ? 'سجّل دخول بلوحة K FAST أول، وبعدين ارجع لهالصفحة.' : e.message; return; }
+  catch (e) { if (/401|سجّل/.test(e.message)) { $('state').innerHTML = 'لازم تسجّل دخول أول: <a href="/#/login">اضغط هون لتسجيل الدخول</a>، وبعدين افتح «📈 بوت التداول» من القائمة.'; } else $('state').textContent = e.message; return; }
   bots = s.bots; paintBots();
   const L = s.live || {};
   const age = L.at ? (Date.now() - new Date(L.at)) / 1000 : 1e9;
