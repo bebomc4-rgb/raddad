@@ -45,6 +45,18 @@ if ! command -v wine >/dev/null || ! command -v Xvfb >/dev/null || ! command -v 
   [ "$ok" = 1 ] || { say "فشل تركيب Wine (مرآة التحديثات)، رح جرّب بالتحديث الجاي"; exit 1; }
 fi
 
+# MT5 الحديث بيرفض Wine 9.0 تبع أوبونتو («A debugger has been found running in your system») ← WineHQ stable (متل سكربت MetaQuotes الرسمي)
+if ! wine --version 2>/dev/null | grep -qE 'wine-(1[0-9]|9\.[1-9])'; then
+  say "عم ركّب نسخة Wine أحدث (WineHQ)..."
+  systemctl stop kobot-bots 2>/dev/null
+  mkdir -pm755 /etc/apt/keyrings
+  curl -fsSL https://dl.winehq.org/wine-builds/winehq.key | gpg --dearmor --yes -o /etc/apt/keyrings/winehq-archive.key
+  curl -fsSL -o /etc/apt/sources.list.d/winehq-noble.sources https://dl.winehq.org/wine-builds/ubuntu/dists/noble/winehq-noble.sources
+  apt-get update -q
+  DEBIAN_FRONTEND=noninteractive apt-get remove -y -q wine wine64 wine32:i386 libwine libwine:i386 fonts-wine >/dev/null 2>&1
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -q --install-recommends winehq-stable || { say "فشل تركيب WineHQ"; exit 1; }
+  echo "[$(date -Is)] wine now: $(wine --version)"
+fi
 command -v import >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends imagemagick >/dev/null 2>&1   # لقطة شاشة MT5 للتشخيص
 # 2) خدمات systemd (حدود الرام والمعالج)
 echo "[$(date -Is)] units"
