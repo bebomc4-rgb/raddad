@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # البوتات الأربعة الخفاف بس (الرابحة): الكسر أ، الكسر ب، الصياد، ومختبر الدهب بالاستراتيجيات الرابحة.
 # إذا وقف واحد، systemd بيرجّع الكل بعد 30 ثانية.
-export HOME=/opt/kobot WINEPREFIX=/opt/kobot/wine WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99
+export HOME=/opt/kobot WINEPREFIX=/opt/kobot/wine WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 WINEDLLOVERRIDES=winedbg.exe=d
 export PYTHONIOENCODING=utf-8 PYTHONUTF8=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
 L=/opt/raddad/data/kobot
 cd /opt/kobot/bot || exit 1

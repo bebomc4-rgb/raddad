@@ -21,7 +21,7 @@ say() { echo "[$(date -Is)] $*"; echo "$*" > "$D/stage.txt"; chown raddad:raddad
 echo "[$(date -Is)] start (pid $$)"
 as() { sudo -u raddad env HOME="$K" WINEPREFIX="$K/wine" WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 "$@" 9>&-; }   # 9>&-: wineserver ما بيمسك القفل
 # بايثون ويندوز جوّا Wine بيوقع («init_sys_streams: Invalid handle») إذا الدخل/الخرج /dev/null أو ملف ← منعطيه pipes
-pyw() { true | timeout -k 5 600 sudo -u raddad env HOME="$K" WINEPREFIX="$K/wine" WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 PIP_DISABLE_PIP_VERSION_CHECK=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 wine "$K/py/python.exe" "$@" 9>&- 2>&1 | cat; return "${PIPESTATUS[1]}"; }
+pyw() { true | timeout -k 5 600 sudo -u raddad env HOME="$K" WINEPREFIX="$K/wine" WINEDEBUG=-all WINEARCH=win64 DISPLAY=:99 WINEDLLOVERRIDES=winedbg.exe=d PIP_DISABLE_PIP_VERSION_CHECK=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 wine "$K/py/python.exe" "$@" 9>&- 2>&1 | cat; return "${PIPESTATUS[1]}"; }
 
 if [ -f "$D/off" ]; then
   systemctl stop kobot-bots kobot-xvfb 2>/dev/null; systemctl disable kobot-bots 2>/dev/null
@@ -90,7 +90,7 @@ fi
 echo "[$(date -Is)] lib check"
 if ! pyw -c "import MetaTrader5, numpy" >/dev/null; then
   say "عم ركّب مكتبة MetaTrader5..."
-  pyw -m pip install -q --no-warn-script-location MetaTrader5 numpy || { say "فشل تركيب MetaTrader5"; exit 1; }
+  pyw -m pip install -q --no-warn-script-location "numpy<2" MetaTrader5   # numpy 2 بتطلب ucrtbase.crealf يلي Wine 9 ما فيه (بتوقع) || { say "فشل تركيب MetaTrader5"; exit 1; }
 fi
 
 cp "$SRC/sitecustomize.py" "$K/py/sitecustomize.py"
