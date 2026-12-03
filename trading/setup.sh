@@ -22,6 +22,10 @@ fi
 if ! command -v wine >/dev/null || ! command -v Xvfb >/dev/null || ! command -v unzip >/dev/null; then
   say "عم ركّب Wine و Xvfb (دقايق)..."
   dpkg --add-architecture i386
+  # مرآة Hetzner ناقصها ملفات تحديثات الأمان (404) ← منضيف مصادر أوبونتو الرسمية جنبها (بتنفع كمان لباقي السيرفر)
+  if [ ! -f /etc/apt/sources.list.d/kobot-official.sources ]; then
+    printf 'Types: deb\nURIs: http://archive.ubuntu.com/ubuntu\nSuites: noble noble-updates\nComponents: main universe\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n\nTypes: deb\nURIs: http://security.ubuntu.com/ubuntu\nSuites: noble-security\nComponents: main universe\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' > /etc/apt/sources.list.d/kobot-official.sources
+  fi
   ok=0
   for i in 1 2 3; do                          # مرآة Hetzner أحياناً متأخرة (404): منعيد التحديث ومنجرّب
     apt-get clean; apt-get update -q
