@@ -1,0 +1,304 @@
+# -*- coding: utf-8 -*-
+"""🧑‍🎓 التلميذ: بوت بيتعلّم من صفقاتك اليدوية (الحسابين) ومن صفقاتو هوي، وبيتداول لحالو.
+
+من وين بيتعلّم: manual_learn.json (الفيد بيسجّل كل صفقة يدوية + وضع السوق لحظة الفتح) + mimic_learn.json (صفقاتو).
+كل صفقة بتنحط بـ «حالة» = (شراء/بيع، وين السعر من مدى آخر 15 د: تحت/نص/فوق، آخر شمعة: معك/عكسك).
+  ✅ حالة ربحت فيها كتير (≥ 4 صفقات، نجاح ≥ 65%، معدل موجب) ← بيفوت لما تتكرر.
+  ⛔ حالة خسرت فيها (نجاح < 50% أو معدل سالب) ← ما بيفوت أبداً (أخطاءك وأخطاؤو).
+الهدف والستوب والمدة من صفقاتك الرابحة: الهدف = نص حركة الرابحة، الستوب = 75% من أسوأ شي بتتحمّلو بالرابحة،
+وإذا ما مشيت لصالحو خلال مدتك المعتادة (صفقاتك يلي طوّلت خسرت) بيسكّرها. وبعد ما تمشي شوي: الستوب عالدخول.
+الإعدادات: mimic_cfg.json {lot, max_loss} — magic 90400–90499."""
+import json
+import os
+import time
+from datetime import datetime, timezone
+
+import numpy as np
+import MetaTrader5 as mt5
+
+import ffcal
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ACCT2 = os.environ.get("KO_ACCT") == "2"
+DK = r"Z:\opt\raddad\data\kobot"
+SRC = [os.path.join(DK, "manual_learn.json"), os.path.join(DK, "acct2", "manual_learn.json")]
+OWN = os.path.join(DK, "acct2" if ACCT2 else "", "mimic_learn.json")
+MAGIC0 = 90400
+DEMO_ONLY = True
+FILLS = (mt5.ORDER_FILLING_FOK, mt5.ORDER_FILLING_IOC, mt5.ORDER_FILLING_RETURN)
+MIN_SAMPLES = 30
+
+
+def log(*a):
+    print(datetime.now().strftime("%H:%M:%S"), *a, flush=True)
+
+
+def rj(p, d):
+    try:
+        with open(p, encoding="utf-8") as h:
+            return json.load(h)
+    except Exception:
+        return d
+
+
+def wj(p, o):
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as h:
+        json.dump(o, h, ensure_ascii=False)
+    os.replace(tmp, p)
+
+
+def cfg():
+    c = rj(os.path.join(HERE, "mimic_cfg.json"), {})
+    return dict(lot=min(2.0, max(0.01, float(c.get("lot", 0.05)))), max_loss=min(200.0, max(1.0, float(c.get("max_loss", 10.0)))))
+
+
+# ===== وضع السوق (نفس حساب الفيد man_feat) =====
+def feat(sym):
+    r = mt5.copy_rates_from_pos(sym, mt5.TIMEFRAME_M1, 0, 40)
+    if r is None or len(r) < 22:
+        return None
+    c, h, l, o = r["close"], r["high"], r["low"], r["open"]
+    atr = float(np.mean(h[-15:] - l[-15:])) or 1e-9
+    ema = c[0]
+    for x in c:
+        ema = ema + (x - ema) * 2 / 21
+    hi, lo = float(h[-15:].max()), float(l[-15:].min())
+    return dict(tr=1 if c[-1] > ema else -1, pos=(float(c[-1]) - lo) / max(1e-9, hi - lo), last=1 if c[-1] >= o[-1] else -1,
+                mom=float(c[-1] - c[-4]) / atr)
+
+
+def key(buy, f):
+    p = f["pos"]
+    zone = ("رجعة" if (buy and p < 0.4) or (not buy and p > 0.6) else "لحاق" if (buy and p > 0.6) or (not buy and p < 0.4) else "نص")
+    cand = "عكسك" if (f["last"] > 0) != buy else "معك"
+    return f"{'شراء' if buy else 'بيع'}|{zone}|شمعة {cand}"
+
+
+_PP = {}
+
+
+def per_price(sym, lot=1.0):
+    """كم دولار بتساوي حركة 1 بالسعر للوت المعطى"""
+    k = (sym, lot)
+    if k not in _PP:
+        tk = mt5.symbol_info_tick(sym)
+        v = mt5.order_calc_profit(mt5.ORDER_TYPE_BUY, sym, lot, tk.ask, tk.ask + 1.0) if tk else None
+        if not v:
+            return 0.0
+        _PP[k] = abs(v)
+    return _PP[k]
+
+
+# ===== التعلّم =====
+_M = {"t": 0.0, "m": None}
+
+
+def model(sym):
+    if time.time() - _M["t"] < 60 and _M["m"] is not None:
+        return _M["m"].get(sym)
+    _M["t"] = time.time()
+    S = []
+    for p in SRC:
+        S += [dict(x, src="إنت") for x in rj(p, {}).get("t", []) if x.get("f")]
+    S += [dict(x, src="أنا") for x in rj(OWN, {}).get("t", []) if x.get("f")]
+    out = {}
+    for s in {x["sym"] for x in S}:
+        A = [x for x in S if x["sym"] == s]
+        if len(A) < MIN_SAMPLES:
+            continue
+        pp = per_price(s)
+        if not pp:
+            continue
+        mv = lambda v, x: (v or 0.0) / (pp * max(0.01, x["lot"]))       # دولار ← حركة بالسعر
+        W = [x for x in A if x["pl"] > 0]
+        if len(W) < 10:
+            continue
+        tp = float(np.median([mv(x["pl"], x) for x in W]))
+        sl = float(np.percentile([abs(mv(x.get("mae"), x)) for x in W], 75))
+        durs = sorted(x.get("dur") or 0 for x in W)
+        T = int(min(180, max(30, durs[int(len(durs) * 0.75)])))
+        B = {}
+        for x in A:
+            k = key(x["buy"], x["f"])
+            b = B.setdefault(k, dict(n=0, w=0, net=0.0, own=0, own_net=0.0))
+            b["n"] += 1
+            b["w"] += x["pl"] > 0
+            b["net"] += mv(x["pl"], x)                                    # بالسعر (مشان اللوتات المختلفة)
+            if x["src"] == "أنا":
+                b["own"] += 1
+                b["own_net"] += mv(x["pl"], x)
+        good, bad = set(), set()
+        for k, b in B.items():
+            wr, avg = b["w"] / b["n"], b["net"] / b["n"]
+            if b["n"] >= 4 and (wr < 0.5 or avg < 0) or (b["own"] >= 4 and b["own_net"] < 0):
+                bad.add(k)
+            elif b["n"] >= 4 and wr >= 0.65 and avg > 0:
+                good.add(k)
+        out[s] = dict(tp=tp, sl=max(sl, tp * 1.2), T=T, good=good, bad=bad, B=B, n=len(A))
+    _M["m"] = out
+    return out.get(sym)
+
+
+_N = [0.0, []]
+
+
+def news_block(sym):
+    if time.time() - _N[0] > 300:
+        _N[0] = time.time()
+        ev = []
+        try:
+            data, _ = ffcal.get()
+        except Exception:
+            data = []
+        for e in data or []:
+            if str(e.get("impact", "")).lower() == "high":
+                try:
+                    ev.append((datetime.fromisoformat(str(e["date"])).timestamp(), str(e.get("country", "")).upper()))
+                except Exception:
+                    pass
+        _N[1] = ev
+    c = {sym[:3], sym[3:6]} | ({"USD"} if sym.startswith(("XAU", "XAG")) else set())
+    return any(cur in c and -600 <= time.time() - ts <= 900 for ts, cur in _N[1])
+
+
+def send(req):
+    r = None
+    for f in FILLS:
+        req["type_filling"] = f
+        r = mt5.order_send(req)
+        if r is not None and r.retcode in (mt5.TRADE_RETCODE_DONE, mt5.TRADE_RETCODE_PLACED):
+            return True, r
+        if r is None or r.retcode != 10030:
+            break
+    return False, r
+
+
+def close(p, why):
+    tk = mt5.symbol_info_tick(p.symbol)
+    if not tk:
+        return False
+    ok, _ = send(dict(action=mt5.TRADE_ACTION_DEAL, symbol=p.symbol, volume=p.volume, position=p.ticket,
+                      type=mt5.ORDER_TYPE_SELL if p.type == 0 else mt5.ORDER_TYPE_BUY, price=tk.bid if p.type == 0 else tk.ask,
+                      deviation=50, magic=p.magic, comment="KO mimic " + why[:12], type_time=mt5.ORDER_TIME_GTC))
+    return ok
+
+
+def main():
+    while not mt5.initialize():
+        time.sleep(5)
+    a = mt5.account_info()
+    if a is None:
+        log("❌ ما في حساب")
+        return
+    if DEMO_ONLY and a.trade_mode != mt5.ACCOUNT_TRADE_MODE_DEMO:
+        log("⛔ حساب حقيقي — التلميذ مقفول (DEMO_ONLY)")
+        while True:
+            time.sleep(60)
+    log(f"🧑‍🎓 التلميذ شغّال على {a.login}{' (الحساب التاني)' if ACCT2 else ''} — بيتعلّم من صفقاتك اليدوية")
+    own = rj(OWN, {"t": []})
+    track, said, pause, losses = {}, {}, {}, {}
+    while True:
+        t0 = time.time()
+        try:
+            c = cfg()
+            _ = model("")
+            syms = sorted(_M["m"] or {})
+            if not syms and time.time() - said.get("wait", 0) > 1800:
+                said["wait"] = time.time()
+                n_ = sum(len(rj(p, {}).get("t", [])) for p in SRC)
+                log(f"⏳ لسا عم اتعلّم: {n_} صفقة يدوية — بدي {MIN_SAMPLES} عالأقل على رمز واحد (منها 10 رابحة)")
+            mine = [p for p in mt5.positions_get() or [] if MAGIC0 <= p.magic < MAGIC0 + 100]
+            # 📒 صفقاتي يلي تسكّرت ← بتنضاف للتعلّم (أخطائي كمان)
+            live = {p.ticket for p in mine}
+            for tkt in [t for t in track if t not in live]:
+                x = track.pop(tkt)
+                own["t"].append(x)
+                own["t"] = own["t"][-500:]
+                wj(OWN, own)
+                s_ = x["sym"]
+                if x["pl"] < 0:
+                    losses[s_] = losses.get(s_, 0) + 1
+                    pause[s_] = time.time() + (900 if losses[s_] >= 2 else 180)
+                    log(f"❌ {s_} {'شراء' if x['buy'] else 'بيع'}: {x['pl']:+.2f}$ — سجّلتها غلطة ({key(x['buy'], x['f'])})"
+                        + (" — خسارتين ورا بعض: ربع ساعة وقفة" if losses[s_] >= 2 else " — 3 د وقفة"))
+                else:
+                    losses[s_] = 0
+                    log(f"✅ {s_} {'شراء' if x['buy'] else 'بيع'}: {x['pl']:+.2f}$")
+                _M["t"] = 0.0
+            for s in set(syms) | {p.symbol for p in mine}:
+                M = model(s)
+                info, tk = mt5.symbol_info(s), mt5.symbol_info_tick(s)
+                if not info or not tk:
+                    continue
+                sp = tk.ask - tk.bid
+                pos = [p for p in mine if p.symbol == s]
+                # إدارة المفتوحة: نقطة التعادل + وقت متل وقتك
+                for p in pos:
+                    d = 1 if p.type == 0 else -1
+                    px = tk.bid if d > 0 else tk.ask
+                    tr = track.setdefault(p.ticket, dict(sym=s, buy=d > 0, lot=p.volume, open_t=datetime.now(timezone.utc).isoformat(),
+                                                          pl=0.0, mfe=0.0, mae=0.0, dur=0, f=said.get("f:" + s)))
+                    tr["pl"] = round(p.profit + p.swap, 2)
+                    tr["mfe"], tr["mae"] = max(tr["mfe"], tr["pl"]), min(tr["mae"], tr["pl"])
+                    age = int(tk.time - p.time)                      # بتوقيت السيرفر
+                    tr["dur"] = age
+                    if M and (px - p.price_open) * d >= 0.6 * M["tp"]:
+                        be = round(p.price_open + d * sp, info.digits)
+                        if not p.sl or (be - p.sl) * d > info.point:
+                            mt5.order_send(dict(action=mt5.TRADE_ACTION_SLTP, symbol=s, position=p.ticket, sl=be, tp=p.tp, magic=p.magic))
+                    if M and age >= M["T"] and p.profit <= 0:
+                        if close(p, "time"):
+                            log(f"⏱ {s}: صرلها {age} ث وما مشيت لصالحي (صفقاتك يلي طوّلت خسرت) — سكّرتها {p.profit:+.2f}$")
+                if pos or not M:
+                    continue
+                if time.time() < pause.get(s, 0) or time.time() - said.get("in:" + s, 0) < 60:
+                    continue
+                if news_block(s):
+                    continue
+                if sp > 0.35 * M["tp"]:
+                    if time.time() - said.get("sp:" + s, 0) > 1800:
+                        said["sp:" + s] = time.time()
+                        log(f"↔️ {s}: السبريد ({sp:.{info.digits}f}) كبير على هدفي ({M['tp']:.{info.digits}f}) — ما بفوت")
+                    continue
+                f = feat(s)
+                if not f:
+                    continue
+                for buy in (True, False):
+                    k = key(buy, f)
+                    if k in M["bad"] or k not in M["good"]:
+                        continue
+                    pp = per_price(s)
+                    lot = c["lot"]
+                    if pp and pp * lot * M["sl"] > c["max_loss"]:
+                        lot = c["max_loss"] / (pp * M["sl"])
+                    vs = info.volume_step or 0.01
+                    lot = round(max(info.volume_min, int(lot / vs) * vs), 2)
+                    if pp and pp * lot * M["sl"] > c["max_loss"] * 1.05:
+                        continue
+                    d = 1 if buy else -1
+                    px = tk.ask if buy else tk.bid
+                    ok, r = send(dict(action=mt5.TRADE_ACTION_DEAL, symbol=s, volume=lot, type=mt5.ORDER_TYPE_BUY if buy else mt5.ORDER_TYPE_SELL,
+                                      price=px, sl=round(px - d * M["sl"], info.digits), tp=round(px + d * M["tp"], info.digits),
+                                      deviation=20, magic=MAGIC0, comment="KO mimic", type_time=mt5.ORDER_TIME_GTC))
+                    said["in:" + s] = time.time()
+                    if ok:
+                        said["f:" + s] = f
+                        b = M["B"][k]
+                        log(f"🧑‍🎓 {s} {'شراء' if buy else 'بيع'} {lot}: متلك «{k}» (ربحت فيها {b['w']}/{b['n']}) | هدف {M['tp']:.{info.digits}f} ستوب {M['sl']:.{info.digits}f} | بسكّر بعد {M['T']} ث إذا ما مشيت")
+                    else:
+                        pause[s] = time.time() + 300
+                        log(f"⚠️ {s}: الوسيط رفض ({getattr(r, 'retcode', '?')} {getattr(r, 'comment', '')}) — بجرّب بعد 5 د")
+                    break
+            if time.time() - said.get("sum", 0) > 3600 and _M["m"]:
+                said["sum"] = time.time()
+                for s_, M_ in _M["m"].items():
+                    log(f"🧠 {s_}: {M_['n']} صفقة • بفوت بـ: {', '.join(sorted(M_['good'])) or 'لسا ولا حالة'} • ما بفوت بـ: {', '.join(sorted(M_['bad'])) or '—'}")
+        except Exception as e:
+            log("⚠️ خطأ:", repr(e)[:160])
+            time.sleep(2)
+        time.sleep(max(0.1, 1.0 - (time.time() - t0)))
+
+
+if __name__ == "__main__":
+    main()
