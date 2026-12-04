@@ -181,7 +181,7 @@ router.post('/api/kobot/cmd', async ctx => {
   need(!['close_ticket', 'cancel_order'].includes(d) || /^\d{1,20}$/.test(t), 400, 'رقم الصفقة غلط');
   const num = k => { const v = Number(ctx.body[k] || 0); need(Number.isFinite(v) && v >= 0 && v < 1e7, 400, 'رقم غلط: ' + k); return v; };
   const pl = d === 'place' ? { sym: String(ctx.body.sym || 'XAUUSD').replace(/[^A-Za-z0-9.]/g, '').slice(0, 20), side: ctx.body.side === 'sell' ? 'sell' : 'buy',
-    px: num('px'), tp: num('tp'), sl: num('sl'), lot: num('lot') } : {};
+    px: num('px'), tp: num('tp'), sl: num('sl'), lot: num('lot'), exp: Math.max(0, Math.min(Date.now() / 1000 + 30 * 86400, Number(ctx.body.exp) || 0)) } : {};
   need(d !== 'place' || (pl.lot > 0 && pl.lot <= 5), 400, 'اللوت لازم بين 0.01 و 5');
   const id = Date.now() + '-' + Math.random().toString(36).slice(2, 8);
   const DD = Number(ctx.body.acct) === 2 ? path.join(D, 'acct2') : D;   // أوامر الحساب التاني لِلوحتو

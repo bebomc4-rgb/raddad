@@ -242,8 +242,66 @@ def place_manual(c, res):
                          tp=tp or None, sl=sl or None, ticket=getattr(r, "order", None) or getattr(r, "deal", None))
     if not ok:
         res["err"] = (getattr(r, "retcode", "none"), getattr(r, "comment", "") or str(mt5.last_error()))
+    exp = float(c.get("exp") or 0)
+    if ok and exp > time.time():                 # ⏱ وقت الصفقة (حافة المستطيل): بعدو بينلغى الأمر أو بتتسكّر الصفقة
+        tk_ = getattr(r, "order", 0) or getattr(r, "deal", 0)
+        if tk_:
+            dl = dl_load()
+            dl[str(tk_)] = exp
+            wjson(DLF, dl)
+            res["placed"]["exp"] = datetime.fromtimestamp(exp, timezone.utc).isoformat()
     print(datetime.now().strftime("%H:%M:%S"), f"✋ أمر من اللوحة: {res['placed']}", "✅" if ok else f"⚠️ {res.get('err')}", flush=True)
     return res
+
+
+DLF = os.path.join(D, "manual_deadlines.json")
+
+
+def dl_load():
+    try:
+        with open(DLF, encoding="utf-8") as h_:
+            return json.load(h_)
+    except Exception:
+        return {}
+
+
+_DL = [0.0]
+
+
+def deadline_check():
+    """⏱ الأوامر/الصفقات اليدوية يلي إلها وقت: خلص الوقت ← منلغي الأمر المعلّق أو منسكّر الصفقة"""
+    if time.time() - _DL[0] < 1:
+        return
+    _DL[0] = time.time()
+    dl = dl_load()
+    if not dl:
+        return
+    now, ch = time.time(), False
+    pos = {}
+    for p in mt5.positions_get() or []:
+        pos[str(p.ticket)] = p
+        pos.setdefault(str(getattr(p, "identifier", p.ticket)), p)
+    ords = {str(o.ticket): o for o in mt5.orders_get() or []}
+    for k, exp in list(dl.items()):
+        if k not in pos and k not in ords:            # تسكّرت أو انلغت قبل الوقت ← منشيلها
+            dl.pop(k)
+            ch = True
+            continue
+        if now < exp:
+            continue
+        if k in ords:
+            r_ = mt5.order_send(dict(action=mt5.TRADE_ACTION_REMOVE, order=int(k)))
+            ok_ = r_ is not None and r_.retcode == mt5.TRADE_RETCODE_DONE
+            print(datetime.now().strftime("%H:%M:%S"), f"⏱ خلص وقت الأمر {k} — {'لغيتو' if ok_ else 'ما قدرت الغيه'}", flush=True)
+        else:
+            p = pos[k]
+            ok_ = close_pos(p)
+            print(datetime.now().strftime("%H:%M:%S"), f"⏱ خلص وقت الصفقة {p.symbol} {k} — {'سكّرتها' if ok_ else 'ما قدرت سكّرها'} ({p.profit:+.2f}$)", flush=True)
+        if ok_:
+            dl.pop(k)
+            ch = True
+    if ch:
+        wjson(DLF, dl)
 
 
 def _run_cmd(c):
@@ -1549,6 +1607,10 @@ def main():
                         today_n=len(hist), news=v_news, cmd=last_cmd, ea=v_ea[0], ea_ver=v_ea[1], guard=v_ea[2], cfg=v_cfg, cfg_at=cfg_at, syms=v_syms,
                         by_bot=by_bot, by_hand=hand, hand_rules=hand_rules_now(), man=_ML[2], basket=_BK.get("last"), sym_stats=SYMW[1], shadow=bool(SH_), sums=pnl_sums(), week_net=young_net(a), week=v_week, risk=v_risk, deposits=v_dep, journal=v_jr, loop_ms=round((time.time() - t0) * 1000), prof=dict(PROF), hist_dbg=_HD[1])
             wjson(LIVE, live)
+            try:
+                deadline_check()
+            except Exception as e_:
+                print("deadline", repr(e_)[:120], flush=True)
             try:
                 chart_out()
             except Exception as e_:
