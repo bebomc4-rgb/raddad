@@ -1,6 +1,7 @@
 // بوت التداول KO_Bot (تجربة، trading/): صفحة /kobot.html لمدير المنصة بس — حالة البوت، بيانات حساب MT5 (مرة وحدة)، تشغيل/إيقاف.
 // كلمة سر MT5 بتنحفظ بـ data/kobot/login.json عالسيرفر بس (ما بترجع بأي رد، وما بتنرفع عالريبو).
 import fs from 'node:fs';
+import { execSync } from 'node:child_process';
 import path from 'node:path';
 import { router } from './routes.js';
 import { DATA_DIR } from './config.js';
@@ -21,13 +22,25 @@ const memNow = () => { try { return Math.round(Number(fs.readFileSync('/sys/fs/c
 // الرام الحقيقية (بلا كاش الملفات يلي الكرنل بيرجّعو لحالو)
 const memAnon = () => { try { const m = /^anon (\d+)/m.exec(fs.readFileSync('/sys/fs/cgroup/kobot.slice/memory.stat', 'utf8')); return m ? Math.round(Number(m[1]) / 1048576) : null; } catch { return null; } };
 
+// الرام لكل برنامج (لنعرف مين عم يكبر) + أعلى رقم باليوم (ram.json، من المراقب)
+function procs() {
+  try {
+    return execSync("ps -eo rss=,args= | grep -E 'python.exe|terminal64|wineserver' | grep -v grep", { encoding: 'utf8', timeout: 3000 })
+      .trim().split('\n').filter(Boolean).map(l => { const m = /^\s*(\d+)\s+(.*)$/.exec(l); if (!m) return null;
+        const a = m[2], name = /copier/.test(a) ? '📋 النسخ' : /kobot_feed/.test(a) ? 'اللوحة' : /--b/.test(a) ? 'الكسر ب' : /strategies_bot/.test(a) ? 'الكسر أ' : /hunter/.test(a) ? 'الصياد' : /KO_Copy1/.test(a) ? 'MT5 النسخ' : /terminal64/.test(a) ? 'MT5' : /wineserver/.test(a) ? 'wineserver' : a.slice(0, 40);
+        return { name, mb: Math.round(Number(m[1]) / 1024) }; }).filter(Boolean).sort((x, y) => y.mb - x.mb);
+  } catch { return []; }
+}
+function ramInfo() { const r = (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'ram.json'), 'utf8')); } catch { return {}; } })(); return { days: r.days || {}, procs: procs() }; }
 export function kobotStatus() {
   let login = null;
   try { const c = JSON.parse(fs.readFileSync(path.join(D, 'login.json'), 'utf8')); login = { login: c.login, server: c.server }; } catch {}
   return {
     stage: read('stage.txt') || 'لسا ما بلّش التركيب',
     off: fs.existsSync(path.join(D, 'off')),
-    login, alive: read('alive.txt'), memMB: memNow(), memAnonMB: memAnon(), memMaxMB: 2048,
+    login, alive: read('alive.txt'), memMB: memNow(), memAnonMB: memAnon(), memMaxMB: 2048, ram: ramInfo(),
+    copy: (() => { try { const c = JSON.parse(fs.readFileSync(path.join(D, 'copy1.json'), 'utf8')); return { login: c.login, server: c.server, on: c.on !== false }; } catch { return null; } })(),
+    copyLive: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'copy_live.json'), 'utf8')); } catch { return null; } })(), copyLog: tail('copy.log', 10),
     setup: tail('setup.log', 25), run: tail('run.log', 8),
     strats: tail('strats.log', 12), b: tail('straddle_b.log', 8), hunter: (() => { try { return fs.readFileSync('/opt/kobot/bot/logs/hunter.log', 'utf8').split('\n').slice(-12).join('\n'); } catch { return tail('hunter.log', 12); } })(), lab: tail('lab_xau.log', 8),
   };
@@ -182,6 +195,15 @@ async function watch() {
     }
     W.runSize = sz;
   } catch {}
+  // 5ب) الرام: أعلى رقم باليوم + تنبيه فوق 1500 MB
+  try {
+    const mb = memAnon(), dday = new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
+    if (mb != null) {
+      const f = path.join(D, 'ram.json'); let r = {}; try { r = JSON.parse(fs.readFileSync(f, 'utf8')); } catch {}
+      r.days = r.days || {}; if (!r.days[dday] || mb > r.days[dday]) { r.days[dday] = mb; const ks = Object.keys(r.days).sort().slice(-14); r.days = Object.fromEntries(ks.map(k => [k, r.days[k]])); fs.writeFileSync(f, JSON.stringify(r)); }
+      if (mb > 1500) alert('ram', `⚠️ رام بوت التداول ${mb} MB من 2048. إذا ضلّت تطلع البوت رح يبطّأ. شوف تبويب السجلات.`, 60 * 60e3);
+    }
+  } catch {}
   // 6) ملخص آخر اليوم (23:55 بتوقيت دمشق)
   const dm = new Date(Date.now() + 3 * 3600e3), day = dm.toISOString().slice(0, 10);
   if (a.summary && dm.getUTCHours() === 23 && dm.getUTCMinutes() >= 55 && W.summaryDay !== day) {
@@ -189,7 +211,28 @@ async function watch() {
     try { fs.writeFileSync(path.join(D, 'alert_state.json'), JSON.stringify({ summaryDay: day })); } catch {}
     const by = live.by_bot || {}, wk = (live.week || []).find(x => x.day === day) || {};
     const rows = Object.keys(by).map(k => `• ${k}: ${m2(wk[k] ?? by[k])}`).join('\n');
-    alert('summary', `📊 ملخص اليوم (${day})\nالرصيد: ${Number(live.balance).toFixed(2)}$ | الإيكويتي: ${Number(live.equity).toFixed(2)}$\nربح اليوم: ${m2(r.pl ?? live.today_pl)} (${wk.n || live.today_n || 0} صفقة)\n${rows}\nمفتوحة هلق: ${(live.pos || []).length}`, 0);
+    alert('summary', `📊 ملخص اليوم (${day})\nأعلى رام اليوم: ${(rjs('ram.json', {}).days || {})[day] ?? '—'} MB\nالرصيد: ${Number(live.balance).toFixed(2)}$ | الإيكويتي: ${Number(live.equity).toFixed(2)}$\nربح اليوم: ${m2(r.pl ?? live.today_pl)} (${wk.n || live.today_n || 0} صفقة)\n${rows}\nمفتوحة هلق: ${(live.pos || []).length}`, 0);
   }
 }
 if (fs.existsSync(D)) setInterval(() => { watch().catch(e => console.error('[kobot-alert]', e.message)); }, 20e3).unref?.();
+
+
+// 📋 حساب النسخ: بيتخزّن عالسيرفر بس (مو بالريبو). on:false ← بيوقف النسخ وMT5 تبعو
+router.post('/api/kobot/copy-login', ctx => {
+  sup(ctx);
+  const f = path.join(D, 'copy1.json');
+  if (ctx.body.on === false || ctx.body.on === true) {
+    if (!fs.existsSync(f)) need(false, 400, 'لسا ما حطيت حساب نسخ');
+    const c = JSON.parse(fs.readFileSync(f, 'utf8')); c.on = !!ctx.body.on;
+    fs.writeFileSync(f, JSON.stringify(c), { mode: 0o600 }); return { ok: true, on: c.on };
+  }
+  const login = String(ctx.body.login || '').trim(), server = String(ctx.body.server || '').trim(), password = String(ctx.body.password || '');
+  need(/^\d{4,15}$/.test(login), 400, 'رقم الحساب لازم يكون أرقام بس');
+  need(server.length >= 3 && server.length <= 80, 400, 'اكتب اسم السيرفر متل ما بـ MT5 (مثلاً MetaQuotes-Demo)');
+  need(password.length >= 4 && password.length <= 100, 400, 'كلمة السر ناقصة');
+  try { const m = JSON.parse(fs.readFileSync(path.join(D, 'login.json'), 'utf8')); need(String(m.login) !== login, 400, 'هاد نفس الحساب الأساسي — حط حساب تاني'); } catch (e) { if (e.status) throw e; }
+  fs.mkdirSync(D, { recursive: true });
+  fs.writeFileSync(f, JSON.stringify({ login, server, password, on: true, at: new Date().toISOString() }), { mode: 0o600 });
+  try { fs.chmodSync(f, 0o600); } catch {}
+  return { ok: true };
+});

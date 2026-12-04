@@ -118,6 +118,13 @@ if [ ! -f "$MT" ]; then
   [ -f "$MT" ] || { say "فشل تركيب MetaTrader 5"; exit 1; }
 fi
 
+# 5ج) نسخة MT5 تانية لنسخ الصفقات (C:\KO_Copy1، وضع portable: كل بياناتها جوّا فولدرها). بلا Bases/logs الأساسي
+CP="$K/wine/drive_c/KO_Copy1"
+if [ -f "$MT" ] && [ ! -f "$CP/terminal64.exe" ]; then
+  mkdir -p "$CP" && (cd "$K/wine/drive_c/Program Files/MetaTrader 5" && tar cf - --exclude=./Bases --exclude=./logs --exclude=./Tester --exclude=./MQL5/Logs --exclude=./Config/accounts.dat . ) | (cd "$CP" && tar xf -)
+  chown -R raddad:raddad "$CP"; echo "[$(date -Is)] KO_Copy1: $(du -sh "$CP" 2>/dev/null | cut -f1)"
+fi
+
 # 5ب) KO_Fast.mq5: EA بيسكّر كل الصفقات سوا (OrderSendAsync) — منبنيه بـ MetaEditor بكل مجلد MQL5 (التثبيت والـ AppData)
 if [ -f "$SRC/KO_Fast.mq5" ]; then
   ME='C:\Program Files\MetaTrader 5\metaeditor64.exe'

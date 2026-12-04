@@ -475,6 +475,40 @@ def day_guard(a):
     return dict(day=day, start=st["start"], pl=pl, pct=pct, lim=lim, hit=st.get("hit"))
 
 
+# ===== 📋 نسخ الصفقات: لقطة الحساب الأساسي كل 100ms لـ copier.py (بس إذا النسخ شغّال) =====
+COPYF, MASTERF = os.path.join(D, "copy1.json"), os.path.join(D, "master.json")
+_CP = [0.0, False, 0.0, False]   # آخر فحص، شغّال؟، آخر فحص اتصال، متصل؟
+
+
+def copy_on():
+    if time.time() - _CP[0] > 2:
+        _CP[0] = time.time()
+        try:
+            with open(COPYF, encoding="utf-8") as h:
+                _CP[1] = json.load(h).get("on", True) is not False
+        except Exception:
+            _CP[1] = False
+    return _CP[1]
+
+
+def master_snap():
+    """ما منكتب إلا إذا MT5 متصل وجاوب صح (لقطة فاضية غلط كانت بتسكّر كل شي بحساب النسخ)."""
+    if time.time() - _CP[2] > 1:
+        _CP[2] = time.time()
+        ti = mt5.terminal_info()
+        _CP[3] = bool(ti and ti.connected)
+    if not _CP[3]:
+        return
+    ps, os_ = mt5.positions_get(), mt5.orders_get()
+    if ps is None or os_ is None:
+        return
+    off = srv_off()
+    wjson(MASTERF, dict(ts=time.time(),
+                        pos=[dict(t=p.ticket, sym=p.symbol, type=p.type, vol=p.volume, sl=p.sl, tp=p.tp, magic=p.magic, ts=p.time - off) for p in ps],
+                        ord=[dict(t=o.ticket, sym=o.symbol, type=o.type, vol=o.volume_current, price=o.price_open, sl=o.sl, tp=o.tp,
+                                  magic=o.magic, ts=o.time_setup - off) for o in os_ if o.type in (2, 3, 4, 5)]))
+
+
 def safe_guard(a):
     try:
         return day_guard(a)
@@ -530,8 +564,14 @@ def main():
                 wjson(LIVE, dict(at=datetime.now(timezone.utc).isoformat(), error=repr(e)[:300]))
             except Exception:
                 pass
-        end = t0 + 2                          # ننطر لحد ثانيتين، بس أمر اللوحة بيتنفّذ فوراً (كل ربع ثانية منشيّك)
+        end, snap = t0 + 2, 0.0               # ننطر لحد ثانيتين، بس أمر اللوحة بيتنفّذ فوراً (كل 50ms منشيّك)
         while time.time() < end and not (ready and has_cmd()):
+            if ready and time.time() - ready > 15 and time.time() - snap >= 0.1 and copy_on():
+                snap = time.time()
+                try:
+                    master_snap()
+                except Exception:
+                    pass
             time.sleep(0.05)
 
 

@@ -99,6 +99,10 @@
       <div class="sub" style="margin-top:8px">التشغيل والإيقاف بثواني. البوت يلي بيوقف بتنلغى أوامرو المعلّقة، والصفقات المفتوحة بتضل بوقفها.</div>
     </div>
 
+    <div class="card hide" id="copyCard">
+      <div class="row between"><div class="big">📋 حساب النسخ</div><a href="#" data-goto="acct" class="sub">الإعدادات ←</a></div>
+      <div class="grid" id="copyKpi"></div>
+    </div>
     <div class="card">
       <div class="big">🧯 أوامر فورية</div>
       <div class="row">
@@ -206,7 +210,7 @@
     <div class="card"><div class="big">🎯 الصياد</div><pre id="hunter"></pre></div>
     <div class="card"><div class="big">🔁 التشغيل</div><pre id="run"></pre></div>
     <div class="card"><div class="big">🛠 التركيب</div><pre id="setup"></pre></div>
-    <div class="card"><div class="sub" id="ram"></div></div>
+    <div class="card"><div class="big">🧠 الرام</div><div class="sub" id="ram"></div><div class="scroll"><table id="ramT"></table></div></div>
   </section>
 
   <!-- ===== الحساب ===== -->
@@ -219,6 +223,17 @@
       <label>كلمة السر</label><input id="password" class="ltr" type="password" autocomplete="new-password">
       <div class="row" style="margin-top:10px"><button class="go" id="save">حفظ وتشغيل</button></div>
       <div id="msg2" style="margin-top:8px"></div>
+    </div>
+    <div class="card">
+      <div class="row between"><div class="big">📋 حساب النسخ (نسخ الصفقات)</div><button class="sw" id="copySw" aria-label="تشغيل/إيقاف النسخ"></button></div>
+      <div class="sub">كل صفقة وكل أمر وكل تحريك ستوب بالحساب الأساسي بيتكرّر هون بنفس اللوت، ولما تتسكّر هونيك بتتسكّر هون. بينسخ الصفقات الجديدة بس. ما بيشتغل على حساب حقيقي.</div>
+      <div class="sub" id="copyState" style="margin-top:6px"></div>
+      <label>رقم حساب النسخ (Login)</label><input id="clogin" class="ltr" inputmode="numeric" autocomplete="off">
+      <label>السيرفر</label><input id="cserver" class="ltr" value="MetaQuotes-Demo" autocomplete="off">
+      <label>كلمة السر</label><input id="cpassword" class="ltr" type="password" autocomplete="new-password">
+      <div class="row" style="margin-top:10px"><button class="go" id="csave">حفظ وتشغيل النسخ</button></div>
+      <div id="msg3" style="margin-top:8px"></div>
+      <pre id="copyLog" class="hide"></pre>
     </div>
   </section>
 </main>
@@ -342,8 +357,23 @@ function paint() {
         used.map(c => `<td class="n ${cls(r[c])}">${r[c] != null ? money(r[c]) : '—'}</td>`).join('') + `<td class="n ${cls(t)}"><b>${money(t)}</b></td><td class="n">${r.n}</td></tr>`; }).join('') || '<tr><td colspan="7" class="mut">لسا ما في بيانات</td></tr>');
 
   for (const k of ['strats', 'b', 'hunter', 'run', 'setup']) $(k).textContent = s[k] || '—';
-  if (s.memMB != null) $('ram').textContent = 'رام البوت: ' + (s.memAnonMB ?? s.memMB) + ' / ' + s.memMaxMB + ' MB • ⚡ سرعة الرد من MT5 ' + (L.api_ms ?? '—') + ' ms';
+  if (s.memMB != null) $('ram').textContent = 'هلق: ' + (s.memAnonMB ?? s.memMB) + ' / ' + s.memMaxMB + ' MB • أعلى اليوم: ' + ((s.ram?.days || {})[Object.keys(s.ram?.days || {}).sort().pop()] ?? '—') + ' MB • ⚡ سرعة الرد من MT5 ' + (L.api_ms ?? '—') + ' ms';
   if (s.login) $('acct').textContent = '✅ محفوظ: حساب ' + s.login.login + ' على ' + s.login.server + '. إذا بدك تغيّرو اكتب من جديد.';
+  // 📋 النسخ
+  const CP = s.copy, CL = s.copyLive || {};
+  const cage = CL.at ? (Date.now() - new Date(CL.at)) / 1000 : 1e9;
+  $('copySw').classList.toggle('is-on', !!CP?.on);
+  $('copyCard').classList.toggle('hide', !CP);
+  if (CP) {
+    const st = !CP.on ? '⏸ النسخ واقف' : CL.err ? '⚠️ ' + CL.err : cage < 20 ? '🟢 شغّال — تأخير النسخ ' + (CL.lag_ms ?? '—') + ' ms' : '🟡 عم يشتغل (MT5 النسخ بياخد دقيقتين أول مرة)...';
+    $('copyState').textContent = 'الحساب: ' + CP.login + ' على ' + CP.server + ' — ' + st;
+    $('copyKpi').innerHTML = `<div class="kpi"><span>الحالة</span><b style="font-size:14px;direction:rtl">${esc(st)}</b></div><div class="kpi"><span>الرصيد</span><b>${usd(CL.balance)}</b></div><div class="kpi"><span>الإيكويتي</span><b>${usd(CL.equity)}</b></div><div class="kpi"><span>العائم</span><b class="${cls(CL.profit)}">${money(CL.profit)}</b></div><div class="kpi"><span>مفتوحة (منسوخة)</span><b>${CL.pos ?? '—'} (${CL.copied ?? '—'})</b></div>`;
+    $('copyLog').textContent = s.copyLog || ''; $('copyLog').classList.toggle('hide', !s.copyLog);
+  } else $('copyState').textContent = 'لسا ما في حساب نسخ.';
+  // 🧠 الرام
+  const RD = s.ram?.days || {}, today = Object.keys(RD).sort().pop();
+  $('ramT').innerHTML = '<tr><th>البرنامج</th><th>رام</th></tr>' + (s.ram?.procs || []).map(p => `<tr><td>${esc(p.name)}</td><td class="n">${p.mb} MB</td></tr>`).join('') +
+    '<tr><th>اليوم</th><th>أعلى رام</th></tr>' + Object.keys(RD).sort().reverse().slice(0, 7).map(d => `<tr><td>${d}</td><td class="n">${RD[d]} MB</td></tr>`).join('');
   if (!cfg && L.cfg) { cfg = JSON.parse(JSON.stringify(L.cfg)); if (!$('t-cfg').classList.contains('hide')) paintCfg(); }
 }
 
@@ -395,6 +425,12 @@ $('save').onclick = async () => {
     $('password').value = ''; say('✅ انحفظ. البوت رح يشتغل خلال دقيقتين.', true, 'msg2'); load(); }
   catch (e) { say(e.message, false, 'msg2'); }
 };
+$('csave').onclick = async () => {
+  try { await api('/api/kobot/copy-login', { login: $('clogin').value, server: $('cserver').value, password: $('cpassword').value });
+    $('cpassword').value = ''; say('✅ انحفظ. MT5 النسخ بيشتغل خلال 2–3 دقايق، وبعدها بيبلّش ينسخ الصفقات الجديدة.', true, 'msg3'); load(); }
+  catch (e) { say(e.message, false, 'msg3'); }
+};
+$('copySw').onclick = async () => { try { const r = await api('/api/kobot/copy-login', { on: !S?.copy?.on }); say(r.on ? '✅ النسخ رجع يشتغل.' : '⏸ وقّفت النسخ (الصفقات المنسوخة المفتوحة بتضل بوقفها).', true, 'msg3'); load(); } catch (e) { say(e.message, false, 'msg3'); } };
 let tick = 0;
 load(); setInterval(() => { tick++; if (fastN > 0 || tick % 3 === 0) { fastN = Math.max(0, fastN - 1); if (!document.hidden) load(); } }, 1000);
 </script>
