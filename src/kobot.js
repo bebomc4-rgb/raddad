@@ -21,7 +21,7 @@ function units() {
   for (const m of t.matchAll(/^\s*"([a-z]{2,12})": dict\(lo=(\d+), hi=(\d+), label="([^"]+)", who="([^"]+)"\)/gm)) if (logs[m[1]]) out.push({ k: m[1], label: m[4], who: m[5], ...logs[m[1]] });
   return out;
 }
-const BOTKEYS = () => ['A', 'B', 'hunter', 'grid', ...units().map(u => u.k)];
+const BOTKEYS = () => ['A', 'B', 'hunter', ...units().map(u => u.k)];
 const kick = () => {
   fs.mkdirSync(D, { recursive: true });
   fs.writeFileSync(path.join(D, 'kick'), String(Date.now()));
@@ -58,7 +58,7 @@ function procs() {
   try {
     return execSync("ps -eo rss=,pcpu=,etimes=,args= | grep -E 'python.exe|terminal64|wineserver' | grep -v grep", { encoding: 'utf8', timeout: 3000 })
       .trim().split('\n').filter(Boolean).map(l => { const m = /^\s*(\d+)\s+([\d.]+)\s+(\d+)\s+(.*)$/.exec(l); if (!m) return null; const cpu = Number(m[2]), up = Number(m[3]); m[2] = m[4];
-        const a = m[2], name = /copier/.test(a) ? '📋 النسخ' : /kobot_feed/.test(a) ? 'اللوحة' : /--b/.test(a) ? 'الكسر ب' : /strategies_bot/.test(a) ? 'الكسر أ' : /hunter_bot.py --learner/.test(a) ? '🧠 المتعلّم' : /hunter/.test(a) ? 'الصياد' : /smart_grid/.test(a) ? '🕸 الشبكة' : /KO_Copy1/.test(a) ? 'MT5 النسخ' : /terminal64/.test(a) ? 'MT5' : /wineserver/.test(a) ? 'wineserver' : a.slice(0, 40);
+        const a = m[2], name = /copier/.test(a) ? '📋 النسخ' : /kobot_feed/.test(a) ? 'اللوحة' : /--b/.test(a) ? 'الكسر ب' : /strategies_bot/.test(a) ? 'الكسر أ' : /hunter_bot.py --learner/.test(a) ? '🧠 المتعلّم' : /hunter/.test(a) ? 'الصياد' : /KO_Copy1/.test(a) ? 'MT5 النسخ' : /terminal64/.test(a) ? 'MT5' : /wineserver/.test(a) ? 'wineserver' : a.slice(0, 40);
         return { name, mb: Math.round(Number(m[1]) / 1024), cpu, up }; }).filter(Boolean).sort((x, y) => y.mb - x.mb);
   } catch { return []; }
 }
@@ -74,7 +74,7 @@ export function kobotStatus() {
     copy: (() => { try { const c = JSON.parse(fs.readFileSync(path.join(D, 'copy1.json'), 'utf8')); return { login: c.login, server: c.server, on: c.on !== false, mode: c.mode || 'bots' }; } catch { return null; } })(),
     copyLive: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'copy_live.json'), 'utf8')); } catch { return null; } })(), acct2Mode: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'acct2', 'override.json'), 'utf8')).mode; } catch { return 'same'; } })(), copyJournal: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'copy_journal.json'), 'utf8')); } catch { return null; } })(), copyLog: tail('copy.log', 10),
     setup: tail('setup.log', 25), run: tail('run.log', 40), offWhy: read('off'),
-    strats: tail('strats.log', 12), b: tail('straddle_b.log', 8), grid: tail('grid.log', 12), units: units(), ulogs: Object.fromEntries(units().map(u => [u.k, tail(u.log, 12)])), acct2Logs: { ulogs: Object.fromEntries(units().map(u => [u.k, tail('acct2/' + u.log, 12)])), strats: tail('acct2/strats.log', 12), b: tail('acct2/straddle_b.log', 8), grid: tail('acct2/grid.log', 12), hunter: (() => { try { return fs.readFileSync('/opt/kobot/bot2/logs/hunter.log', 'utf8').split('\n').slice(-12).join('\n'); } catch { return tail('acct2/hunter.log', 12); } })() }, hunter: (() => { try { return fs.readFileSync('/opt/kobot/bot/logs/hunter.log', 'utf8').split('\n').slice(-12).join('\n'); } catch { return tail('hunter.log', 12); } })(), lab: tail('lab_xau.log', 8),
+    strats: tail('strats.log', 12), b: tail('straddle_b.log', 8), units: units(), ulogs: Object.fromEntries(units().map(u => [u.k, tail(u.log, 12)])), acct2Logs: { ulogs: Object.fromEntries(units().map(u => [u.k, tail('acct2/' + u.log, 12)])), strats: tail('acct2/strats.log', 12), b: tail('acct2/straddle_b.log', 8), hunter: (() => { try { return fs.readFileSync('/opt/kobot/bot2/logs/hunter.log', 'utf8').split('\n').slice(-12).join('\n'); } catch { return tail('acct2/hunter.log', 12); } })() }, hunter: (() => { try { return fs.readFileSync('/opt/kobot/bot/logs/hunter.log', 'utf8').split('\n').slice(-12).join('\n'); } catch { return tail('hunter.log', 12); } })(), lab: tail('lab_xau.log', 8),
   };
 }
 

@@ -194,7 +194,7 @@
       <div class="big">⚖️ نفس الصفقة بالحسابين</div>
       <div class="sub" id="cmpSum"></div>
       <div class="row" style="margin-top:8px">
-        <select id="cmpWho" style="width:auto"><option value="">كل البوتات</option><option>الكسر أ</option><option>الكسر ب</option><option>الصياد</option><option>الشبكة</option><option>الأخبار</option></select>
+        <select id="cmpWho" style="width:auto"><option value="">كل البوتات</option><option>الكسر أ</option><option>الكسر ب</option><option>الصياد</option><option>الأخبار</option><option>التلميذ</option></select>
         <label class="row" style="margin:0;color:var(--fg)"><input type="checkbox" id="cmpDiff" style="width:auto"> بس يلي اختلفت نتيجتها</label>
       </div>
     </div>
@@ -301,7 +301,6 @@
     <div class="card"><div class="big">🎣 الكسر أ</div><pre id="strats"></pre></div>
     <div class="card"><div class="big">🎣 الكسر ب</div><pre id="b"></pre></div>
     <div class="card"><div class="big">🎯 الصياد</div><pre id="hunter"></pre></div>
-    <div class="card"><div class="big">🕸 الشبكة الذكية</div><pre id="grid"></pre></div>
     <div id="ulogs"></div>
     <div class="card"><div class="big">🔁 التشغيل</div><pre id="run"></pre></div>
     <div class="card"><div class="big">🛠 التركيب</div><pre id="setup"></pre></div>
@@ -349,8 +348,8 @@ const hm = s => s ? new Date(s).toLocaleString('ar-SY', { timeZone: 'Asia/Damasc
 const say = (t, ok, el = 'msg') => { $(el).textContent = t; $(el).className = ok ? 'ok' : 'bad'; };
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ORD = { 2: 'شراء Limit', 3: 'بيع Limit', 4: 'شراء Stop', 5: 'بيع Stop' };
-const BOT = { A: { n: '🎣 الكسر أ', w: 'الكسر أ' }, B: { n: '🎣 الكسر ب', w: 'الكسر ب' }, hunter: { n: '🎯 الصياد', w: 'الصياد' }, grid: { n: '🕸 الشبكة الذكية', w: 'الشبكة' } };
-let S = null, bots = { A: 1, B: 1, hunter: 1, grid: 1 }, cfg = null, cfgDirty = false, fastN = 0;
+const BOT = { A: { n: '🎣 الكسر أ', w: 'الكسر أ' }, B: { n: '🎣 الكسر ب', w: 'الكسر ب' }, hunter: { n: '🎯 الصياد', w: 'الصياد' } };
+let S = null, bots = { A: 1, B: 1, hunter: 1 }, cfg = null, cfgDirty = false, fastN = 0;
 let ACC = 1; try { ACC = Number(localStorage.getItem('kobotAcct')) === 2 ? 2 : 1; } catch {}
 function paintAcct() {
   const two = S?.copy && S.copy.mode !== 'copy' && S.copy.on;
@@ -395,7 +394,6 @@ function paintBots() {
     A: c.A ? `${(c.A.syms || []).join('، ') || 'ولا عملة'}<br>لوت ${c.A.lot} • أقصى خسارة ${c.A.max_loss}$` : '',
     B: c.B ? `${c.B.sym || 'ولا عملة'}<br>لوت ${c.B.lot} • أقصى خسارة ${c.B.max_loss}$` : '',
     hunter: c.hunter ? `${(c.hunter.syms || []).length} عملة • لوت لحالو (بالكتير 10$)` : '',
-    grid: 'عملات الرابحين عند المتعلّم • مع الترند والأخبار<br>🧠 بتتعلّم من خسارتها (بتوقف العملة/الساعة الخسرانة)<br>لوت 0.01 • 4 مستويات • أقصى خسارة للشبكة 20$',
     news: 'بس وقت الأخبار القوية • بيشتري أو بيبيع حسب حركة السوق مع الخبر<br>ستوب متحرّك، ما في هدف ثابت • أقصى خسارة 15$ للصفقة',
   };
   const manual = by['يدوي'];
@@ -472,7 +470,7 @@ function paint() {
 
   paintNews(L, now);
 
-  const W = L.week || [], cols = ['الكسر أ', 'الكسر ب', 'الصياد', 'دونشيان', 'الشبكة', ...(S.units || []).map(u => u.who), 'يدوي', 'استراتيجية'];
+  const W = L.week || [], cols = ['الكسر أ', 'الكسر ب', 'الصياد', 'دونشيان', ...(S.units || []).map(u => u.who), 'يدوي', 'استراتيجية'];
   const used = cols.filter(c => W.some(r => r[c] != null));
   $('week').innerHTML = '<tr><th>اليوم</th>' + used.map(c => `<th>${c}</th>`).join('') + '<th>المجموع</th><th>صفقات</th></tr>' +
     (W.map(r => { const t = used.reduce((a, c) => a + (r[c] || 0), 0);
@@ -483,7 +481,7 @@ function paint() {
     $('symSub').textContent = (L.shadow ? '👥 من سجل البوت (MT5 ما عم يعطي تاريخ هالحساب) • ' : '') + `${ks.length} عملة • ${ks.filter(k => SY[k].net > 0).length} رابحة و${ks.filter(k => SY[k].net <= 0).length} خاسرة`;
     $('symT').innerHTML = '<tr><th>العملة</th><th>صفقات</th><th>ربحت/خسرت</th><th>نسبة الربح</th><th>مجموع الربح</th><th>مجموع الخسارة</th><th>الصافي</th><th>مين</th></tr>' +
       (ks.map(k => { const r = SY[k]; return `<tr><td><b>${esc(k)}</b></td><td class="n">${r.n}</td><td class="n">${r.w} / ${r.l}</td><td class="n">${r.n ? Math.round(r.w / r.n * 100) : 0}%</td><td class="n ${cls(r.win)}">${money(r.win)}</td><td class="n ${cls(r.loss)}">${money(r.loss)}</td><td class="n ${cls(r.net)}"><b>${res(r.net)}</b></td><td class="mut">${Object.entries(r.by || {}).sort((a, b) => b[1] - a[1]).map(([w, v]) => esc(w) + ' ' + money(v)).join(' • ')}</td></tr>`; }).join('') || '<tr><td colspan="8" class="mut">لسا ما في صفقات مسكّرة</td></tr>'); }
-  for (const k of ['strats', 'b', 'hunter', 'grid', 'run', 'setup']) $(k).textContent = s[k] || '—';
+  for (const k of ['strats', 'b', 'hunter', 'run', 'setup']) $(k).textContent = s[k] || '—';
   $('ulogs').innerHTML = (s.units || []).map(u => `<div class="card"><div class="big">${esc(u.label)}</div><pre>${esc((s.ulogs || {})[u.k] || '—')}</pre></div>`).join('');
   paintJr(); paintCmp(); paintMan();
   if (s.memMB != null) $('ram').textContent = 'هلق: ' + (s.memAnonMB ?? s.memMB) + ' / ' + s.memMaxMB + ' MB • أعلى اليوم: ' + ((s.ram?.days || {})[Object.keys(s.ram?.days || {}).sort().pop()] ?? '—') + ' MB • ⚡ سرعة الرد من MT5 ' + (L.api_ms ?? '—') + ' ms';
