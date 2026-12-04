@@ -130,7 +130,8 @@ if [ -f "$SRC/KO_Fast.mq5" ]; then
   ME='C:\Program Files\MetaTrader 5\metaeditor64.exe'
   for ex in "$K/wine/drive_c/Program Files/MetaTrader 5/MQL5/Experts" "$K"/wine/drive_c/users/*/AppData/Roaming/MetaQuotes/Terminal/*/MQL5/Experts; do
     [ -d "$ex" ] || continue
-    if ! cmp -s "$SRC/KO_Fast.mq5" "$ex/KO_Fast.built" || [ ! -f "$ex/KO_Fast.ex5" ]; then   # .built = آخر مصدر انبنى بنجاح
+    if { ! cmp -s "$SRC/KO_Fast.mq5" "$ex/KO_Fast.built" && ! cmp -s "$SRC/KO_Fast.mq5" "$ex/KO_Fast.tried"; } || [ ! -f "$ex/KO_Fast.ex5" ]; then   # .built = انبنى بنجاح، .tried = جرّبناه وفشل (ما منعيد ننطر 3 د بكل تحديث)
+      cp -f "$SRC/KO_Fast.mq5" "$ex/KO_Fast.tried"
       [ -f "$ex/KO_Fast.ex5" ] && mv -f "$ex/KO_Fast.ex5" "$ex/KO_Fast.ex5.old"
       cp -f "$SRC/KO_Fast.mq5" "$ex/KO_Fast.mq5"; chown raddad:raddad "$ex/KO_Fast.mq5"
       W=$(as winepath -w "$ex/KO_Fast.mq5" 2>/dev/null)
