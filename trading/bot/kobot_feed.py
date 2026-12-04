@@ -465,7 +465,8 @@ def week():
     WEEK[0] = time.time()
     try:
         now = datetime.now(timezone.utc)
-        ds = mt5.history_deals_get(datetime.fromtimestamp(now.timestamp() - 8 * 86400, timezone.utc), now) or []
+        ds = mt5.history_deals_get(datetime.fromtimestamp(now.timestamp() - 8 * 86400, timezone.utc),
+                                   datetime.fromtimestamp(now.timestamp() + srv_off() + 120, timezone.utc)) or []   # لحد هلق بتوقيت السيرفر
         days = {}
         for d in ds:
             if d.entry not in (1, 3) or d.type not in (0, 1):
@@ -488,7 +489,7 @@ DAYF, OFF = os.path.join(D, "day.json"), os.path.join(D, "off")
 def day_guard(a):
     """يوم الوسيط: رصيد البداية، وإذا الخسارة (الإيكويتي − رصيد البداية) وصلت الحد ← وقف البوتات (off = limit:اليوم) مرة وحدة باليوم.
     يوم جديد ← إذا الوقف كان من الحد، بترجع البوتات لحالها."""
-    day = datetime.fromtimestamp(time.time() + srv_off(), timezone.utc).strftime("%Y-%m-%d")
+    day = datetime.fromtimestamp(time.time() + DAM, timezone.utc).strftime("%Y-%m-%d")   # يوم دمشق (متل باقي اللوحة)
     try:
         with open(DAYF, encoding="utf-8") as h:
             st = json.load(h)
@@ -746,8 +747,12 @@ def main():
                    for p in mt5.positions_get() or []]
             ords = [dict(t=o.ticket, sym=o.symbol, who=who(o.magic), type=o.type, lot=o.volume_current, price=o.price_open)
                     for o in mt5.orders_get() or []]
-            day0 = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-            deals = [d for d in (mt5.history_deals_get(day0, datetime.now(timezone.utc)) or []) if d.entry in (1, 3) and d.type in (0, 1)]
+            # «اليوم» = من نص الليل بتوقيت دمشق. أوقات MT5 بتوقيت سيرفر الوسيط ← منزيد فرقو (قبل كان يقطع آخر ساعتين!)
+            off_ = srv_off()
+            dam0 = (int(time.time()) + DAM) // 86400 * 86400 - DAM
+            deals = [d for d in (mt5.history_deals_get(datetime.fromtimestamp(dam0 + off_, timezone.utc),
+                                                       datetime.fromtimestamp(time.time() + off_ + 120, timezone.utc)) or [])
+                     if d.entry in (1, 3) and d.type in (0, 1)]
             hist = [dict(t=d.ticket, sym=d.symbol, who=who(d.magic), lot=d.volume, pl=round(d.profit + d.commission + d.swap, 2),
                          at=utc_iso(d.time)) for d in deals]
             by_bot = {}
