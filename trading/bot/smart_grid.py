@@ -542,44 +542,54 @@ def main():
                             said[sym + "c"] = time.time()
                             log(f"🧠 {sym}: {why_} — ما بفتح هلق")
                         continue
-                # ⚡ ربح قليل ومتكرر: منشتري عالرجعة مع الترند (Buy Limit تحت السعر / Sell Limit فوقو) بسعر أحسن،
-                # هدف صغير لكل صفقة، والستوب بيصير عالدخول أول ما تتحرّك شوي لصالحنا (ما بترجع تصير حمرا)
-                typ = mt5.ORDER_TYPE_BUY_LIMIT if tr > 0 else mt5.ORDER_TYPE_SELL_LIMIT
-                if any(o.type != typ for o in ords):               # الترند انقلب أو أوامر قديمة (Stop) ← منشيلها
+                # ⚡ دخلة مؤكّدة بدل أوامر Limit عمياء (كانت تتفعّل والسعر لسا نازل ← تضل بالسالب):
+                # منستنى رجعة ضد الترند (≥ نص خطوة خلال آخر 4 دقايق)، وبعدين شمعة رفض، ومنفوت بس لما السعر يكسر
+                # أعلى شمعة الرفض (شراء) / أوطى شي فيها (بيع) — يعني الرجعة خلصت والترند رجع. الهدف = رجعة لقمّة الحركة.
+                if ords:
                     cancel(sym, mg)
-                    ords = []
+                if len(pos) >= c["levels"]:
+                    continue
+                r = mt5.copy_rates_from_pos(sym, mt5.TIMEFRAME_M1, 0, 16)
+                if r is None or len(r) < 6:
+                    continue
+                if said.get(sym + "bar") == int(r["time"][-1]):        # دخلة وحدة بالدقيقة
+                    continue
                 tp_d = max(3 * sp, 0.6 * step)
-                n_need = c["levels"] - len(pos)
-                ref = tk.ask if tr > 0 else tk.bid
-                if pos:                                              # المستوى الجاي تحت أوطى صفقة (شراء) / فوق أعلى صفقة (بيع)
-                    last = min(p.price_open for p in pos) if tr > 0 else max(p.price_open for p in pos)
-                    ref = min(ref, last) if tr > 0 else max(ref, last)
-                want = [round(ref - tr * step * (k + 0.5 if not pos else k + 1), dg) for k in range(max(0, n_need))]
-                cur = sorted([o.price_open for o in ords], reverse=(tr > 0))
-                near = cur[0] if cur else None
-                drift = not pos and near is not None and (ref - near) * tr > step * 1.6   # السعر طلع مع الترند وبعّد ← الأوامر بتلحقو
-                if drift or len(cur) != len(want):
-                    cancel(sym, mg)
-                    put = 0
-                    for px in want:
-                        ok, r = send(dict(action=mt5.TRADE_ACTION_PENDING, symbol=sym, volume=lot, type=typ, price=px,
-                                          sl=round(px - tr * sl_d, dg), tp=round(px + tr * tp_d, dg), magic=mg, comment="KO grid", type_time=mt5.ORDER_TIME_GTC))
-                        if not ok:
-                            rc = getattr(r, "retcode", 0)
-                            if rc == 10016:                          # «ستوب غلط»: الوسيط بدو مسافة أكبر ← منوسّعها لهالعملة
-                                wide[sym] = min(4.0, wide.get(sym, 1.0) * 1.5)
-                            back[sym] = time.time() + 300
-                            log(f"⚠️ {sym}: الوسيط رفض ({rc} {getattr(r, 'comment', '')}) — بجرّب بعد 5 د"
-                                + (f" بمسافة أوسع ×{wide[sym]:.1f}" if rc == 10016 else ""))
-                            break
-                        put += 1
-                    if not put:
-                        continue
-                    want = want[:put]
-                    if time.time() - said.get(sym + "g", 0) > 600 or not cur:
-                        said[sym + "g"] = time.time()
-                        log(f"🕸 {sym}: {'⬆️ صعود' if tr > 0 else '⬇️ نزول'} — {len(want)} أوامر كل {round(step, dg)} | "
-                            f"مفتوح {len(pos)} ({pl:+.2f}$){' | لحقت السعر' if drift else ''}")
+                pv = r[-2]
+                if tr > 0:
+                    top = float(r["high"][:-1].max())
+                    low4 = float(r["low"][-5:].min())
+                    px = tk.ask
+                    go = (top - low4 >= 0.5 * step                      # صار في رجعة
+                          and pv["low"] <= low4 + 0.15 * step               # الشمعة الماضية هي قاع الرجعة (شمعة الرفض)
+                          and tk.bid > pv["high"]                           # السعر كسر أعلاها = الترند رجع
+                          and px < top - 0.8 * tp_d)                        # ولسا في مجال للهدف قبل القمّة
+                    if pos:
+                        go = go and px <= min(p_.price_open for p_ in pos) - step
+                else:
+                    bot = float(r["low"][:-1].min())
+                    hi4 = float(r["high"][-5:].max())
+                    px = tk.bid
+                    go = (hi4 - bot >= 0.5 * step
+                          and pv["high"] >= hi4 - 0.15 * step
+                          and tk.ask < pv["low"]
+                          and px > bot + 0.8 * tp_d)
+                    if pos:
+                        go = go and px >= max(p_.price_open for p_ in pos) + step
+                if not go:
+                    continue
+                said[sym + "bar"] = int(r["time"][-1])
+                ok, rr = send(dict(action=mt5.TRADE_ACTION_DEAL, symbol=sym, volume=lot, type=mt5.ORDER_TYPE_BUY if tr > 0 else mt5.ORDER_TYPE_SELL,
+                                   price=px, sl=round(px - tr * sl_d, dg), tp=round(px + tr * tp_d, dg), magic=mg, comment="KO grid",
+                                   deviation=20, type_time=mt5.ORDER_TIME_GTC))
+                if not ok:
+                    rc = getattr(rr, "retcode", 0)
+                    if rc == 10016:
+                        wide[sym] = min(4.0, wide.get(sym, 1.0) * 1.5)
+                    back[sym] = time.time() + 300
+                    log(f"⚠️ {sym}: الوسيط رفض ({rc} {getattr(rr, 'comment', '')}) — بجرّب بعد 5 د")
+                    continue
+                log(f"✅ {sym}: {'شراء' if tr > 0 else 'بيع'} {lot} بعد رجعة وتأكيد (كسر شمعة الرفض) على {round(px, dg)} | هدف {round(px + tr * tp_d, dg)} | صفقة {len(pos) + 1}/{c['levels']}")
         except Exception as e:
             log("⚠️ خطأ:", repr(e)[:160])
             time.sleep(2)
