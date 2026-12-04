@@ -486,7 +486,7 @@ def week():
 DAYF, OFF = os.path.join(D, "day.json"), os.path.join(D, "off")
 
 
-def day_guard(a):
+def day_guard(a, today_pl=None):
     """يوم الوسيط: رصيد البداية، وإذا الخسارة (الإيكويتي − رصيد البداية) وصلت الحد ← وقف البوتات (off = limit:اليوم) مرة وحدة باليوم.
     يوم جديد ← إذا الوقف كان من الحد، بترجع البوتات لحالها."""
     day = datetime.fromtimestamp(time.time() + DAM, timezone.utc).strftime("%Y-%m-%d")   # يوم دمشق (متل باقي اللوحة)
@@ -509,6 +509,8 @@ def day_guard(a):
             pct = float(json.load(h).get("daily_pct") or 0)
     except Exception:
         pct = 0.0
+    if today_pl is not None:                       # نتيجة اليوم = المسكّر من نص ليل دمشق + العائم (رصيد أول اليوم = الرصيد − المسكّر اليوم)
+        st["start"] = round(a.balance - today_pl, 2)
     pl = round(a.equity - st["start"], 2)
     lim = round(st["start"] * pct / 100, 2) if pct > 0 else None
     if lim and pl <= -lim and not st.get("hit"):
@@ -766,9 +768,9 @@ def migrate():
             h.write(datetime.now(timezone.utc).isoformat())
 
 
-def safe_guard(a):
+def safe_guard(a, today_pl=None):
     try:
-        return day_guard(a)
+        return day_guard(a, today_pl)
     except Exception as e:
         return dict(err=repr(e)[:120])
 
@@ -822,7 +824,7 @@ def main():
                         ping_ms=tcp_ping(), ping_mt5=round((ti.ping_last or 0) / 1000, 1), api_ms=api_ms,
                         pos=pos, orders=ords, today=hist[-60:], today_pl=round(sum(h["pl"] for h in hist), 2),
                         today_n=len(hist), news=news(), cmd=last_cmd, ea=ea_alive(), ea_ver=ea_ver(), guard=guard_alive(), cfg=cfg_now(), cfg_at=cfg_at, syms=symbols(),
-                        by_bot=by_bot, week=week(), risk=safe_guard(a), deposits=deposits(), journal=safe_journal(mt5.positions_get() or []), loop_ms=round((time.time() - t0) * 1000))
+                        by_bot=by_bot, week=week(), risk=safe_guard(a, round(sum(h['pl'] for h in hist), 2)), deposits=deposits(), journal=safe_journal(mt5.positions_get() or []), loop_ms=round((time.time() - t0) * 1000))
             wjson(LIVE, live)
         except Exception as e:
             try:

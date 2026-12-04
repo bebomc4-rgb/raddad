@@ -97,9 +97,9 @@
         <div class="kpi"><span>الإيكويتي</span><b id="eq">—</b></div>
         <div class="kpi"><span>العائم هلق</span><b id="fl">—</b></div>
         <div class="kpi"><span>ربح اليوم (مسكّر)</span><b id="tpl">—</b></div>
-        <div class="kpi"><span>💰 صافي اليوم (مع العائم)</span><b id="netD">—</b></div>
-        <div class="kpi"><span>💰 صافي آخر 7 أيام</span><b id="netW">—</b></div>
-        <div class="kpi"><span>💰 صافي الربح من أول الحساب</span><b id="netA">—</b></div>
+        <div class="kpi"><span>📊 نتيجة اليوم (المسكّر + العائم)</span><b id="netD">—</b></div>
+        <div class="kpi"><span>📊 نتيجة آخر 7 أيام</span><b id="netW">—</b></div>
+        <div class="kpi"><span>📊 نتيجة الحساب من أول ما انفتح</span><b id="netA">—</b></div>
         <div class="kpi"><span>🛡 حد اليوم</span><b id="lim">—</b></div>
       </div>
     </div>
@@ -317,6 +317,7 @@ const api = (u, body) => fetch(u, { method: body ? 'POST' : 'GET', credentials: 
   headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined })
   .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ('خطأ ' + r.status)); return j; });
 const money = v => v == null ? '—' : (v >= 0 ? '+' : '') + Number(v).toFixed(2) + '$';
+const res = v => v == null ? '—' : (v > 0.004 ? '🟢 ربح ' : v < -0.004 ? '🔴 خسارة ' : '') + money(v);
 const usd = v => v == null ? '—' : Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '$';
 const cls = v => v > 0 ? 'ok' : v < 0 ? 'bad' : '';
 const tm = s => s ? new Date(s).toLocaleString('ar-SY', { timeZone: 'Asia/Damascus', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'numeric' }) : '';
@@ -406,12 +407,12 @@ function paint() {
   $('tpl').textContent = money(L.today_pl); $('tpl').className = cls(L.today_pl);
   paintBots();
   const R = L.risk || {};
-  const nd = R.start != null && L.equity != null ? L.equity - R.start : (L.today_pl ?? 0) + (L.profit ?? 0);
-  $('netD').textContent = money(nd); $('netD').className = cls(nd);
+  const nd = (L.today_pl ?? 0) + (L.profit ?? 0);
+  $('netD').textContent = res(nd); $('netD').className = cls(nd);
   const nw = (L.week || []).reduce((t, r) => t + Object.entries(r).filter(([k]) => k !== 'day' && k !== 'n').reduce((a, [, v]) => a + v, 0), 0) + (L.profit || 0);
-  $('netW').textContent = money(nw); $('netW').className = cls(nw);
+  $('netW').textContent = res(nw); $('netW').className = cls(nw);
   const na = L.deposits != null && L.equity != null ? L.equity - L.deposits : null;
-  $('netA').textContent = na == null ? '—' : money(na) + ' (من ' + usd(L.deposits) + ')'; $('netA').className = cls(na);
+  $('netA').textContent = na == null ? '—' : res(na) + ' من ' + usd(L.deposits); $('netA').className = cls(na);
   $('lim').textContent = R.lim ? money(R.pl) + ' / -' + R.lim + '$' : 'بلا حد'; $('lim').className = R.lim && R.pl < 0 ? (R.pl <= -R.lim * 0.7 ? 'bad' : '') : '';
   if (R.hit) { $('limitbar').textContent = `🛡 وصل حد الخسارة اليومي (${R.pct}% = ${R.lim}$) الساعة ${tm(R.hit.at)}: وقّفت البوتات لبكرا. إذا بدك ترجّعهن اليوم اكبس «▶ شغّل الكل».`; $('limitbar').classList.remove('hide'); }
   else $('limitbar').classList.add('hide');
@@ -457,7 +458,7 @@ function paint() {
       const st2 = !CP.on ? '⏸ واقف' : a2 < 30 ? '🟢 بوتات مستقلة شغّالة' : '🟡 عم يشتغل...';
       $('copyState').textContent = 'الحساب: ' + CP.login + ' — ' + st2;
       $('copyCard').querySelector('.big').textContent = s.acct2Mode === 'target' ? '🧪 المقارنة: 🅰️ تعليماتك ضد 🅱️ عالهدف بس' : '🅱️ الحساب التاني (بوتات مستقلة)';
-      $('copyKpi').innerHTML = `<div class="kpi"><span>الحالة</span><b style="font-size:14px;direction:rtl">${st2}</b></div><div class="kpi"><span>الرصيد</span><b>${usd(L2.balance)}</b></div><div class="kpi"><span>العائم</span><b class="${cls(L2.profit)}">${money(L2.profit)}</b></div><div class="kpi"><span>ربح اليوم</span><b class="${cls(L2.today_pl)}">${money(L2.today_pl)}</b></div><div class="kpi"><span>مفتوحة</span><b>${(L2.pos || []).length}</b></div>` + (() => {
+      $('copyKpi').innerHTML = `<div class="kpi"><span>الحالة</span><b style="font-size:14px;direction:rtl">${st2}</b></div><div class="kpi"><span>الرصيد</span><b>${usd(L2.balance)}</b></div><div class="kpi"><span>العائم</span><b class="${cls(L2.profit)}">${money(L2.profit)}</b></div><div class="kpi"><span>نتيجة اليوم</span><b class="${cls((L2.today_pl||0)+(L2.profit||0))}">${res((L2.today_pl||0)+(L2.profit||0))}</b></div><div class="kpi"><span>من أول الحساب</span><b class="${cls(L2.deposits!=null?L2.equity-L2.deposits:null)}">${L2.deposits!=null?res(L2.equity-L2.deposits):'—'}</b></div><div class="kpi"><span>مفتوحة</span><b>${(L2.pos || []).length}</b></div>` + (() => {
         const W1 = s.live1?.week || [], W2 = L2.week || [], k = ['الكسر أ', 'الكسر ب'];
         const rows = W2.slice(0, 5).map(r2 => { const r1 = W1.find(x => x.day === r2.day) || {}; const a = k.reduce((t, c) => t + (r1[c] || 0), 0), b = k.reduce((t, c) => t + (r2[c] || 0), 0);
           return `<tr><td>${r2.day.slice(5)}</td><td class="n ${cls(a)}">${money(a)}</td><td class="n ${cls(b)}">${money(b)}</td><td>${Math.abs(a - b) < 0.01 ? '—' : a > b ? '🅰️' : '🅱️'}</td></tr>`; }).join('');
@@ -647,7 +648,8 @@ async function liveTick() {
       $('bal').textContent = usd(F.balance); $('eq').textContent = usd(F.equity);
       $('fl').textContent = money(F.profit); $('fl').className = cls(F.profit);
       const R = S.live?.risk || {};
-      if (R.start != null) { const nd = F.equity - R.start; $('netD').textContent = money(nd); $('netD').className = cls(nd); }
+      { const nd = (S.live?.today_pl ?? 0) + (F.profit ?? 0); $('netD').textContent = res(nd); $('netD').className = cls(nd); }
+      if (S.live?.deposits != null) { const na = F.equity - S.live.deposits; $('netA').textContent = res(na) + ' من ' + usd(S.live.deposits); $('netA').className = cls(na); }
       const pos = F.pos || [];
       $('nPos').textContent = $('nPos2').textContent = '(' + pos.length + ')'; $('nPosT').textContent = pos.length ? '(' + pos.length + ')' : '';
       $('posMini').innerHTML = posRows(pos, true); $('pos').innerHTML = posRows(pos, false);
