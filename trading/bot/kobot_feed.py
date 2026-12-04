@@ -42,6 +42,8 @@ def who(m):
         return "الكسر أ"
     if 76000 <= m <= 77299:
         return "الصياد"
+    if 78300 <= m <= 78398 or 81200 <= m <= 81339:           # دونشيان (strategies.magic_of("donch", …))
+        return "دونشيان"
     if 78000 <= m <= 89999:
         return "استراتيجية"
     if 90000 <= m <= 90299:

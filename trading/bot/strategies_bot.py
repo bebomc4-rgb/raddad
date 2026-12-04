@@ -109,6 +109,7 @@ def _scfg():
     return _SC[1]
 # أقصى خسارة حقيقية للصفقة بالكسر واللوت: straddle_cfg.json (lot_A/lot_B، max_loss_A/max_loss_B) من لوحة التحكم — الافتراضي أ 0.03/15$، ب 0.17/40$
 MAX_LOSS_USD = 40.0 if "--lab" in sys.argv else 10.0     # المختبر: الدهب بلوت 0.01 وقفو ممكن يوصل 25–35$
+MAX_LOSS_KEY = {"donch": 40.0}   # دونشيان: متل مختبر الكمبيوتر (الدهب بلوت 0.01 وقفو 25–35$ على فريم نص ساعة) — كان يتخطّى إشارات الدهب
 MAX_TRADES_DAY = 6               # لكل استراتيجية على كل عملة باليوم
 MAX_OPEN = 6                     # أقصى صفقات مفتوحة لكل استراتيجية
 DAILY_STOP_USD = 1e9              # طلب صاحب البوت: ما في حد خسارة يومي (كل صفقة إلها وقف) — كان 25.0            # إذا الاستراتيجية خسّرت هالرقم باليوم بتوقف لبكرا
@@ -734,7 +735,7 @@ class Runner:
                 tp = entry + d * sl_d * (TP_USD / one)
             typ = mt5.ORDER_TYPE_BUY if d > 0 else mt5.ORDER_TYPE_SELL
             loss = abs(mt5.order_calc_profit(typ, s, LOT, entry, sl) or 0.0)
-            if loss > MAX_LOSS_USD or loss == 0.0:
+            if loss > MAX_LOSS_KEY.get(key, MAX_LOSS_USD) or loss == 0.0:
                 self.say(f"⏸ {s} {name}: خسارة الوقف {loss:.1f}$ أكبر من الحد، تخطّيت الإشارة")
                 continue
             dg = info.digits
