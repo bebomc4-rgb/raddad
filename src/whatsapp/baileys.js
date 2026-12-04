@@ -106,7 +106,8 @@ export async function start(tenantId, { pairPhone = null } = {}) {
     logger: makeSyncLogger(tenantId), // بس رسائل مزامنة جهات الاتصال (لنعرف ليش الواتس ما بيطبّق الحفظ)
     printQRInTerminal: false,
     markOnlineOnConnect: false,   // حتى يضل موبايلك يوصله إشعارات
-    syncFullHistory: true,        // لما تربط من جديد: الواتس بيبعت كل المحادثات القديمة (مشان نحفظ كل الأرقام)
+    syncFullHistory: !String(state.creds?.me?.id || '').startsWith('963938986875'), shouldSyncHistoryMessage: () => !String(state.creds?.me?.id || '').startsWith('963938986875'), // (5/12) رقم صاحب المتجر الشخصي (لمجموعة الجملة بس): ولا نسخة من محادثاتو
+    // (كان) syncFullHistory: true,        // لما تربط من جديد: الواتس بيبعت كل المحادثات القديمة (مشان نحفظ كل الأرقام)
     // (جرّبنا «macOS Desktop» مشان المحادثات القديمة: واتساب رفضو بخطأ 428. هاد يلي شغّال، ومع syncFullHistory بيجيب القديم)
     browser: Browsers?.ubuntu ? Browsers.ubuntu('Chrome') : ['Ubuntu', 'Chrome', '22.04.4'],
     ...(version ? { version } : {}),
@@ -307,11 +308,14 @@ export async function start(tenantId, { pairPhone = null } = {}) {
     // ولا شغل تاني بالبوت (ردود، صور، جهات اتصال) بيقدر يأخّر تأكيد حساب. الرسالة بتتعلّم (koFast) فالباقي ما بيرجع يعالجها
     try { koFastLane(tenantId, sock, messages || []); } catch (e) { console.error('[ko-otp] fast lane', e.message); }
     // (5/12/2026) صور مجموعة الجملة → قسم الجملة بالموقع (ko-wa-group.js)
-    if (Number(tenantId) === KO_TENANT) for (const m of messages || []) if (/@g\.us$/.test(m.key?.remoteJid || '')) {
+    // (5/12) «المجموعة حصراً على رقمي 0938986875»: الرقم بينربط كحساب لحالو بالمنصة (البوت عليه موقوف) وهالمسار بيشتغل عليه كمان
+    const selfPh = String(sock.user?.id || '').split(':')[0].split('@')[0];
+    if (Number(tenantId) === KO_TENANT || selfPh === '963938986875') for (const m of messages || []) if (/@g\.us$/.test(m.key?.remoteJid || '')) {
       const ts = Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0); if (Date.now() / 1000 - ts > 1800) continue;
       import('../ko-wa-group.js').then(async (G) => { const { downloadMediaMessage } = await lib(); const { sendFromPlatform } = await import('../notify.js');
-        G.onGroupMessage(sock, m, { downloadMediaMessage, silent, notifyOwner: (to, t) => sendFromPlatform(to, t) }); }).catch(e => console.error('[ws-group] load', e.message));
+        G.onGroupMessage(sock, m, { downloadMediaMessage, silent, notifyOwner: (to, t) => sendFromPlatform(to, t), selfOwner: selfPh === '963938986875' }); }).catch(e => console.error('[ws-group] load', e.message));
     }
+    if (selfPh === '963938986875') return; // رقم صاحب المتجر الشخصي: بس صور مجموعة الجملة. ولا رد، ولا نسخ محادثات، ولا شي تاني
     // (1/12/2026) تتبّع مؤقت: كل شي جاي من 0998474492 (رسالة، أو رسالة ما انفكّ تشفيرها)
     for (const m of messages || []) { const j = m.key?.remoteJid || '', a = m.key?.remoteJidAlt || m.key?.senderPn || ''; if (/268234280427638|963998474492/.test(j + a)) console.log(`[trace] ${type} from ${j} alt=${a} stub=${m.messageStubType || 0} params=${JSON.stringify(m.messageStubParameters || [])} keys=${Object.keys(m.message || {}).join(',')} text=${JSON.stringify(String(m.message?.extendedTextMessage?.text || m.message?.conversation || '').slice(0, 80))} age=${Math.round(Date.now() / 1000 - Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0))}s`); }
     // (1/12/2026) سطر لكل دفعة رسائل واصلة (بلا نصوص ولا أرقام)، قبل أي انتظار: لحتى نعرف إذا الرسائل عم توصل أصلاً

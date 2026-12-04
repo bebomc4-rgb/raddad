@@ -53,7 +53,7 @@ async function addImage(sock, m, downloadMediaMessage, silent) {
   return j;
 }
 
-export function onGroupMessage(sock, m, { downloadMediaMessage, silent, notifyOwner }) {
+export function onGroupMessage(sock, m, { downloadMediaMessage, silent, notifyOwner, selfOwner }) {
   const jid = m.key?.remoteJid || '';
   if (!/@g\.us$/.test(jid) || !m.message || seen.has(m.key?.id)) return;
   seen.add(m.key?.id); if (seen.size > 5000) seen.clear();
@@ -66,7 +66,8 @@ export function onGroupMessage(sock, m, { downloadMediaMessage, silent, notifyOw
       if (/^#\s*جملة\b/.test(txt)) g.push(jid);
       setSetting(KEY, JSON.stringify(g));
       console.log(`[ws-group] ${jid} ${g.includes(jid) ? 'ON' : 'OFF'} by ${who}`);
-      await sock.sendMessage(jid, { text: g.includes(jid) ? '✅ تمام، من هلق كل صورة بتنبعت هون بتنرفع لقسم الجملة بموقع KO SPORT: المكرر بيتخطّى، والجديد بينضاف وبتتعدّل صورتو وبينكتب الموديل والسعر والاسم.' : '⏸ وقّفت رفع صور هالمجموعة.' }).catch(() => {});
+      const say = (t) => (selfOwner ? notifyOwner(OWNERS[0], t) : sock.sendMessage(jid, { text: t })); // على رقم صاحب المتجر نفسو ما منكتب بالمجموعة باسمو، منبعتلو خاص من رقم البوت
+      await say(g.includes(jid) ? '✅ تمام، من هلق كل صورة بتنبعت هون بتنرفع لقسم الجملة بموقع KO SPORT: المكرر بيتخطّى، والجديد بينضاف وبتتعدّل صورتو وبينكتب الموديل والسعر والاسم.' : '⏸ وقّفت رفع صور هالمجموعة.').catch(() => {});
       return;
     }
     if (!m.message.imageMessage || !groups().includes(jid) || !isActive()) return;
