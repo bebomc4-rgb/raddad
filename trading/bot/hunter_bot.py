@@ -427,7 +427,7 @@ class News:
     def block(self, sym):
         now = time.time()
         for ts, c, title in self.ev:
-            if c in self.ccys(sym) and ts - NEWS_PAD <= now <= ts + NEWS_PAD:
+            if c in self.ccys(sym) and ts - NEWS_PAD <= now <= ts + max(NEWS_PAD, 1800):   # 🪤 بعد الخبر القوي نص ساعة: الكسور كتيرها كاذبة
                 return f"{c} {title}"
         return None
 
@@ -538,6 +538,9 @@ def manage(sym, ss, now_h):
             ss["streak"] = ss.get("streak", 0) + 1 if pl < 0 else 0
             pk = ss["pos"][tk].get("peak_usd", 0.0)
             say(f"💵 {sym} سكّرت: {pl:+.2f}$ (أعلى ربح وصلتلو {pk:+.2f}$) | نتيجة {sym} اليوم {ss['pnl']:+.2f}$")
+            if pl < 0 and pk < 0.25 * abs(pl):                                # 🪤 ما ربحت ولا شي تقريباً ورجعت للستوب = كسر كاذب
+                ss["fakes"] = (ss.get("fakes", []) + [ss.get("day")])[-10:]
+                say(f"🪤 {sym}: هاد كان كسر كاذب ({sum(1 for x in ss['fakes'] if x == ss.get('day'))} اليوم) — بعد كسرين كاذبين بوقف عليها لبكرا")
             del ss["pos"][tk]
     for tk, p in live.items():
         buy = p.type == mt5.POSITION_TYPE_BUY
@@ -663,8 +666,22 @@ def try_open(sym, ss, stats, bars, dc, now, now_h, capital, news, day_pnl):
     ss["wait"] = "عم يستنى الكسر: " + (want[tr] + " (مع الاتجاه)" if tr else f"{want[1]} أو {want[-1]}")
     cl = float(last["close"])
     side = 1 if cl > hi + b else (-1 if cl < lo - b else 0)
-    if side == 0 or float(last["high"] - last["low"]) < c["mom"] * norm:
+    prev = bars[-3]
+    if side == 0 or max(float(last["high"] - last["low"]), float(prev["high"] - prev["low"])) < c["mom"] * norm:
         return ss["wait"]
+    # 🪤 ضد الكسر الكاذب (أساس الصياد):
+    rng_ = float(last["high"] - last["low"]) or 1e-9
+    if abs(cl - float(last["open"])) < 0.5 * rng_:                       # 1) شمعة الكسر لازم جسمها قوي، مو ذيل
+        return ss["wait"] + " — 🪤 شمعة الكسر ذيل (ممكن كاذب)، تركتها"
+    pc = float(prev["close"])
+    if not ((side == 1 and pc > hi + b) or (side == -1 and pc < lo - b)):  # 2) شمعتين ورا بعض مسكّرين برّا النطاق (تأكيد)
+        ss["wait"] = f"🪤 كسر {'لفوق' if side == 1 else 'لتحت'} — ناطر شمعة تأكيد تسكّر برّا كمان"
+        return ss["wait"]
+    if abs(cl - (hi + b if side == 1 else lo - b)) > 2 * b + 0.5 * norm:  # 3) ما منلحق سعر طار كتير (بيرجع)
+        return ss["wait"] + " — 🪤 السعر بعّد كتير عن الكسر، ما لحقتو"
+    fk = ss.get("fakes", [])                                                # 4) كسرين كاذبين اليوم على هالعملة ← خلص لليوم
+    if sum(1 for x in fk if x == day) >= 2:
+        return "🪤 كسرين كاذبين اليوم على هالعملة — بستنى بكرا"
     if tr and tr != side:
         return ss["wait"] + " — كسر عكس الاتجاه، تركتو"
     ex = exposure_block(sym, side)
