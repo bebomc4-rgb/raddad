@@ -1047,6 +1047,33 @@ def man_summary(T):
                 last=[dict(t=x["open_t"][11:19], s="شراء" if x["buy"] else "بيع", lot=x["lot"], pl=x["pl"], mfe=x.get("mfe"), mae=x.get("mae"), dur=x.get("dur"), f=x.get("f")) for x in T[-30:]][::-1])
 
 
+_TFM = {"M1": mt5.TIMEFRAME_M1, "M5": mt5.TIMEFRAME_M5, "M15": mt5.TIMEFRAME_M15, "H1": mt5.TIMEFRAME_H1}
+
+
+def chart_out():
+    """📈 شموع مباشرة للوحة (الرمز والفريم من chart_req.json يلي بتكتبو اللوحة) ← candles.json"""
+    q = {}
+    try:
+        with open(os.path.join(D, "chart_req.json"), encoding="utf-8") as h_:
+            q = json.load(h_)
+    except Exception:
+        pass
+    if q.get("at") and time.time() * 1000 - q["at"] > 120000:     # ما حدا فاتح الشارت من دقيقتين ← ما منتعب حالنا
+        return
+    sym = str(q.get("sym") or "XAUUSD").upper()[:20]
+    tf = q.get("tf") if q.get("tf") in _TFM else "M1"
+    mt5.symbol_select(sym, True)
+    r = mt5.copy_rates_from_pos(sym, _TFM[tf], 0, 150)
+    tk, info = mt5.symbol_info_tick(sym), mt5.symbol_info(sym)
+    if r is None or not len(r) or not tk or not info:
+        wjson(os.path.join(D, "candles.json"), dict(sym=sym, tf=tf, err="ما في بيانات للرمز"))
+        return
+    off = srv_off()
+    wjson(os.path.join(D, "candles.json"), dict(sym=sym, tf=tf, digits=info.digits, bid=tk.bid, ask=tk.ask, at=time.time(),
+                                                 t=[int(x) - off for x in r["time"]], o=[float(x) for x in r["open"]], h=[float(x) for x in r["high"]],
+                                                 l=[float(x) for x in r["low"]], c=[float(x) for x in r["close"]]))
+
+
 def safe_journal(ps):
     try:
         track(ps)
@@ -1522,6 +1549,10 @@ def main():
                         today_n=len(hist), news=v_news, cmd=last_cmd, ea=v_ea[0], ea_ver=v_ea[1], guard=v_ea[2], cfg=v_cfg, cfg_at=cfg_at, syms=v_syms,
                         by_bot=by_bot, by_hand=hand, hand_rules=hand_rules_now(), man=_ML[2], basket=_BK.get("last"), sym_stats=SYMW[1], shadow=bool(SH_), sums=pnl_sums(), week_net=young_net(a), week=v_week, risk=v_risk, deposits=v_dep, journal=v_jr, loop_ms=round((time.time() - t0) * 1000), prof=dict(PROF), hist_dbg=_HD[1])
             wjson(LIVE, live)
+            try:
+                chart_out()
+            except Exception as e_:
+                print("chart", repr(e_)[:120], flush=True)
             if time.time() - t0 > 5:
                 print(datetime.now().strftime("%H:%M:%S"), "🐢 دورة بطيئة", round(time.time() - t0, 1), "ث:", {k: v for k, v in PROF.items() if v >= 200}, flush=True)
         except Exception as e:

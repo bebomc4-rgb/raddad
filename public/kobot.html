@@ -150,14 +150,22 @@
   <!-- ===== الصفقات ===== -->
   <section id="t-trades" class="hide">
     <div class="card">
-      <div class="big">✋ أمر يدوي</div>
-      <div class="sub">حط سعر الدخول والهدف (والستوب إذا بدك). سعر الدخول فاضي = بيفتح هلق. البوت بيختار لحالو Limit أو Stop حسب السعر.</div>
-      <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">
+      <div class="big">✋ أمر يدوي — ارسم الصفقة عالشارت</div>
+      <div class="row" style="margin-top:6px;flex-wrap:wrap;gap:6px">
         <select id="moSym" style="width:auto"><option>XAUUSD</option><option>EURUSD</option><option>GBPUSD</option><option>USDJPY</option><option>EURAUD</option><option>AUDUSD</option></select>
+        <select id="moTf" style="width:auto"><option>M1</option><option>M5</option><option>M15</option><option>H1</option></select>
+        <label class="row" style="margin:0;gap:4px">لوت <input id="moLot" type="number" step="0.01" min="0.01" max="5" value="0.10" style="width:80px"></label>
+        <button id="chClr">🗑 امسح الرسمة</button>
+        <span class="sub" id="chNow" style="margin:0"></span>
+      </div>
+      <div id="chWrap" style="position:relative;background:#fff;border-radius:10px;margin-top:8px;border:1px solid #e5e7eb;touch-action:none;user-select:none">
+        <canvas id="ch" style="display:block;width:100%;height:420px;cursor:crosshair"></canvas>
+      </div>
+      <div class="sub" style="margin-top:6px">✏️ <b>اسحب بالماوس (أو بإصبعك)</b> من سعر الدخول لسعر الهدف: لفوق = 🟢 شراء، لتحت = 🔴 بيع. الستوب بيطلع لحالو قد الهدف (1:1)، وفيك تسحب أي خط (الدخول/الهدف/الستوب) لتعدّلو. إذا بلّشت الرسمة عند خط السعر الأزرق = بيفتح هلق.</div>
+      <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">
         <select id="moSide" style="width:auto"><option value="buy">🟢 شراء</option><option value="sell">🔴 بيع</option></select>
-        <input id="moLot" type="number" step="0.01" min="0.01" max="5" value="0.10" style="width:90px" title="اللوت">
         <input id="moPx" type="number" step="any" placeholder="سعر الدخول (فاضي = هلق)" style="width:170px">
-        <input id="moTp" type="number" step="any" placeholder="🎯 الهدف (سعر الإغلاق)" style="width:170px">
+        <input id="moTp" type="number" step="any" placeholder="🎯 الهدف" style="width:140px">
         <input id="moSl" type="number" step="any" placeholder="🛑 الستوب (اختياري)" style="width:150px">
         <button id="moGo" class="go">إرسال الأمر</button>
       </div>
@@ -523,6 +531,117 @@ function paint() {
 // 📒 سجل الصفقات
 const sec = n => n < 60 ? n + ' ث' : n < 3600 ? Math.floor(n / 60) + ' د ' + (n % 60) + ' ث' : Math.floor(n / 3600) + ' س ' + Math.floor(n % 3600 / 60) + ' د';
 const tms = s => s ? new Date(s).toLocaleTimeString('ar-SY', { timeZone: 'Asia/Damascus', hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ' ' + new Date(s).toLocaleDateString('ar-SY', { timeZone: 'Asia/Damascus', day: 'numeric', month: 'numeric' }) : '—';
+// 📈 الشارت المباشر + رسم الصفقة (مستطيل أخضر للهدف وأحمر للستوب)
+const CH = { d: null, dr: null, drag: null, busy: false };
+function chPoll() {
+  if (document.getElementById('t-trades').classList.contains('hide') || CH.busy) return;
+  CH.busy = true;
+  api(`/api/kobot/candles?acct=${ACC}&sym=${$('moSym').value}&tf=${$('moTf').value}`).then(d => { CH.d = d; chDraw(); }).catch(() => {}).finally(() => { CH.busy = false; });
+}
+setInterval(chPoll, 1000);
+['moSym', 'moTf'].forEach(i => $(i).addEventListener('change', () => { CH.d = null; if (i === 'moSym') { CH.dr = null; chFill(); } chDraw(); chPoll(); }));
+function chGeom() {
+  const cv = $('ch'), r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(r.width * dpr) || cv.height !== Math.round(r.height * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
+  const W = r.width, H = r.height, AX = 70, BOT = 22, d = CH.d;
+  if (!d || !d.c) return { W, H, AX, BOT, dpr, ok: false };
+  const N = Math.max(20, Math.min(d.c.length, Math.floor((W - AX) / 7))), i0 = d.c.length - N;
+  let lo = Math.min(...d.l.slice(i0)), hi = Math.max(...d.h.slice(i0));
+  const lv = [];
+  if (CH.dr) lv.push(CH.dr.e, CH.dr.tp, CH.dr.sl);
+  (S?.live?.pos || []).filter(p => p.sym === d.sym).forEach(p => lv.push(p.open, p.sl || p.open, p.tp || p.open));
+  (S?.live?.orders || []).filter(o => o.sym === d.sym).forEach(o => lv.push(o.price));
+  lv.filter(Boolean).forEach(v => { lo = Math.min(lo, v); hi = Math.max(hi, v); });
+  const pad = (hi - lo) * 0.08 || 1; lo -= pad; hi += pad;
+  const bw = (W - AX) / N;
+  return { W, H, AX, BOT, dpr, ok: true, N, i0, lo, hi, bw,
+    y: p => (hi - p) / (hi - lo) * (H - BOT), p: y => hi - y / (H - BOT) * (hi - lo), x: i => (i - i0 + 0.5) * bw };
+}
+const fx = (v, d) => v == null ? '' : Number(v).toFixed(CH.d?.digits ?? 2);
+function chUsd(dist) {   // تقدير الدولار (الدهب: 100 أونصة باللوت)
+  const s = CH.d?.sym || '', lot = +$('moLot').value || 0;
+  if (s.startsWith('XAU')) return (dist * 100 * lot).toFixed(2) + '$';
+  if (s.endsWith('USD')) return (dist * 100000 * lot).toFixed(2) + '$';
+  return '';
+}
+function chDraw() {
+  const g = chGeom(), cv = $('ch'), x = cv.getContext('2d');
+  x.setTransform(g.dpr, 0, 0, g.dpr, 0, 0); x.fillStyle = '#fff'; x.fillRect(0, 0, g.W, g.H);
+  x.font = '11px system-ui, sans-serif';
+  if (!g.ok) { x.fillStyle = '#6b7280'; x.fillText(CH.d?.err || 'عم يجيب الشموع...', 20, 30); $('chNow').textContent = ''; return; }
+  const d = CH.d, plotW = g.W - g.AX, plotH = g.H - g.BOT;
+  // شبكة + محور السعر
+  x.strokeStyle = '#f1f5f9'; x.fillStyle = '#6b7280'; x.lineWidth = 1;
+  for (let k = 0; k <= 6; k++) { const p = g.lo + (g.hi - g.lo) * k / 6, yy = g.y(p); x.beginPath(); x.moveTo(0, yy); x.lineTo(plotW, yy); x.stroke(); x.fillText(fx(p), plotW + 6, yy + 4); }
+  const step = Math.max(1, Math.round(g.N / 6));
+  for (let i = g.i0; i < d.c.length; i += step) { const xx = g.x(i); x.strokeStyle = '#f1f5f9'; x.beginPath(); x.moveTo(xx, 0); x.lineTo(xx, plotH); x.stroke();
+    x.fillStyle = '#6b7280'; x.fillText(new Date(d.t[i] * 1000).toLocaleTimeString('ar-SY', { timeZone: 'Asia/Damascus', hour: '2-digit', minute: '2-digit' }), xx - 16, g.H - 6); }
+  // الشموع
+  for (let i = g.i0; i < d.c.length; i++) {
+    const up = d.c[i] >= d.o[i], xx = g.x(i), w = Math.max(1, g.bw * 0.65);
+    x.strokeStyle = x.fillStyle = up ? '#16a34a' : '#dc2626';
+    x.beginPath(); x.moveTo(xx, g.y(d.h[i])); x.lineTo(xx, g.y(d.l[i])); x.stroke();
+    const y1 = g.y(Math.max(d.o[i], d.c[i])), y2 = g.y(Math.min(d.o[i], d.c[i]));
+    x.fillRect(xx - w / 2, y1, w, Math.max(1, y2 - y1));
+  }
+  const line = (p, col, lab, dash) => { const yy = g.y(p); x.strokeStyle = col; x.setLineDash(dash || []); x.beginPath(); x.moveTo(0, yy); x.lineTo(plotW, yy); x.stroke(); x.setLineDash([]);
+    x.fillStyle = col; x.fillRect(plotW, yy - 8, g.AX, 16); x.fillStyle = '#fff'; x.fillText(lab || fx(p), plotW + 4, yy + 4); };
+  // صفقاتك وأوامرك المفتوحة على هالرمز
+  (S?.live?.pos || []).filter(p => p.sym === d.sym).forEach(p => { line(p.open, '#2563eb', fx(p.open), [2, 3]); if (p.tp) line(p.tp, '#16a34a', fx(p.tp), [2, 3]); if (p.sl) line(p.sl, '#dc2626', fx(p.sl), [2, 3]); });
+  (S?.live?.orders || []).filter(o => o.sym === d.sym).forEach(o => line(o.price, '#7c3aed', fx(o.price), [6, 4]));
+  // السعر الحالي
+  line(d.bid, '#0ea5e9', fx(d.bid), [4, 3]);
+  $('chNow').textContent = `${d.sym} ${d.tf} • بيع ${fx(d.bid)} • شراء ${fx(d.ask)} • سبريد ${fx(d.ask - d.bid)}`;
+  // الرسمة
+  const R = CH.dr;
+  if (R) {
+    const x1 = Math.min(R.x1, plotW - 40), x2 = Math.max(x1 + 60, Math.min(plotW, R.x2 ?? plotW));
+    const box = (a, b, col) => { x.fillStyle = col; x.fillRect(x1, Math.min(g.y(a), g.y(b)), x2 - x1, Math.abs(g.y(a) - g.y(b))); };
+    box(R.e, R.tp, 'rgba(22,163,74,.18)'); box(R.e, R.sl, 'rgba(220,38,38,.16)');
+    const tag = (p, col, t) => { const yy = g.y(p); x.strokeStyle = col; x.lineWidth = 2; x.beginPath(); x.moveTo(x1, yy); x.lineTo(x2, yy); x.stroke(); x.lineWidth = 1;
+      x.font = 'bold 12px system-ui, sans-serif'; const tw = x.measureText(t).width + 10; x.fillStyle = col; x.fillRect(x1, yy - (p === R.sl ? -2 : 18), tw, 16); x.fillStyle = '#fff'; x.fillText(t, x1 + 5, yy - (p === R.sl ? -14 : 6)); x.font = '11px system-ui, sans-serif'; };
+    const buy = R.tp > R.e;
+    tag(R.tp, '#16a34a', `🎯 ${fx(R.tp)}  +${chUsd(Math.abs(R.tp - R.e))}`);
+    tag(R.sl, '#dc2626', `🛑 ${fx(R.sl)}  -${chUsd(Math.abs(R.sl - R.e))}`);
+    tag(R.e, '#111827', `${buy ? '🟢 شراء' : '🔴 بيع'} ${R.mkt ? 'هلق' : fx(R.e)} • ربح/خسارة ${(Math.abs(R.tp - R.e) / Math.max(1e-9, Math.abs(R.sl - R.e))).toFixed(1)}:1`);
+  }
+}
+function chFill() {   // الرسمة ← الخانات
+  const R = CH.dr;
+  if (!R) { ['moPx', 'moTp', 'moSl'].forEach(i => $(i).value = ''); $('moHint').textContent = ''; return; }
+  $('moSide').value = R.tp > R.e ? 'buy' : 'sell';
+  $('moPx').value = R.mkt ? '' : fx(R.e); $('moTp').value = fx(R.tp); $('moSl').value = R.sl ? fx(R.sl) : '';
+  const k = R.mkt ? 'فوري' : (R.tp > R.e ? (R.e < CH.d.ask ? 'Buy Limit' : 'Buy Stop') : (R.e > CH.d.bid ? 'Sell Limit' : 'Sell Stop'));
+  $('moHint').textContent = `جاهز: ${k} — راجع الخانات واضغط «إرسال الأمر»`;
+}
+function chPt(ev) { const r = $('ch').getBoundingClientRect(); return { X: ev.clientX - r.left, Y: ev.clientY - r.top }; }
+$('ch').addEventListener('pointerdown', ev => {
+  const g = chGeom(); if (!g.ok) return; const { X, Y } = chPt(ev); if (X > g.W - g.AX) return;
+  $('ch').setPointerCapture(ev.pointerId);
+  const R = CH.dr;
+  if (R) for (const k of ['tp', 'sl', 'e']) if (Math.abs(g.y(R[k]) - Y) < 8) { CH.drag = k; return; }   // سحب خط موجود
+  const p = g.p(Y), nearNow = Math.abs(g.y(CH.d.bid) - Y) < 6;
+  CH.dr = { e: nearNow ? CH.d.bid : p, tp: p, sl: p, x1: X, x2: X, mkt: nearNow }; CH.drag = 'new';
+});
+$('ch').addEventListener('pointermove', ev => {
+  if (!CH.drag) return; const g = chGeom(); if (!g.ok) return; const { X, Y } = chPt(ev), p = g.p(Y), R = CH.dr;
+  if (CH.drag === 'new') { R.tp = p; R.x2 = X; R.sl = R.e - (R.tp - R.e); }
+  else if (CH.drag === 'e') { R.mkt = false; const dt = R.tp - R.e, ds = R.sl - R.e; R.e = p; R.tp = p + dt; R.sl = p + ds; }
+  else R[CH.drag] = p;
+  if (CH.drag === 'sl' && (R.sl - R.e) * (R.tp - R.e) > 0) R.sl = R.e - (R.tp - R.e) * 0.1;   // الستوب لازم بالجهة التانية
+  chDraw(); chFill();
+});
+const chUp = () => { if (CH.drag === 'new' && CH.dr && Math.abs(CH.dr.tp - CH.dr.e) < (chGeom().hi - chGeom().lo) * 0.005) CH.dr = null; CH.drag = null; chDraw(); chFill(); };
+$('ch').addEventListener('pointerup', chUp); $('ch').addEventListener('pointercancel', chUp);
+$('chClr').onclick = () => { CH.dr = null; chFill(); chDraw(); };
+['moPx', 'moTp', 'moSl', 'moSide'].forEach(i => $(i).addEventListener('input', () => {   // الخانات ← الرسمة
+  const tp = +$('moTp').value; if (!tp || !CH.d?.bid) return;
+  const e = +$('moPx').value || (($('moSide').value === 'buy') ? CH.d.ask : CH.d.bid), sl = +$('moSl').value || 0;
+  CH.dr = { ...(CH.dr || { x1: 40 }), e, tp, sl: sl || e - (tp - e), mkt: !+$('moPx').value }; chDraw();
+}));
+$('moLot').addEventListener('input', chDraw);
+window.addEventListener('resize', chDraw);
+
 function paintMan() {
   const M = S?.live?.man;
   if (!M || !M.n) { $('manTips').textContent = 'لسا ما في صفقات يدوية مسجّلة بهالحساب (بيتحدّث كل دقيقة).'; $('manT').innerHTML = ''; $('manL').innerHTML = ''; return; }
@@ -539,7 +658,7 @@ $('moGo').onclick = () => {
   const txt = `${side === 'buy' ? '🟢 شراء' : '🔴 بيع'} ${sym} ${lot} ${px ? 'على ' + px : 'هلق بسعر السوق'}${tp ? ' | هدف ' + tp : ' | بلا هدف'}${sl ? ' | ستوب ' + sl : ' | بلا ستوب'} — بالحساب ${ACC === 2 ? '🅱️' : '🅰️'}`;
   if (!confirm('تأكيد الأمر:\n' + txt)) return;
   $('moHint').textContent = '⏳ ' + txt;
-  cmd('place', { sym, side, lot, px, tp, sl });
+  cmd('place', { sym, side, lot, px, tp, sl }).then(() => { CH.dr = null; chDraw(); });
 };
 
 function paintJr() {

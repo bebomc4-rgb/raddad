@@ -121,6 +121,23 @@ router.get('/api/kobot/live', ctx => {
   return { live, live2, bots: Object.fromEntries(BOTKEYS().map(k => [k, bots[k] ?? 1])), ...kobotStatus() };
 });
 
+// 📈 شموع مباشرة للشارت (اللوحة بتطلبها كل ثانية): منكتب الرمز/الفريم المطلوب، والفيد بيرد بـ candles.json
+const CREQ = {};
+router.get('/api/kobot/candles', ctx => {
+  sup(ctx);
+  const q = k => String(ctx.query?.[k] || ctx.url?.searchParams?.get?.(k) || '');
+  const DD = q('acct') === '2' ? path.join(D, 'acct2') : D;
+  const sym = (q('sym') || 'XAUUSD').replace(/[^A-Za-z0-9.]/g, '').slice(0, 20).toUpperCase(), tf = ['M1', 'M5', 'M15', 'H1'].includes(q('tf')) ? q('tf') : 'M1';
+  const k = DD + sym + tf;
+  if (!CREQ[DD] || CREQ[DD].k !== k || Date.now() - CREQ[DD].t > 30000) {
+    CREQ[DD] = { k, t: Date.now() };
+    try { fs.mkdirSync(DD, { recursive: true }); fs.writeFileSync(path.join(DD, 'chart_req.json'), JSON.stringify({ sym, tf, at: Date.now() })); } catch {}
+  }
+  let c = null; try { c = JSON.parse(fs.readFileSync(path.join(DD, 'candles.json'), 'utf8')); } catch {}
+  if (c && (c.sym !== sym || c.tf !== tf)) c = { sym, tf, wait: true };
+  return c || { sym, tf, wait: true };
+});
+
 // تشغيل/إيقاف كل بوت لحالو (الكسر أ، الكسر ب، الصياد) ← خلال ثواني، والبوت يلي بيوقف بتنلغى أوامرو المعلّقة
 router.post('/api/kobot/bots', ctx => {
   sup(ctx);
