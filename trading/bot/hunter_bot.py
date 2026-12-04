@@ -825,7 +825,13 @@ def learner():
                 continue
             stats, on = load_stats(), set(enabled())
             now = time.time()
-            todo = [s for s in ALL if now - stats.get(s, {}).get("t", 0) > LEARN_EVERY and now - failed.get(s, 0) > 3600]
+            try:                                                  # 🧠 بس العملات يلي الصياد بيتداولها (+الدهب): 125 عملة × 60 يوم دقايق كانت تعبّي رام MT5 (600MB+) وتعلّق كلشي
+                with open(os.path.join(HERE, "allowed_symbols.json"), encoding="utf-8") as f_:
+                    only = set(json.load(f_).get("hunter_only") or [])
+            except Exception:
+                only = set()
+            pool = [s for s in ALL if not only or s in only or s == "XAUUSD"]
+            todo = [s for s in pool if now - stats.get(s, {}).get("t", 0) > LEARN_EVERY and now - failed.get(s, 0) > 3600]
             if not todo:
                 time.sleep(30)
                 continue

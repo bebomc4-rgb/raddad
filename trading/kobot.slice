@@ -2,8 +2,8 @@
 Description=KO_Bot trading (trial) — capped so the WhatsApp bot is not affected
 
 [Slice]
-MemoryHigh=2400M
-MemoryMax=2600M
+MemoryHigh=2700M
+MemoryMax=3000M
 MemorySwapMax=300M
 CPUQuota=190%
 CPUWeight=20
