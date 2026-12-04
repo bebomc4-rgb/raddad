@@ -478,7 +478,7 @@ def day_guard(a):
     return dict(day=day, start=st["start"], pl=pl, pct=pct, lim=lim, hit=st.get("hit"))
 
 
-# ===== 📋 نسخ الصفقات: لقطة الحساب الأساسي كل 100ms لـ copier.py (بس إذا النسخ شغّال) =====
+# ===== 📋 نسخ الصفقات: اللقطة صارت ببرنامج لحالو (kobot_master.py) — هالدوال ما عادت تنستعمل هون =====
 COPYF, MASTERF = os.path.join(D, "copy1.json"), os.path.join(D, "master.json")
 _CP = [0.0, False, 0.0, False]   # آخر فحص، شغّال؟، آخر فحص اتصال، متصل؟
 
@@ -682,11 +682,6 @@ def main():
                 continue
             if ti.connected:
                 ready = ready or time.time()
-            if ready and time.time() - ready > 15 and copy_on():
-                try:
-                    master_snap()
-                except Exception:
-                    pass
             if ready and time.time() - ready > 15:   # ننطر MT5 يتزامن مع الوسيط (وإلا orders_get بترجع فاضية والإلغاء بيضيع)
                 last_cmd = do_cmd() or last_cmd
                 cfg_at = apply_cfg() or cfg_at
@@ -723,12 +718,6 @@ def main():
                 pass
         end, snap = t0 + 2, 0.0               # ننطر لحد ثانيتين، بس أمر اللوحة بيتنفّذ فوراً (كل 50ms منشيّك)
         while time.time() < end and not (ready and has_cmd()):
-            if ready and time.time() - ready > 15 and time.time() - snap >= 0.1 and copy_on():
-                snap = time.time()
-                try:
-                    master_snap()
-                except Exception:
-                    pass
             time.sleep(0.05)
 
 

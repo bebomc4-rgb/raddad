@@ -51,7 +51,7 @@ alive() { local g="${PG[$1]:-}"; [ -n "$g" ] && kill -0 -- "-$g" 2>/dev/null; }
 stop() { local g="${PG[$1]:-}"; [ -n "$g" ] || return 0
   kill -TERM -- "-$g" 2>/dev/null; for _ in 1 2 3 4 5; do kill -0 -- "-$g" 2>/dev/null || break; sleep 1; done
   kill -KILL -- "-$g" 2>/dev/null; PG[$1]=""; echo "[$(date -Is)] ■ $1" >> "$L/run.log"
-  case "$1" in feed|copier) ;; *) printf '{"do":"cancel_orders","bot":"%s","by":"stop"}' "$1" > "$L/cmd_stop_$1.json";; esac; }   # أوامرو المعلّقة بتنلغى
+  case "$1" in feed|copier|master) ;; *) printf '{"do":"cancel_orders","bot":"%s","by":"stop"}' "$1" > "$L/cmd_stop_$1.json";; esac; }   # أوامرو المعلّقة بتنلغى
 want() { [ -f "$L/off" ] && return 1; [ -f "$L/bots.json" ] || return 0; ! grep -Eq "\"$1\": *0" "$L/bots.json"; }
 declare -A PG=() ARGS=() LOGF=() LAST=()
 ARGS[A]="strategies_bot.py all";            LOGF[A]=strats.log
@@ -65,7 +65,7 @@ for b in A B hunter; do want "$b" || printf '{"do":"cancel_orders","bot":"%s","b
 CPW='C:\KO_Copy1\terminal64.exe'
 cwant() { [ -f "$L/copy1.json" ] && ! grep -Eq '"on": *false' "$L/copy1.json"; }
 cterm() { pgrep -u "$(id -u)" -f 'KO_Copy1.terminal64' >/dev/null; }
-copy_off() { [ -n "${PG[copier]:-}" ] && stop copier; if cterm; then pkill -u "$(id -u)" -f 'KO_Copy1.terminal64'; echo "[$(date -Is)] ■ MT5 النسخ" >> "$L/run.log"; fi; }
+copy_off() { [ -n "${PG[copier]:-}" ] && stop copier; [ -n "${PG[master]:-}" ] && stop master; if cterm; then pkill -u "$(id -u)" -f 'KO_Copy1.terminal64'; echo "[$(date -Is)] ■ MT5 النسخ" >> "$L/run.log"; fi; }
 copy_term_start() {
   python3 - /opt/kobot/copy1.ini <<'P'
 import json, sys
@@ -98,7 +98,7 @@ P
 CM=""
 n=0
 while sleep 2; do
-  pgrep -u "$(id -u)" -f 'MetaTrader 5.terminal64' >/dev/null || { echo "[$(date -Is)] MT5 وقف — إعادة تشغيل الكل" >> "$L/run.log"; for b in A B hunter feed copier; do stop "$b"; done; copy_off; exit 1; }
+  pgrep -u "$(id -u)" -f 'MetaTrader 5.terminal64' >/dev/null || { echo "[$(date -Is)] MT5 وقف — إعادة تشغيل الكل" >> "$L/run.log"; for b in A B hunter feed copier master; do stop "$b"; done; copy_off; exit 1; }
   alive feed || { echo "[$(date -Is)] feed وقع — رجّعتو" >> "$L/run.log"; start feed feed.log kobot_feed.py; }
   now=$(date +%s)
   nb=$(bsym); if [ -n "$nb" ] && [ "$nb" != "$BS" ]; then   # تغيّر رمز ب من اللوحة ← منعيد تشغيل ب لحالو
@@ -108,6 +108,7 @@ while sleep 2; do
     if [ -n "$CM" ] && [ "$m" != "$CM" ]; then echo "[$(date -Is)] حساب النسخ تغيّر — إعادة تشغيلو" >> "$L/run.log"; copy_off; LAST[cterm]=0; fi
     CM=$m
     if ! cterm && [ $((now - ${LAST[cterm]:-0})) -ge 90 ]; then LAST[cterm]=$now; copy_term_start; fi
+    alive master || { [ -n "${PG[master]:-}" ] && echo "[$(date -Is)] لقطة النسخ وقعت — رجّعتها" >> "$L/run.log"; start master master.log kobot_master.py; }
     if cterm && [ $((now - ${LAST[cterm]:-0})) -ge 60 ] && ! alive copier && [ $((now - ${LAST[copier]:-0})) -ge 20 ]; then
       [ -n "${PG[copier]:-}" ] && echo "[$(date -Is)] النسخ وقع — رجّعتو" >> "$L/run.log"; LAST[copier]=$now; start copier copy.log copier.py; fi
   elif [ -n "$CM" ] || cterm; then copy_off; CM=""; fi
@@ -121,5 +122,5 @@ while sleep 2; do
   done
   n=$((n + 1)); [ $((n % 15)) = 0 ] && date -Is > "$L/alive.txt"
   if [ $((n % 15)) = 7 ] && ! setdiff; then   # أرقام قفل الربح تغيّرت ← إعادة تشغيل MT5 (الـ set بينكتب من جديد بأول التشغيل)
-    echo "[$(date -Is)] قفل الربح تغيّر من اللوحة — إعادة تشغيل MT5 للـ EA" >> "$L/run.log"; for b in A B hunter feed copier; do stop "$b"; done; copy_off; pkill -u "$(id -u)" -f 'MetaTrader 5.terminal64'; exit 1; fi
+    echo "[$(date -Is)] قفل الربح تغيّر من اللوحة — إعادة تشغيل MT5 للـ EA" >> "$L/run.log"; for b in A B hunter feed copier master; do stop "$b"; done; copy_off; pkill -u "$(id -u)" -f 'MetaTrader 5.terminal64'; exit 1; fi
 done
