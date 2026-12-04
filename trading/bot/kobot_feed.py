@@ -1121,15 +1121,29 @@ def shadow(a, ps):
                 pl = dbal if len(gone) == 1 else (round(dbal * g["pl"] / est, 2) if abs(est) > 0.01 else round(dbal / len(gone), 2))
                 rng = abs((g["tp"] or g["sl"] or g["open_px"]) - g["open_px"]) or 1e-9
                 by = "🎯 الهدف" if g["tp"] and abs(g["cur"] - g["tp"]) < 0.15 * rng else ("🛑 الستوب" if g["sl"] and abs(g["cur"] - g["sl"]) < 0.15 * rng else "تسكّرت")
+                why = ""
+                if pl < 0 and g["pk"] > max(3.0, abs(pl) * 0.5):
+                    why = f"كانت رابحة {g['pk']:+.2f}$ ورجعت ضربت الستوب" if by == "🛑 الستوب" else f"كانت رابحة {g['pk']:+.2f}$ وتسكّرت خسرانة"
                 _SH["list"].append(dict(pos=g["t"], sym=g["sym"], who=g["who"], magic=g["magic"], side=g["side"], lot=g["lot"], open_t=g["open_t"],
-                                        open_px=g["open_px"], close_t=now_iso, close_px=g["cur"], pl=pl, by=by, sl_close=g["sl"],
-                                        dur=int(time.time() - g["seen"]), shadow=True))
+                                        open_px=g["open_px"], close_t=now_iso, close_px=g["cur"], pl=pl, by=by,
+                                        mfe=round(g["pk"], 2), mae=round(g["mn"], 2), best_px=g["pkpx"], best_t=g["pkt"],
+                                        sl_open=g["sl0"] or None, sl_close=g["sl"] or None, sl_moves=g["slm"], tp=g["tp"] or None,
+                                        cmd_t=now_iso, cmd_ms=None, why=why, dur=int(time.time() - g["seen"]), shadow=True))
             _SH["list"] = _SH["list"][-3000:]
             wjson(SHF, _SH["list"])
-    _SH["prev"] = {p.ticket: dict(t=p.ticket, sym=p.symbol, who=who(p.magic), magic=p.magic, side="شراء" if p.type == 0 else "بيع", lot=p.volume,
-                                  open_px=p.price_open, cur=p.price_current, pl=p.profit + p.swap, sl=p.sl, tp=p.tp, open_t=utc_iso(p.time),
-                                  seen=(prev or {}).get(p.ticket, {}).get("seen", time.time()))
-                   for p in ps}
+    nw, P0 = datetime.now(timezone.utc).isoformat(), prev or {}
+    new = {}
+    for p in ps:                                   # 📈 أعلى ربح وأسوأ شي ومتى، والستوب من أولو ولآخرو
+        o = P0.get(p.ticket, {})
+        pl_ = p.profit + p.swap
+        up = pl_ > o.get("pk", -1e18)
+        sl_moves = o.get("slm", 0) + (1 if o and abs((o.get("sl") or 0) - (p.sl or 0)) > 1e-9 else 0)
+        new[p.ticket] = dict(t=p.ticket, sym=p.symbol, who=who(p.magic), magic=p.magic, side="شراء" if p.type == 0 else "بيع", lot=p.volume,
+                             open_px=p.price_open, cur=p.price_current, pl=pl_, sl=p.sl, tp=p.tp, open_t=utc_iso(p.time),
+                             seen=o.get("seen", time.time()), sl0=o.get("sl0", p.sl), slm=sl_moves,
+                             pk=pl_ if up else o["pk"], pkpx=p.price_current if up else o.get("pkpx"), pkt=nw if up else o.get("pkt"),
+                             mn=min(pl_, o.get("mn", pl_)))
+    _SH["prev"] = new
     _SH["bal"] = a.balance
 
 
