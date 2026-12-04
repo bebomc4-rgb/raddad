@@ -18,7 +18,17 @@ def log(*a):
     print(datetime.now().strftime("%H:%M:%S"), *a, flush=True)
 
 
+def target_only():
+    try:
+        with open(r"Z:\opt\raddad\data\kobot\acct2\override.json", encoding="utf-8") as h:
+            return os.environ.get("KO_ACCT") == "2" and json.load(h).get("mode") == "target"
+    except Exception:
+        return False
+
+
 def cfg():
+    if target_only():                              # 🧪 عالهدف بس: الحارس ما بيسكّر شي
+        return (1e9, 1e9, 0.5)
     try:
         with open(os.path.join(HERE, "straddle_cfg.json"), encoding="utf-8") as h:
             d = json.load(h)

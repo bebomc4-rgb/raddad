@@ -101,6 +101,11 @@ def _scfg():
             _SC[1]["max_loss"] = min(500.0, max(1.0, float(d.get("max_loss_" + k, 40.0 if SB_B else 15.0))))
         except Exception:
             _SC[1]["lot"], _SC[1]["max_loss"] = (0.17, 40.0) if SB_B else (0.03, 15.0)
+        _SC[1]["target_only"] = False
+        if os.environ.get("KO_ACCT") == "2":                          # 🧪 مقارنة: الحساب التاني «عالهدف بس» (بلا قفل ربح ولا لحاق ستوب)
+            ov = _j(r"Z:\opt\raddad\data\kobot\acct2\override.json", {}) or {}
+            if ov.get("mode") == "target":
+                _SC[1].update(target_only=True, lock_from=1e9)
     return _SC[1]
 # أقصى خسارة حقيقية للصفقة بالكسر واللوت: straddle_cfg.json (lot_A/lot_B، max_loss_A/max_loss_B) من لوحة التحكم — الافتراضي أ 0.03/15$، ب 0.17/40$
 MAX_LOSS_USD = 40.0 if "--lab" in sys.argv else 10.0     # المختبر: الدهب بلوت 0.01 وقفو ممكن يوصل 25–35$
@@ -398,6 +403,12 @@ class Runner:
             return False
         cfg = _scfg()
         buy = p.type == 0
+        if cfg.get("target_only"):                                    # 🧪 عالهدف بس: الستوب والهدف متل ما انفتحوا، بلا تحريك
+            if not p.tp:
+                d0 = 1 if buy else -1
+                tp0 = round(p.price_open + d0 * self.sl_dist(s, a, 1.2) * cfg["tp_mult"], info.digits)
+                mt5.order_send(dict(action=mt5.TRADE_ACTION_SLTP, symbol=s, position=p.ticket, sl=p.sl, tp=tp0, magic=p.magic))
+            return False
         px = tick.bid if buy else tick.ask
         sp = tick.ask - tick.bid
         d = 1 if buy else -1

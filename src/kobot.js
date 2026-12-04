@@ -40,7 +40,7 @@ export function kobotStatus() {
     off: fs.existsSync(path.join(D, 'off')),
     login, alive: read('alive.txt'), memMB: memNow(), memAnonMB: memAnon(), memMaxMB: 2048, ram: ramInfo(),
     copy: (() => { try { const c = JSON.parse(fs.readFileSync(path.join(D, 'copy1.json'), 'utf8')); return { login: c.login, server: c.server, on: c.on !== false, mode: c.mode || 'bots' }; } catch { return null; } })(),
-    copyLive: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'copy_live.json'), 'utf8')); } catch { return null; } })(), copyJournal: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'copy_journal.json'), 'utf8')); } catch { return null; } })(), copyLog: tail('copy.log', 10),
+    copyLive: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'copy_live.json'), 'utf8')); } catch { return null; } })(), acct2Mode: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'acct2', 'override.json'), 'utf8')).mode; } catch { return 'same'; } })(), copyJournal: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'copy_journal.json'), 'utf8')); } catch { return null; } })(), copyLog: tail('copy.log', 10),
     setup: tail('setup.log', 25), run: tail('run.log', 40), offWhy: read('off'),
     strats: tail('strats.log', 12), b: tail('straddle_b.log', 8), acct2Logs: { strats: tail('acct2/strats.log', 12), b: tail('acct2/straddle_b.log', 8), hunter: (() => { try { return fs.readFileSync('/opt/kobot/bot2/logs/hunter.log', 'utf8').split('\n').slice(-12).join('\n'); } catch { return tail('acct2/hunter.log', 12); } })() }, hunter: (() => { try { return fs.readFileSync('/opt/kobot/bot/logs/hunter.log', 'utf8').split('\n').slice(-12).join('\n'); } catch { return tail('hunter.log', 12); } })(), lab: tail('lab_xau.log', 8),
   };
@@ -242,4 +242,14 @@ router.post('/api/kobot/copy-login', ctx => {
   fs.writeFileSync(f, JSON.stringify({ login, server, password, on: true, mode: ['copy', 'bots'].includes(ctx.body.mode) ? ctx.body.mode : 'bots', at: new Date().toISOString() }), { mode: 0o600 });
   try { fs.chmodSync(f, 0o600); } catch {}
   return { ok: true };
+});
+
+
+// 🧪 مقارنة الحسابين: التاني «متل الأساسي» أو «عالهدف بس» (بلا قفل ربح ولا لحاق ستوب) — البوتات بتقراها خلال 30 ث
+router.post('/api/kobot/acct2-mode', ctx => {
+  sup(ctx);
+  const mode = ctx.body.mode === 'target' ? 'target' : 'same';
+  fs.mkdirSync(path.join(D, 'acct2'), { recursive: true });
+  fs.writeFileSync(path.join(D, 'acct2', 'override.json'), JSON.stringify({ mode, at: new Date().toISOString() }));
+  return { ok: true, mode };
 });

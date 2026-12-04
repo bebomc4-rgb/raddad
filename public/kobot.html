@@ -263,6 +263,8 @@
       <div class="sub">كل صفقة وكل أمر وكل تحريك ستوب بالحساب الأساسي بيتكرّر هون بنفس اللوت، ولما تتسكّر هونيك بتتسكّر هون. بينسخ الصفقات الجديدة بس. ما بيشتغل على حساب حقيقي.</div>
       <div class="sub" id="copyState" style="margin-top:6px"></div>
       <div class="row" style="margin-top:8px"><button id="mBots">🤖 بوتات مستقلة (نفس السرعة)</button><button id="mCopy">📋 نسخ من الأساسي</button></div>
+      <div class="big" style="margin-top:12px">🧪 مقارنة: كيف بيدير الحساب التاني الصفقات؟</div>
+      <div class="row"><button id="mSame">متل الأساسي (قفل الربح + لحاق الستوب)</button><button id="mTarget">🎯 عالهدف بس (بلا قفل ولا لحاق)</button></div>
       <label>رقم حساب النسخ (Login)</label><input id="clogin" class="ltr" inputmode="numeric" autocomplete="off">
       <label>السيرفر</label><input id="cserver" class="ltr" value="MetaQuotes-Demo" autocomplete="off">
       <label>كلمة السر</label><input id="cpassword" class="ltr" type="password" autocomplete="new-password">
@@ -409,11 +411,17 @@ function paint() {
   $('copyCard').classList.toggle('hide', !CP);
   if (CP) {
     $('mBots').className = CP.mode !== 'copy' ? 'go' : ''; $('mCopy').className = CP.mode === 'copy' ? 'go' : '';
+    $('mSame').className = s.acct2Mode !== 'target' ? 'go' : ''; $('mTarget').className = s.acct2Mode === 'target' ? 'go' : '';
     if (CP.mode !== 'copy') { const L2 = s.live2 || {}, a2 = L2.at ? (Date.now() - new Date(L2.at)) / 1000 : 1e9;
       const st2 = !CP.on ? '⏸ واقف' : a2 < 30 ? '🟢 بوتات مستقلة شغّالة' : '🟡 عم يشتغل...';
       $('copyState').textContent = 'الحساب: ' + CP.login + ' — ' + st2;
-      $('copyCard').querySelector('.big').textContent = '🅱️ الحساب التاني (بوتات مستقلة)';
-      $('copyKpi').innerHTML = `<div class="kpi"><span>الحالة</span><b style="font-size:14px;direction:rtl">${st2}</b></div><div class="kpi"><span>الرصيد</span><b>${usd(L2.balance)}</b></div><div class="kpi"><span>العائم</span><b class="${cls(L2.profit)}">${money(L2.profit)}</b></div><div class="kpi"><span>ربح اليوم</span><b class="${cls(L2.today_pl)}">${money(L2.today_pl)}</b></div><div class="kpi"><span>مفتوحة</span><b>${(L2.pos || []).length}</b></div>`;
+      $('copyCard').querySelector('.big').textContent = s.acct2Mode === 'target' ? '🧪 المقارنة: 🅰️ تعليماتك ضد 🅱️ عالهدف بس' : '🅱️ الحساب التاني (بوتات مستقلة)';
+      $('copyKpi').innerHTML = `<div class="kpi"><span>الحالة</span><b style="font-size:14px;direction:rtl">${st2}</b></div><div class="kpi"><span>الرصيد</span><b>${usd(L2.balance)}</b></div><div class="kpi"><span>العائم</span><b class="${cls(L2.profit)}">${money(L2.profit)}</b></div><div class="kpi"><span>ربح اليوم</span><b class="${cls(L2.today_pl)}">${money(L2.today_pl)}</b></div><div class="kpi"><span>مفتوحة</span><b>${(L2.pos || []).length}</b></div>` + (() => {
+        const W1 = s.live1?.week || [], W2 = L2.week || [], k = ['الكسر أ', 'الكسر ب'];
+        const rows = W2.slice(0, 5).map(r2 => { const r1 = W1.find(x => x.day === r2.day) || {}; const a = k.reduce((t, c) => t + (r1[c] || 0), 0), b = k.reduce((t, c) => t + (r2[c] || 0), 0);
+          return `<tr><td>${r2.day.slice(5)}</td><td class="n ${cls(a)}">${money(a)}</td><td class="n ${cls(b)}">${money(b)}</td><td>${Math.abs(a - b) < 0.01 ? '—' : a > b ? '🅰️' : '🅱️'}</td></tr>`; }).join('');
+        return rows ? `<div style="grid-column:1/-1" class="scroll"><table><tr><th>اليوم</th><th>🅰️ الكسر (تعليماتك)</th><th>🅱️ الكسر (${s.acct2Mode === 'target' ? 'عالهدف' : 'متل الأساسي'})</th><th>الأحسن</th></tr>${rows}</table></div>` : '';
+      })();
       $('copyCard').classList.toggle('hide', ACC === 2);
     } else {
     $('copyCard').querySelector('.big').textContent = '📋 حساب النسخ';
@@ -514,6 +522,8 @@ $('csave').onclick = async () => {
   catch (e) { say(e.message, false, 'msg3'); }
 };
 const setMode = m => api('/api/kobot/copy-login', { on: true, mode: m }).then(() => { say(m === 'bots' ? '✅ الحساب التاني صار بوتاتو مستقلة. بيشتغلوا خلال دقيقة، وفوق بتختار أي حساب بدك تشوف.' : '✅ رجع نسخ من الأساسي.', true, 'msg3'); load(); }).catch(e => say(e.message, false, 'msg3'));
+const setA2 = m => api('/api/kobot/acct2-mode', { mode: m }).then(() => { say(m === 'target' ? '✅ الحساب التاني صار «عالهدف بس». خلال 30 ثانية بيمشي عليه.' : '✅ الحساب التاني رجع متل الأساسي.', true, 'msg3'); load(); }).catch(e => say(e.message, false, 'msg3'));
+$('mSame').onclick = () => setA2('same'); $('mTarget').onclick = () => setA2('target');
 $('mBots').onclick = () => setMode('bots'); $('mCopy').onclick = () => setMode('copy');
 $('copySw').onclick = async () => { try { const r = await api('/api/kobot/copy-login', { on: !S?.copy?.on }); say(r.on ? '✅ النسخ رجع يشتغل.' : '⏸ وقّفت النسخ (الصفقات المنسوخة المفتوحة بتضل بوقفها).', true, 'msg3'); load(); } catch (e) { say(e.message, false, 'msg3'); } };
 let tick = 0;
