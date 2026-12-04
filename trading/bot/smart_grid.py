@@ -61,8 +61,9 @@ def cfg():
             levels=int(min(6, max(1, g.get("levels", 4)))),
             max_loss=float(min(500, max(1, g.get("max_loss", 20.0)))),
             syms=int(min(8, max(1, g.get("syms", 4)))),
-            lock_from=float(g.get("lock_from", sc.get("lock_from_A", 3.0))),
-            keep=1 - min(0.9, max(0.1, float(sc.get("give_pct", 0.3)))))
+            lock_from=float(g.get("lock_from", 3.0)),          # قفل الشبكة لحالها (مو من الكسر: هناك صار «بلا قفل» وكانت الشبكة بلا أخد ربح)
+            keep=min(0.9, max(0.3, float(g.get("keep", 0.7)))),
+            block=[str(x).upper() for x in g.get("block", ["EURUSD", "EURJPY", "USDJPY", "GBPJPY", "EURCHF", "USDCHF", "USDDKK", "EURHKD"])])   # صاحب البوت: شيل يلي خسّرت
     return _C[1]
 
 
@@ -79,7 +80,14 @@ def pick_syms(n, skip=()):
         st = rj(STATS, {})
         good = sorted([(s, v.get("test", 0)) for s, v in st.items() if isinstance(v, dict) and v.get("ok") and v.get("test", 0) > 0],
                       key=lambda t: -t[1])
-        _G[1] = [s for s, _ in good[:30] if mt5.symbol_select(s, True) and mt5.symbol_info(s)]
+        try:                                                  # بس عملات الصياد المسموحة (يلي ربحت) + الدهب — بلا الغريبة (USDDKK, EURHKD…)
+            with open(os.path.join(HERE, "allowed_symbols.json"), encoding="utf-8") as h_:
+                only = set(json.load(h_).get("hunter_only") or [])
+        except Exception:
+            only = set()
+        pool = only | {"XAUUSD"} if only else None
+        blk = set(cfg().get("block", []))
+        _G[1] = [s for s, _ in good[:40] if (pool is None or s in pool) and s not in blk and mt5.symbol_select(s, True) and mt5.symbol_info(s)]
     out = [s for s in _G[1] if s not in skip][:n]
     if out != _S[1]:
         log("🧠 من المتعلّم: الشبكة على " + (", ".join(out) or "ولا عملة لسا")
@@ -265,9 +273,16 @@ def _trend_atr(sym):
     e50, e200 = ema(c, 50), ema(c, 200)
     tr = np.maximum(h[1:] - lo[1:], np.maximum(abs(h[1:] - c[:-1]), abs(lo[1:] - c[:-1])))
     atr = float(np.mean(tr[-14:]))
-    if e50[-1] > e200[-1] and c[-1] > e50[-1] and e50[-1] > e50[-5]:
+    slope = e50[-1] - e50[-11]                            # ميل آخر 10 شمعات (ربع ساعة)
+    h = mt5.copy_rates_from_pos(sym, mt5.TIMEFRAME_H1, 0, 80)
+    h1 = 0
+    if h is not None and len(h) >= 60:
+        hc = h["close"].astype(float)
+        he = ema(hc, 50)
+        h1 = 1 if hc[-1] > he[-1] and he[-1] > he[-4] else (-1 if hc[-1] < he[-1] and he[-1] < he[-4] else 0)
+    if e50[-1] > e200[-1] and c[-1] > e50[-1] and slope > 0.3 * atr and h1 == 1:   # ترند قوي بالربع ساعة والساعة سوا
         return 1, atr
-    if e50[-1] < e200[-1] and c[-1] < e50[-1] and e50[-1] < e50[-5]:
+    if e50[-1] < e200[-1] and c[-1] < e50[-1] and slope < -0.3 * atr and h1 == -1:
         return -1, atr
     return 0, atr
 
