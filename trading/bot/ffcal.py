@@ -59,3 +59,33 @@ def get(max_age=1800):
     c.update(retry=now + wait, err=err)
     _save(c)
     return c.get("data") or [], err
+
+
+NEXT_CACHE = os.path.join(HERE, "ff_calendar_next.json")
+NEXT_URL = "https://nfs.faireconomy.media/ff_calendar_nextweek.json"
+
+
+def get_next(max_age=6 * 3600):
+    """أخبار الأسبوع الجاي (للوحة). الموقع بينشرها آخر الأسبوع؛ قبلها 404 ← منرجع نجرّب بعد 3 ساعات."""
+    try:
+        with open(NEXT_CACHE, encoding="utf-8") as f:
+            c = json.load(f)
+    except Exception:
+        c = {}
+    now = time.time()
+    if (c.get("data") is not None and now - c.get("t", 0) < max_age) or now < c.get("retry", 0):
+        return c.get("data") or []
+    try:
+        req = urllib.request.Request(NEXT_URL, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) KO-Bot"})
+        with urllib.request.urlopen(req, timeout=12) as f:
+            c = dict(t=now, data=json.loads(f.read().decode("utf-8")), retry=0)
+    except Exception as e:
+        c.update(retry=now + (3 * 3600 if "404" in str(e) else 3600), err=str(e)[:80])
+    try:
+        tmp = NEXT_CACHE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(c, f, ensure_ascii=False)
+        os.replace(tmp, NEXT_CACHE)
+    except Exception:
+        pass
+    return c.get("data") or []

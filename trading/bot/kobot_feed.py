@@ -307,23 +307,39 @@ def tcp_ping(host="access.metatrader5.com", port=443):
     return _PING[1]
 
 
+_NEWS_C = [0.0, []]
+
+
 def news():
+    """كل أخبار الأسبوع (وكل القوى: قوي/متوسط/ضعيف/عطلة) من يوم امبارح لقدّام + الأسبوع الجاي إذا انتشر. كل دقيقة."""
+    if time.time() - _NEWS_C[0] < 60:
+        return _NEWS_C[1]
+    _NEWS_C[0] = time.time()
     try:
         with open(os.path.join(HERE, "ff_calendar.json"), encoding="utf-8") as f:
-            ev = json.load(f).get("data") or []
+            ev = list(json.load(f).get("data") or [])
     except Exception:
-        return []
-    now, out = datetime.now(timezone.utc), []
+        ev = []
+    try:
+        import ffcal
+        ev += ffcal.get_next()
+    except Exception:
+        pass
+    now, out, seen = datetime.now(timezone.utc), [], set()
     for e in ev:
         try:
             t = datetime.fromisoformat(e["date"]).astimezone(timezone.utc)
         except Exception:
             continue
-        if e.get("impact") in ("High", "Medium") and (t - now).total_seconds() > -3 * 3600:
-            out.append(dict(t=t.isoformat(), cur=e.get("country"), title=e.get("title"), imp=e.get("impact"),
-                            fc=e.get("forecast"), prev=e.get("previous")))
+        k = (e.get("date"), e.get("country"), e.get("title"))
+        if k in seen or (t - now).total_seconds() < -30 * 3600:
+            continue
+        seen.add(k)
+        out.append(dict(t=t.isoformat(), cur=e.get("country"), title=e.get("title"), imp=e.get("impact"),
+                        fc=e.get("forecast"), prev=e.get("previous"), act=e.get("actual")))
     out.sort(key=lambda x: x["t"])
-    return out[:25]
+    _NEWS_C[1] = out[:300]
+    return _NEWS_C[1]
 
 
 # ===== لوحة التحكم: إعدادات البوتات (العملات، اللوت، أقصى خسارة) =====

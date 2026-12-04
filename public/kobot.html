@@ -186,6 +186,12 @@
     <div class="card">
       <div class="big">📰 الأخبار القوية الجاية</div>
       <div class="sub" style="margin-bottom:8px">الكسر أ وب ما بيحطوا أوامر من 15 د قبل الخبر 🔴 القوي لـ 15 د بعدو، على العملات يلي إلها علاقة (الدهب بيتأثر بالدولار). الأوقات بتوقيت دمشق.</div>
+      <div class="row" style="margin-bottom:8px">
+        <select id="nImp" style="width:auto"><option value="hm">🔴 قوي + 🟠 متوسط</option><option value="h">🔴 قوي بس</option><option value="all">الكل (حتى الضعيف والعطل)</option></select>
+        <select id="nCur" style="width:auto"><option value="">كل العملات</option><option>USD</option><option>EUR</option><option>GBP</option><option>JPY</option><option>CHF</option><option>AUD</option><option>NZD</option><option>CAD</option><option>CNY</option></select>
+        <label class="row" style="margin:0;color:var(--fg)"><input type="checkbox" id="nPast" style="width:auto"> بيّن يلي صاروا</label>
+      </div>
+      <div class="sub" id="nCount"></div>
       <div class="scroll"><table id="news"></table></div>
     </div>
   </section>
@@ -426,9 +432,7 @@ function paint() {
   $('day').innerHTML = '<tr><th>الوقت</th><th>العملة</th><th>البوت</th><th>اللوت</th><th>النتيجة</th></tr>' +
     (day.map(d => `<tr><td>${tm(d.at)}</td><td>${esc(d.sym)}</td><td>${esc(d.who)}</td><td class="n">${d.lot}</td><td class="n ${cls(d.pl)}">${money(d.pl)}</td></tr>`).join('') || '<tr><td colspan="5" class="mut">لسا ما في صفقات اليوم</td></tr>');
 
-  $('news').innerHTML = '<tr><th>الوقت</th><th>بعد</th><th>العملة</th><th>الخبر</th><th>القوة</th><th>المتوقع</th><th>السابق</th></tr>' +
-    ((L.news || []).map(n => { const m = Math.round((new Date(n.t) - now) / 60e3); const left = m < 0 ? 'صار' : m < 60 ? m + ' د' : Math.floor(m / 60) + ' س ' + (m % 60) + ' د';
-      return `<tr><td>${hm(n.t)}</td><td class="${m >= 0 && m < 60 ? 'bad' : 'mut'}">${left}</td><td>${esc(n.cur)}</td><td>${esc(n.title)}</td><td class="${n.imp === 'High' ? 'bad' : ''}">${n.imp === 'High' ? '🔴 قوي' : '🟠 متوسط'}</td><td class="n">${esc(n.fc)}</td><td class="n">${esc(n.prev)}</td></tr>`; }).join('') || '<tr><td colspan="7" class="mut">ما في أخبار</td></tr>');
+  paintNews(L, now);
 
   const W = L.week || [], cols = ['الكسر أ', 'الكسر ب', 'الصياد', 'يدوي', 'استراتيجية'];
   const used = cols.filter(c => W.some(r => r[c] != null));
@@ -501,6 +505,24 @@ function paintJr() {
     </div>${j.why ? `<div class="why">⚠️ ${esc(j.why)}</div>` : ''}${j.comment ? `<div class="sub" style="margin-top:4px">ملاحظة الوسيط: ${esc(j.comment)}</div>` : ''}</div>`).join('') || '<div class="card mut">ما في شي</div>';
 }
 $('jrBad').onchange = paintJr; $('jrWho').onchange = paintJr;
+// 📰 الأخبار: كل الأسبوع (+ الجاي)، مقسّمة حسب اليوم
+const IMP = { High: ['🔴 قوي', 'bad'], Medium: ['🟠 متوسط', ''], Low: ['🟡 ضعيف', 'mut'], Holiday: ['🏖 عطلة', 'mut'] };
+function paintNews(L, now) {
+  const imp = $('nImp').value, cur = $('nCur').value, past = $('nPast').checked;
+  let N = (L.news || []).filter(n => (imp === 'all' || n.imp === 'High' || (imp === 'hm' && n.imp === 'Medium')) && (!cur || n.cur === cur));
+  if (!past) N = N.filter(n => new Date(n.t) - now > -30 * 60e3);
+  $('nCount').textContent = N.length + ' خبر' + (past ? '' : ' جاي') + ' • من Forex Factory • الأوقات بتوقيت دمشق';
+  let day = '';
+  $('news').innerHTML = '<tr><th>الوقت</th><th>بعد</th><th>العملة</th><th>الخبر</th><th>القوة</th><th>المتوقع</th><th>السابق</th><th>الفعلي</th></tr>' +
+    (N.map(n => { const m = Math.round((new Date(n.t) - now) / 60e3), done = m < 0;
+      const left = done ? 'صار' : m < 60 ? m + ' د' : m < 1440 ? Math.floor(m / 60) + ' س ' + (m % 60) + ' د' : Math.floor(m / 1440) + ' يوم';
+      const d = new Date(n.t).toLocaleDateString('ar-SY', { timeZone: 'Asia/Damascus', weekday: 'long', day: 'numeric', month: 'numeric' });
+      const head = d !== day ? (day = d, `<tr><th colspan="8" style="background:#202838;color:var(--fg)">📅 ${d}</th></tr>`) : '';
+      const [lbl, c] = IMP[n.imp] || [esc(n.imp), ''];
+      return head + `<tr style="${done ? 'opacity:.55' : ''}"><td>${new Date(n.t).toLocaleTimeString('ar-SY', { timeZone: 'Asia/Damascus', hour: '2-digit', minute: '2-digit' })}</td><td class="${!done && m < 60 ? 'bad' : 'mut'}">${left}</td><td>${esc(n.cur)}</td><td>${esc(n.title)}</td><td class="${c}">${lbl}</td><td class="n">${esc(n.fc)}</td><td class="n">${esc(n.prev)}</td><td class="n">${esc(n.act || '')}</td></tr>`; }).join('') || '<tr><td colspan="8" class="mut">ما في أخبار بهالفلتر</td></tr>');
+}
+['nImp', 'nCur', 'nPast'].forEach(i => $(i).onchange = () => S && paintNews(S.live || {}, Date.now()));
+
 // ⚖️ مقارنة صفقة بصفقة: منربط صفقة 🅰️ بصفقة 🅱️ (نفس البوت والعملة والاتجاه، وفتحت بفرق أقل من 10 ث)
 function paintCmp() {
   const A = (S?.live1?.journal || []).filter(x => !x.err), B = (S?.live2?.journal || []).filter(x => !x.err);
