@@ -315,13 +315,13 @@ export async function start(tenantId, { pairPhone = null } = {}) {
       import('../ko-wa-group.js').then(async (G) => { const { downloadMediaMessage } = await lib(); const { sendFromPlatform } = await import('../notify.js');
         G.onGroupMessage(sock, m, { downloadMediaMessage, silent, notifyOwner: (to, t) => sendFromPlatform(to, t), selfOwner: selfPh === '963938986875' }); }).catch(e => console.error('[ws-group] load', e.message));
     }
-    if (selfPh === '963938986875') return; // رقم صاحب المتجر الشخصي: بس صور مجموعة الجملة. ولا رد، ولا نسخ محادثات، ولا شي تاني
     // (1/12/2026) تتبّع مؤقت: كل شي جاي من 0998474492 (رسالة، أو رسالة ما انفكّ تشفيرها)
     for (const m of messages || []) { const j = m.key?.remoteJid || '', a = m.key?.remoteJidAlt || m.key?.senderPn || ''; if (/268234280427638|963998474492/.test(j + a)) console.log(`[trace] ${type} from ${j} alt=${a} stub=${m.messageStubType || 0} params=${JSON.stringify(m.messageStubParameters || [])} keys=${Object.keys(m.message || {}).join(',')} text=${JSON.stringify(String(m.message?.extendedTextMessage?.text || m.message?.conversation || '').slice(0, 80))} age=${Math.round(Date.now() / 1000 - Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0))}s`); }
     // (1/12/2026) سطر لكل دفعة رسائل واصلة (بلا نصوص ولا أرقام)، قبل أي انتظار: لحتى نعرف إذا الرسائل عم توصل أصلاً
     try { const ins = (messages || []).filter(x => !x.key?.fromMe); if (ins.length) console.log(`[in] tenant ${tenantId}: ${type} ${ins.length} (${ins.map(x => (x.message ? Object.keys(x.message)[0] : 'stub' + (x.messageStubType || '')) + '@' + String(x.key?.remoteJid || '').split('@')[1]).join(',').slice(0, 160)})`); } catch {}
     // المرآة (نسخة المحادثات) بالخلفية: قبل كانت تستنّى ربط الأرقام، وإذا علق، ولا رسالة بتوصل للبوت ولا رمز تأكيد بينرد عليه
     mirrorResolver(tenantId, sock, messages || []).then(resolve => M.add(tenantId, messages || [], { resolve, live: true })).catch(e => console.error('[mirror] live', e.message));
+    if (selfPh === '963938986875') return; // (5/12) رقم صاحب المتجر الشخصي: المحادثات الجديدة بتبيّن باللوحة (طلبو)، بس ولا رد ولا شي تاني
     // (1/12/2026) السبب الجذري لعطل رموز التأكيد والردود: من بعد تحديث واتساب، الرسائل الحية بتوصل مع offline="0"،
     // و Baileys (7.0.0-rc14، مشكلة #2810 / تصليح #2840) بيقرا "0" كأنو «أوفلاين» فبيعلّمها append بدل notify، والبوت كان يتجاهل كل append.
     // هلق: أي رسالة من زبون عمرها أقل من 10 دقايق منعاملها كرسالة حية (بيرد عليها، ورمز KO بينأكّد فوراً)، مهما كان نوعها.
