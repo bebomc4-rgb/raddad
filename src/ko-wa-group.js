@@ -1,0 +1,80 @@
+// (5/12/2026) صاحب المتجر: «في مجموعة واتساب بينبعت عليها صور أحدث المنتجات. بدي أي صورة فوراً تنرفع للبوت،
+// يقارنها بالموقع: إذا مكررة ما يضيفها، وإذا منتج جديد يضيفو، ويعدّل الصورة ويكتب الموديل والسعر والاسم».
+// التفعيل: رقم البوت لازم يكون عضو بالمجموعة، وصاحب المتجر بيكتب فيها «#جملة» مرة وحدة (و«#وقف_جملة» للإيقاف).
+// الصورة بتنبعت للموقع موقّعة (/api/wholesale/bot-add)؛ الموقع بيقارن البصمة، والجديدة بتدخل طابور القراءة والتعديل (ko-wholesale.js بيدق /work كل 20 ثانية).
+import crypto from 'node:crypto';
+import { getSetting, setSetting } from './db.js';
+import { isActive } from './failover.js';
+
+const SITE = 'https://ko-sport.pages.dev';
+const OWNERS = ['963938986875']; // صاحب المتجر
+const KEY = 'ko_ws_groups';
+const groups = () => { try { const v = JSON.parse(getSetting(KEY, '[]') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+const textOf = (msg) => String(msg?.conversation || msg?.extendedTextMessage?.text || msg?.imageMessage?.caption || '').trim();
+const seen = new Set();
+let queue = Promise.resolve(), stats = { added: 0, dup: 0, bad: 0, at: 0 }, sumTimer = null;
+
+async function senderPhone(sock, m) {
+  const cands = [m.key?.participantAlt, m.key?.participantPn, m.participant, m.key?.participant].filter(Boolean);
+  for (const c of cands) { const s = String(c); if (/@s\.whatsapp\.net$/.test(s)) return s.split('@')[0].split(':')[0]; }
+  for (const c of cands) { const s = String(c); if (/@lid$/.test(s)) { try { const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(s); if (pn) return String(pn).split('@')[0].split(':')[0]; } catch {} } }
+  return '';
+}
+
+// نفس بصمة لوحة التحكم: 9×8 رمادي، كل بكسل أفتح من يلي جنبو = 1 → 16 حرف hex
+async function dhash(sharp, buf) {
+  const d = await sharp(buf).rotate().resize(9, 8, { fit: 'fill' }).removeAlpha().raw().toBuffer();
+  const L = (k) => d[k] * 0.299 + d[k + 1] * 0.587 + d[k + 2] * 0.114; let h = '';
+  for (let y = 0; y < 8; y++) { let n = 0; for (let x = 0; x < 8; x++) n = (n << 1) | (L((y * 9 + x) * 3) > L((y * 9 + x + 1) * 3) ? 1 : 0); h += (n & 255).toString(16).padStart(2, '0'); }
+  return h;
+}
+
+function summarySoon(notifyOwner) {
+  if (sumTimer) return;
+  sumTimer = setTimeout(async () => {
+    sumTimer = null; const s = stats; stats = { added: 0, dup: 0, bad: 0, at: 0 };
+    if (!s.added && !s.dup && !s.bad) return;
+    const t = `📦 صور مجموعة الجملة:\n✅ انضاف ${s.added} منتج جديد${s.added ? ' (عم ينقرا الموديل والسعر وتتعدّل الصورة)' : ''}\n🔁 ${s.dup} مكرر ما انضاف${s.bad ? `\n⚠️ ${s.bad} ما زبطو` : ''}`;
+    for (const o of OWNERS) await notifyOwner(o, t).catch(() => {});
+  }, 5 * 60_000);
+  sumTimer.unref?.();
+}
+
+async function addImage(sock, m, downloadMediaMessage, silent) {
+  const { default: sharp } = await import('sharp');
+  const raw = await downloadMediaMessage(m, 'buffer', {}, { logger: silent, reuploadRequest: sock.updateMediaMessage });
+  const ph = await dhash(sharp, raw);
+  const jpg = await sharp(raw).rotate().resize(2048, 2048, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer();
+  const { botSignWsAdd } = await import('./otp.js');
+  const hx = crypto.createHash('sha256').update(jpg).digest('hex');
+  const r = await fetch(SITE + '/api/wholesale/bot-add', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ img: jpg.toString('base64'), ph, ...botSignWsAdd(hx, ph) }), signal: AbortSignal.timeout(60_000) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`site ${r.status} ${String(j.error || '').slice(0, 120)}`);
+  return j;
+}
+
+export function onGroupMessage(sock, m, { downloadMediaMessage, silent, notifyOwner }) {
+  const jid = m.key?.remoteJid || '';
+  if (!/@g\.us$/.test(jid) || !m.message || seen.has(m.key?.id)) return;
+  seen.add(m.key?.id); if (seen.size > 5000) seen.clear();
+  queue = queue.then(async () => {
+    const txt = textOf(m.message);
+    if (/^#\s*(وقف_?جملة|stop)/i.test(txt) || /^#\s*جملة\b/.test(txt)) {
+      const who = m.key?.fromMe ? 'me' : await senderPhone(sock, m);
+      if (who !== 'me' && !OWNERS.includes(who)) return;
+      const g = groups().filter((x) => x !== jid);
+      if (/^#\s*جملة\b/.test(txt)) g.push(jid);
+      setSetting(KEY, JSON.stringify(g));
+      console.log(`[ws-group] ${jid} ${g.includes(jid) ? 'ON' : 'OFF'} by ${who}`);
+      await sock.sendMessage(jid, { text: g.includes(jid) ? '✅ تمام، من هلق كل صورة بتنبعت هون بتنرفع لقسم الجملة بموقع KO SPORT: المكرر بيتخطّى، والجديد بينضاف وبتتعدّل صورتو وبينكتب الموديل والسعر والاسم.' : '⏸ وقّفت رفع صور هالمجموعة.' }).catch(() => {});
+      return;
+    }
+    if (!m.message.imageMessage || !groups().includes(jid) || !isActive()) return;
+    try {
+      const j = await addImage(sock, m, downloadMediaMessage, silent);
+      if (j.dup) { stats.dup++; console.log(`[ws-group] dup of ${String(j.name || j.id).slice(0, 60)}`); }
+      else { stats.added++; console.log(`[ws-group] added ${j.id}`); }
+    } catch (e) { stats.bad++; console.error('[ws-group]', e.message); }
+    summarySoon(notifyOwner);
+  }).catch(() => {});
+}
