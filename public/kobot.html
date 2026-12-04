@@ -95,6 +95,9 @@
         <div class="kpi"><span>الإيكويتي</span><b id="eq">—</b></div>
         <div class="kpi"><span>العائم هلق</span><b id="fl">—</b></div>
         <div class="kpi"><span>ربح اليوم (مسكّر)</span><b id="tpl">—</b></div>
+        <div class="kpi"><span>💰 صافي اليوم (مع العائم)</span><b id="netD">—</b></div>
+        <div class="kpi"><span>💰 صافي آخر 7 أيام</span><b id="netW">—</b></div>
+        <div class="kpi"><span>💰 صافي الربح من أول الحساب</span><b id="netA">—</b></div>
         <div class="kpi"><span>🛡 حد اليوم</span><b id="lim">—</b></div>
       </div>
     </div>
@@ -369,6 +372,12 @@ function paint() {
   $('tpl').textContent = money(L.today_pl); $('tpl').className = cls(L.today_pl);
   paintBots();
   const R = L.risk || {};
+  const nd = R.start != null && L.equity != null ? L.equity - R.start : (L.today_pl ?? 0) + (L.profit ?? 0);
+  $('netD').textContent = money(nd); $('netD').className = cls(nd);
+  const nw = (L.week || []).reduce((t, r) => t + Object.entries(r).filter(([k]) => k !== 'day' && k !== 'n').reduce((a, [, v]) => a + v, 0), 0) + (L.profit || 0);
+  $('netW').textContent = money(nw); $('netW').className = cls(nw);
+  const na = L.deposits != null && L.equity != null ? L.equity - L.deposits : null;
+  $('netA').textContent = na == null ? '—' : money(na) + ' (من ' + usd(L.deposits) + ')'; $('netA').className = cls(na);
   $('lim').textContent = R.lim ? money(R.pl) + ' / -' + R.lim + '$' : 'بلا حد'; $('lim').className = R.lim && R.pl < 0 ? (R.pl <= -R.lim * 0.7 ? 'bad' : '') : '';
   if (R.hit) { $('limitbar').textContent = `🛡 وصل حد الخسارة اليومي (${R.pct}% = ${R.lim}$) الساعة ${tm(R.hit.at)}: وقّفت البوتات لبكرا. إذا بدك ترجّعهن اليوم اكبس «▶ شغّل الكل».`; $('limitbar').classList.remove('hide'); }
   else $('limitbar').classList.add('hide');

@@ -4,7 +4,7 @@ import json
 import os
 import socket
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import MetaTrader5 as mt5
 
@@ -685,6 +685,21 @@ def safe_journal(ps):
         return [dict(err=repr(e)[:150])]
 
 
+_NET = [0.0, None]
+
+
+def deposits():
+    """مجموع الإيداعات/السحوبات من أول الحساب (deal type 2 = رصيد). كل 5 دقايق. صافي الربح = الإيكويتي − هالرقم."""
+    if time.time() - _NET[0] > 300 or _NET[1] is None:
+        _NET[0] = time.time()
+        try:
+            ds = mt5.history_deals_get(datetime(2015, 1, 1, tzinfo=timezone.utc), datetime.now(timezone.utc) + timedelta(days=1)) or []
+            _NET[1] = round(sum(d.profit for d in ds if d.type == 2), 2)
+        except Exception:
+            pass
+    return _NET[1]
+
+
 def safe_guard(a):
     try:
         return day_guard(a)
@@ -733,7 +748,7 @@ def main():
                         ping_ms=tcp_ping(), ping_mt5=round((ti.ping_last or 0) / 1000, 1), api_ms=api_ms,
                         pos=pos, orders=ords, today=hist[-60:], today_pl=round(sum(h["pl"] for h in hist), 2),
                         today_n=len(hist), news=news(), cmd=last_cmd, ea=ea_alive(), ea_ver=ea_ver(), guard=guard_alive(), cfg=cfg_now(), cfg_at=cfg_at, syms=symbols(),
-                        by_bot=by_bot, week=week(), risk=safe_guard(a), journal=safe_journal(mt5.positions_get() or []), loop_ms=round((time.time() - t0) * 1000))
+                        by_bot=by_bot, week=week(), risk=safe_guard(a), deposits=deposits(), journal=safe_journal(mt5.positions_get() or []), loop_ms=round((time.time() - t0) * 1000))
             wjson(LIVE, live)
         except Exception as e:
             try:
