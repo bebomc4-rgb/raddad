@@ -858,7 +858,7 @@ def main():
                 say("🧩 عم راقب: " + (" | ".join(f"{r.icon} {len(r.allowed)} رمز {r.day_tot['pnl']:+.1f}$" for r in runners.values())
                                       if runners else "ولا استراتيجية شغّالة"))
             _hb()                                                  # نبض: KO_Fast بيعرف إنو بايثون صاحي (ما بيتدخّل بالقفل)
-            time.sleep(0.3)                                        # أسرع (كان 1 ث): أسرع من قبل وبلا ما نتقّل MT5 (التقل كان يأخّر التسكير)
+            time.sleep(0.5)                                        # نص ثانية (0.3 × 4 برامج كان يتقّل MT5؛ التسكير السريع والقفل بالـ EA/الحارس)
         except KeyboardInterrupt:
             break
         except Exception as e:

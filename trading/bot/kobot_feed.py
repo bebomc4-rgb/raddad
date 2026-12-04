@@ -758,7 +758,7 @@ _FAST = [0.0]
 
 def fast_write():
     """📡 مباشر: الرصيد والعائم والصفقات المفتوحة كل ربع ثانية (اللوحة بتقراها كل ثانية). خفيف: حسابين بس ما في تاريخ."""
-    if time.time() - _FAST[0] < 0.25:
+    if time.time() - _FAST[0] < 0.5:
         return
     _FAST[0] = time.time()
     a = mt5.account_info()
@@ -901,7 +901,7 @@ def main():
                 fast_write()
             except Exception:
                 pass
-            time.sleep(0.05)
+            time.sleep(0.1)
 
 
 if __name__ == "__main__":

@@ -59,6 +59,7 @@ def main():
     a = mt5.account_info()
     log("🔒 الحارس شغّال على", a.login if a else "?", "| كل 50ms")
     peak, done, c, c_t, hb_t = {}, set(), cfg(), time.time(), 0.0
+    busy = False
     while True:
         t0 = time.time()
         try:
@@ -72,12 +73,14 @@ def main():
                 except Exception:
                     pass
             live = set()
+            busy = False
             for p in mt5.positions_get() or []:
                 m = p.magic
                 isB, isA = 1088400 <= m <= 1088799, 88400 <= m <= 88799
                 if not (isA or isB):
                     continue
                 live.add(p.ticket)
+                busy = busy or (c[1] if isB else c[0]) < 1e8
                 pk = peak[p.ticket] = max(peak.get(p.ticket, -1e9), p.profit)
                 lf = c[1] if isB else c[0]
                 if pk < lf or p.ticket in done:
@@ -93,7 +96,7 @@ def main():
         except Exception as e:
             log("خطأ:", repr(e)[:150])
             time.sleep(1)
-        time.sleep(max(0.01, 0.05 - (time.time() - t0)))
+        time.sleep(max(0.01, (0.05 if busy else 1.0) - (time.time() - t0)))   # بلا صفقات كسر: ما في داعي نتقّل MT5 كل 50ms
 
 
 if __name__ == "__main__":

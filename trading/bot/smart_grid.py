@@ -27,7 +27,7 @@ STATS = r"Z:\opt\kobot\bot\hunter_stats.json"          # المتعلّم بيك
 ACCT2 = os.environ.get("KO_ACCT") == "2"
 MAGIC0 = 90000                                          # 90000–90299: الشبكة الذكية (رقم لكل عملة)
 DEMO_ONLY = True
-LOOP_SEC = 0.5
+LOOP_SEC = 1.0
 FILLS = (mt5.ORDER_FILLING_FOK, mt5.ORDER_FILLING_IOC, mt5.ORDER_FILLING_RETURN)
 
 
@@ -192,12 +192,21 @@ def cancel(sym, mg, keep=None):
             mt5.order_send(dict(action=mt5.TRADE_ACTION_REMOVE, order=o.ticket))
 
 
+_PP = {}
+
+
 def per_price(sym, lot):
-    """قديش بتربح/بتخسر الصفقة (lot) إذا السعر تحرّك 1.0"""
+    """قديش بتربح/بتخسر الصفقة (lot) إذا السعر تحرّك 1.0 (مخزّن دقيقة)"""
+    k = (sym, lot)
+    v = _PP.get(k)
+    if v and time.time() - v[0] < 60:
+        return v[1]
     tk = mt5.symbol_info_tick(sym)
     if not tk:
         return 0.0
-    return abs(mt5.order_calc_profit(mt5.ORDER_TYPE_BUY, sym, lot, tk.ask, tk.ask + 1.0) or 0.0)
+    x = abs(mt5.order_calc_profit(mt5.ORDER_TYPE_BUY, sym, lot, tk.ask, tk.ask + 1.0) or 0.0)
+    _PP[k] = (time.time(), x)
+    return x
 
 
 def main():

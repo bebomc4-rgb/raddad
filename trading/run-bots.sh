@@ -44,12 +44,14 @@ sleep 90
     echo "--- $lf"; iconv -f UTF-16LE -t UTF-8 "$lf" 2>/dev/null | tail -12 | cut -c1-200; done; } >> "$L/run.log" 2>&1
 import -display :99 -window root -resize 50% "$L/screen.png" 2>/dev/null   # لقطة شاشة MT5 (بتطلع بالتشخيص المشفّر بس)
 # بايثون ويندوز جوّا Wine بدو pipes للدخل والخرج (مو /dev/null ولا ملف). كل بوت بمجموعة عمليات لحالو (setsid) لنقدر نوقّفو لحالو.
+# أولوية المعالج: اللوحات والحارس والنسخ أول (0)، البوتات بعدهن (5)، والمتعلّم آخر شي (19، حسابات تقيلة بلا استعجال)
+nic() { case "$1" in feed|feed2|guard2|copier|master) echo 0;; learner) echo 19;; *) echo 5;; esac; }
 start() { local name="$1" log="$2"; shift 2
-  setsid bash -c 'true | '"$PY"' "$@" 2>&1 | cat >> "'"$L/$log"'"' _ "$@" </dev/null &
+  setsid bash -c 'true | nice -n '"$(nic "$name")"' '"$PY"' "$@" 2>&1 | cat >> "'"$L/$log"'"' _ "$@" </dev/null &
   PG[$name]=$!; ST[$name]=$(date +%s); echo "[$(date -Is)] ▶ $name (pg ${PG[$name]})" >> "$L/run.log"; }
 # الحساب التاني بوتاتو مستقلة: نفس البرامج من /opt/kobot/bot2 (ملفات حالة لحالها) مع KO_ACCT=2 (sitecustomize بيوصلها بـ MT5 التاني)
 start2() { local name="$1" log="$2"; shift 2
-  setsid bash -c 'cd /opt/kobot/bot2 && true | KO_ACCT=2 '"$PY"' "$@" 2>&1 | cat >> "'"$L/acct2/$log"'"' _ "$@" </dev/null &
+  setsid bash -c 'cd /opt/kobot/bot2 && true | KO_ACCT=2 nice -n '"$(nic "$name")"' '"$PY"' "$@" 2>&1 | cat >> "'"$L/acct2/$log"'"' _ "$@" </dev/null &
   PG[$name]=$!; ST[$name]=$(date +%s); echo "[$(date -Is)] ▶ $name (pg ${PG[$name]})" >> "$L/run.log"; }
 alive() { local g="${PG[$1]:-}"; [ -n "$g" ] && kill -0 -- "-$g" 2>/dev/null; }
 stop() { local g="${PG[$1]:-}"; [ -n "$g" ] || return 0

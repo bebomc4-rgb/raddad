@@ -799,7 +799,7 @@ def main():
             raise
         except Exception as e:
             say("⚠️ خطأ مؤقت:", repr(e))
-        time.sleep(0.25)                         # أسرع (كان 1 ث)
+        time.sleep(1.0)                          # كل ثانية: ربع الثانية كان يتقّل MT5 والمعالج (كل البوتات صارت تتأخر)
 
 
 def learner():
