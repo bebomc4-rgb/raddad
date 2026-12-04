@@ -136,7 +136,7 @@ function manage(t, plans, done) {
         const dl = e.target.closest('[data-del-tenant]');
         if (dl) {
           if (!await confirmBox(`رح ينحذف حساب «${t.name}» نهائياً: ربط الواتساب، المحادثات، الأرقام، والإعدادات. ما في رجعة.`, { ok: 'احذف نهائياً', danger: true })) return;
-          busy(dl, async () => { try { await api(`/api/admin/tenants/${t.id}`, { method: 'DELETE' }); await after('انحذف الحساب'); } catch (err) { fail(err); } });
+          busy(dl, async () => { try { await api(`/api/admin/tenants/${t.id}`, { method: 'DELETE', body: {} }); await after('انحذف الحساب'); } catch (err) { fail(err); } });
         }
         const st = e.target.closest('[data-status]');
         if (st) {
