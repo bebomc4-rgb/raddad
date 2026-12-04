@@ -194,6 +194,7 @@
         <div><label>الكسر ب: يبلّش من ربح ($)</label><input id="lkB" class="ltr" type="number" step="0.5" min="0.1"></div>
       </div>
       <label>بيخلّيلك من أعلى ربح (%)</label><input id="keep" class="ltr" type="number" step="5" min="10" max="90">
+      <label>الهدف = كم ضعف الستوب (مثلاً 2 يعني الربح ضعف الخسارة)</label><input id="tpm" class="ltr" type="number" step="0.1" min="0.5" max="5">
       <label class="row" style="margin-top:10px;color:var(--fg)"><input type="checkbox" id="sess" style="width:auto"> الكسر أ وب بس بافتتاح لندن (10:45–13:45) ونيويورك (17:15–20:15) بتوقيت دمشق</label>
       <div class="sub" id="keepInfo" style="margin-top:6px"></div>
     </div>
@@ -447,17 +448,17 @@ function paintCfg() {
   chips('cA', cfg.A.syms); chips('cH', cfg.hunter.syms);
   $('sB').innerHTML = '<option value="">— بلا (ب ما بيشتغل) —</option>' + all.map(x => `<option ${x === cfg.B.sym ? 'selected' : ''}>${x}</option>`).join('');
   $('lotA').value = cfg.A.lot; $('mlA').value = cfg.A.max_loss; $('lotB').value = cfg.B.lot; $('mlB').value = cfg.B.max_loss;
-  $('lkA').value = cfg.A.lock_from ?? 1; $('lkB').value = cfg.B.lock_from ?? 1; $('keep').value = cfg.keep ?? 50; $('sess').checked = cfg.sessions_only !== false; $('hAll').checked = !!cfg.hunter.allday; keepInfo();
+  $('lkA').value = cfg.A.lock_from ?? 1; $('lkB').value = cfg.B.lock_from ?? 1; $('keep').value = cfg.keep ?? 50; $('sess').checked = cfg.sessions_only !== false; $('tpm').value = cfg.tp_mult ?? 1; $('hAll').checked = !!cfg.hunter.allday; keepInfo();
   $('msgCfg').textContent = L.cfg_at ? 'آخر حفظ: ' + tm(L.cfg_at) : '';
 }
 function keepInfo() { const k = Number($('keep').value) || 50, a = Number($('lkA').value) || 1; $('keepInfo').textContent = `مثال: وصلت +20$ ← بتتسكّر إذا رجعت لـ +${(20 * k / 100).toFixed(2)}$. وصلت +${a}$ ← بتتسكّر على +${(a * k / 100).toFixed(2)}$.`; }
-['lotA', 'mlA', 'lotB', 'mlB', 'sB', 'lkA', 'lkB', 'keep', 'sess', 'hAll'].forEach(i => $(i).oninput = () => { cfgDirty = true; keepInfo(); });
+['lotA', 'mlA', 'lotB', 'mlB', 'sB', 'lkA', 'lkB', 'keep', 'sess', 'hAll', 'tpm'].forEach(i => $(i).oninput = () => { cfgDirty = true; keepInfo(); });
 $('resetCfg').onclick = () => paintCfg();
 $('saveCfg').onclick = async () => {
   if (!cfg) return;
-  const body = { A: { syms: cfg.A.syms, lot: $('lotA').value, max_loss: $('mlA').value, lock_from: $('lkA').value }, B: { sym: $('sB').value, lot: $('lotB').value, max_loss: $('mlB').value, lock_from: $('lkB').value }, hunter: { syms: cfg.hunter.syms, allday: $('hAll').checked }, keep: $('keep').value, sessions_only: $('sess').checked };
+  const body = { A: { syms: cfg.A.syms, lot: $('lotA').value, max_loss: $('mlA').value, lock_from: $('lkA').value }, B: { sym: $('sB').value, lot: $('lotB').value, max_loss: $('mlB').value, lock_from: $('lkB').value }, hunter: { syms: cfg.hunter.syms, allday: $('hAll').checked }, keep: $('keep').value, sessions_only: $('sess').checked, tp_mult: $('tpm').value };
   $('saveCfg').disabled = true; say('⏳ عم احفظ...', true, 'msgCfg');
-  try { const r = await api('/api/kobot/config', body); say(r.applied ? '✅ انحفظ وتطبّق. البوتات بتمشي عليه خلال 30 ثانية. إذا غيّرت قفل الربح، MT5 بيعيد تشغيل حالو (حوالي 3 دقايق) لياخدو حارس الـ EA.' : '⚠️ انحفظ بس البوت لسا ما طبّقو (يمكن عم يعيد تشغيل) — رح يطبّقو أول ما يرجع.', r.applied, 'msgCfg'); cfgDirty = false; cfg = null; setTimeout(load, 1500); }
+  try { const r = await api('/api/kobot/config', body); say(r.applied ? '✅ انحفظ وتطبّق. البوتات بتمشي عليه خلال 30 ثانية. إذا غيّرت أرقام قفل الربح، MT5 بيعيد تشغيل حالو (حوالي 3 دقايق) لياخدها حارس الـ EA.' : '⚠️ انحفظ بس البوت لسا ما طبّقو (يمكن عم يعيد تشغيل) — رح يطبّقو أول ما يرجع.', r.applied, 'msgCfg'); cfgDirty = false; cfg = null; setTimeout(load, 1500); }
   catch (e) { say(e.message, false, 'msgCfg'); }
   $('saveCfg').disabled = false;
 };

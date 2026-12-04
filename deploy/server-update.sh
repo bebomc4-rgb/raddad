@@ -26,9 +26,14 @@ main() {
   fi
   echo "[$(date -Is)] updated to $(git log -1 --format='%h %s')" >> /opt/raddad/data/update.log
   # بوت التداول: إذا تغيّر شي بـ trading/ منشغّل التركيب/التحديث بالخلفية (محدود بـ kobot.slice، والمجيب ما بيوقف)
-  if [ -f trading/setup.sh ] && echo "$CHANGED" | grep -q '^trading/'; then systemd-run --quiet --collect bash /opt/raddad/trading/setup.sh || true; fi
-  # تعديلات ما بتأثر عالمجيب (طلب سجل، GitHub، ملاحظات): ما منعيد التشغيل
-  if [ -n "$CHANGED" ] && ! echo "$CHANGED" | grep -qvE '^(deploy/diag-request|deploy/diag\.pub\.pem|\.github/|hero-sync/|trading/|README|.*\.md$)'; then return 0; fi
+  # إذا التعديل بس بملفات البايثون تبع البوت (trading/bot/*.py): نسخ سريع بلا ما يوقف MT5 — run-bots.sh بيعيد تشغيل البرامج لحالو بثواني
+  if [ -f trading/setup.sh ] && echo "$CHANGED" | grep -q '^trading/'; then
+    if ! echo "$CHANGED" | grep '^trading/' | grep -qvE '^trading/(bot/[^/]+\.py|VERSION)$' && [ -d /opt/kobot/bot ]; then
+      install -o raddad -g raddad -m 644 trading/bot/*.py /opt/kobot/bot/ && echo "[$(date -Is)] تحديث سريع للبوت (بلا إيقاف MT5)" >> /opt/raddad/data/kobot/setup.log
+    else systemd-run --quiet --collect bash /opt/raddad/trading/setup.sh || true; fi
+  fi
+  # تعديلات ما بتأثر عالمجيب (طلب سجل، GitHub، ملاحظات، صفحات public/ لأنها بتنقرا من الديسك): ما منعيد التشغيل
+  if [ -n "$CHANGED" ] && ! echo "$CHANGED" | grep -qvE '^(deploy/diag-request|deploy/diag\.pub\.pem|\.github/|hero-sync/|trading/|public/|README|.*\.md$)'; then return 0; fi
   systemctl restart raddad
 }
 main "$@"; exit 0

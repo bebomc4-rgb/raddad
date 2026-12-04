@@ -336,6 +336,7 @@ def cfg_now():
                 B=dict(sym=sm.get("B") or "", lot=sc.get("lot_B", 0.17), max_loss=sc.get("max_loss_B", 40.0), lock_from=sc.get("lock_from_B", 1.0)),
                 keep=round((1 - float(sc.get("give_pct", 0.5))) * 100),
                 sessions_only=bool(sc.get("sessions_only", True)),
+                tp_mult=float(sc.get("tp_mult", 1.0)),
                 hunter=dict(syms=list(al.get("hunter_only") or []), allday=not al.get("hunter_windows")))
 
 
@@ -364,7 +365,8 @@ def apply_cfg():
               lot_B=num(B.get("lot"), 0.01, 1.0, cur["B"]["lot"]), max_loss_B=num(B.get("max_loss"), 1, 500, cur["B"]["max_loss"]),
               lock_from_A=num(A.get("lock_from"), 0.1, 1000, cur["A"]["lock_from"]), lock_from_B=num(B.get("lock_from"), 0.1, 1000, cur["B"]["lock_from"]),
               give_pct=round(1 - num(r.get("keep"), 10, 90, cur["keep"]) / 100, 2),
-              sessions_only=bool(r["sessions_only"]) if "sessions_only" in r else cur["sessions_only"])
+              sessions_only=bool(r["sessions_only"]) if "sessions_only" in r else cur["sessions_only"],
+              tp_mult=num(r.get("tp_mult"), 0.5, 5.0, cur["tp_mult"]))
     wj("straddle_cfg.json", sc)
     sm = rj("straddle_mode.json", {})
     first = "XAUUSD" if "XAUUSD" in a_syms else (a_syms[0] if a_syms else "")

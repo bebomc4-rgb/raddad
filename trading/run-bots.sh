@@ -51,7 +51,7 @@ alive() { local g="${PG[$1]:-}"; [ -n "$g" ] && kill -0 -- "-$g" 2>/dev/null; }
 stop() { local g="${PG[$1]:-}"; [ -n "$g" ] || return 0
   kill -TERM -- "-$g" 2>/dev/null; for _ in 1 2 3 4 5; do kill -0 -- "-$g" 2>/dev/null || break; sleep 1; done
   kill -KILL -- "-$g" 2>/dev/null; PG[$1]=""; echo "[$(date -Is)] ■ $1" >> "$L/run.log"
-  case "$1" in feed|copier|master) ;; *) printf '{"do":"cancel_orders","bot":"%s","by":"stop"}' "$1" > "$L/cmd_stop_$1.json";; esac; }   # أوامرو المعلّقة بتنلغى
+  [ "${2:-}" = keep ] || case "$1" in feed|copier|master) ;; *) printf '{"do":"cancel_orders","bot":"%s","by":"stop"}' "$1" > "$L/cmd_stop_$1.json";; esac; }   # أوامرو المعلّقة بتنلغى
 want() { [ -f "$L/off" ] && return 1; [ -f "$L/bots.json" ] || return 0; ! grep -Eq "\"$1\": *0" "$L/bots.json"; }
 declare -A PG=() ARGS=() LOGF=() LAST=()
 ARGS[A]="strategies_bot.py all";            LOGF[A]=strats.log
@@ -95,6 +95,8 @@ except Exception:
 sys.exit(0 if cur.replace("\r\n", "\n") == st.replace("\r\n", "\n") else 1)
 P
 }
+pyhash() { cat /opt/kobot/bot/*.py 2>/dev/null | md5sum | cut -c1-12; }
+PH=$(pyhash)
 CM=""
 n=0
 while sleep 2; do
@@ -121,6 +123,10 @@ while sleep 2; do
     elif [ -n "${PG[$b]:-}" ]; then stop "$b"; fi
   done
   n=$((n + 1)); [ $((n % 15)) = 0 ] && date -Is > "$L/alive.txt"
+  if [ $((n % 5)) = 3 ]; then nh=$(pyhash); if [ "$nh" != "$PH" ]; then   # تحديث سريع لكود البايثون ← منعيد تشغيل البرامج بس (MT5 والأوامر المعلّقة بيضلّوا)
+    PH=$nh; echo "[$(date -Is)] كود البوت اتحدّث — إعادة تشغيل البرامج بلا MT5" >> "$L/run.log"
+    for b in A B hunter copier master; do [ -n "${PG[$b]:-}" ] && { stop "$b" keep; LAST[$b]=0; }; done
+    stop feed; start feed feed.log kobot_feed.py; fi; fi
   if [ $((n % 15)) = 7 ] && ! setdiff; then   # أرقام قفل الربح تغيّرت ← إعادة تشغيل MT5 (الـ set بينكتب من جديد بأول التشغيل)
     echo "[$(date -Is)] قفل الربح تغيّر من اللوحة — إعادة تشغيل MT5 للـ EA" >> "$L/run.log"; for b in A B hunter feed copier master; do stop "$b"; done; copy_off; pkill -u "$(id -u)" -f 'MetaTrader 5.terminal64'; exit 1; fi
 done
