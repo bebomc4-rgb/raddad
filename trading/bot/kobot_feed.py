@@ -747,10 +747,131 @@ def journal():
     return J
 
 
+# ===== ✋🧠 التعلّم من تسكيراتك: كل صفقة بوت سكّرتها إنت بإيدك ← قديش كان ربحها (بالـ R)، وبعد 30 د: كان أحسن تسكّر؟ =====
+HLF = os.path.join(D, "hand_learn.json")
+HRF = os.path.join(r"Z:\opt\raddad\data\kobot", "hand_rules.json")     # القواعد من الحسابين سوا (بيكتبها فيد الأساسي)
+LABEL2KEY = {"الكسر أ": "A", "الكسر ب": "B", "الصياد": "hunter", "الشبكة": "grid", "دونشيان": "donch"}
+_HL = [None, 0.0, set()]
+
+
+def hl_load():
+    if _HL[0] is None:
+        try:
+            with open(HLF, encoding="utf-8") as h:
+                _HL[0] = json.load(h)
+        except Exception:
+            _HL[0] = {"samples": []}
+        _HL[2] = {x["pos"] for x in _HL[0]["samples"]}
+    return _HL[0]
+
+
+def label_key(w):
+    if w in LABEL2KEY:
+        return LABEL2KEY[w]
+    try:
+        for k, v in (_units.BOTS if _units else {}).items():
+            if v.get("who") == w:
+                return k
+    except Exception:
+        pass
+    return None
+
+
+def hand_sample(j):
+    """سطر من السجل ← عيّنة إذا البوت فتحها وإنت سكّرتها"""
+    if not str(j.get("by", "")).startswith("إنت"):
+        return False
+    key = label_key(j.get("who"))
+    H = hl_load()
+    if not key or j.get("pos") in _HL[2]:
+        return False
+    buy = j.get("side") == "شراء"
+    R = None
+    try:
+        if j.get("sl_open"):
+            R = abs(mt5.order_calc_profit(mt5.ORDER_TYPE_BUY, j["sym"], j["lot"], j["open_px"], j["sl_open"]) or 0.0) or None
+    except Exception:
+        R = None
+    H["samples"].append(dict(pos=j["pos"], bot=key, sym=j["sym"], buy=buy, lot=j["lot"], open_px=j["open_px"], close_px=j["close_px"],
+                             close_t=j["close_t"], pl=j["pl"], mfe=j.get("mfe"), R=round(R, 2) if R else None))
+    H["samples"] = H["samples"][-300:]
+    _HL[2].add(j["pos"])
+    return True
+
+
+def hand_cycle(J):
+    """كل دقيقة: عيّنات جديدة من السجل، فحص «بعد 30 د»، والقواعد"""
+    if time.time() - _HL[1] < 60:
+        return
+    _HL[1] = time.time()
+    H = hl_load()
+    changed = any([hand_sample(j) for j in J])
+    now, off = time.time(), srv_off()
+    for x in H["samples"]:
+        if "after" in x:
+            continue
+        ct = datetime.fromisoformat(x["close_t"]).timestamp()
+        if now - ct < 1800:
+            continue
+        t = ct + 1800 + off                        # بعد 30 د بتوقيت السيرفر
+        try:
+            r = mt5.copy_rates_range(x["sym"], mt5.TIMEFRAME_M1, datetime.fromtimestamp(t - 120, timezone.utc), datetime.fromtimestamp(t + 60, timezone.utc))
+        except Exception:
+            r = None
+        if r is None or not len(r):
+            if now - ct > 3 * 86400:
+                x["after"] = None
+                changed = True
+            continue
+        hold = mt5.order_calc_profit(mt5.ORDER_TYPE_BUY if x["buy"] else mt5.ORDER_TYPE_SELL, x["sym"], x["lot"], x["open_px"], float(r[-1]["close"])) or 0.0
+        x["after"], x["good"] = round(hold, 2), hold < x["pl"]   # لو ضلّت مفتوحة 30 د كانت أسوأ ← تسكيرك كان صح
+        changed = True
+    if changed:
+        wjson(HLF, H)
+    if ACCT2:
+        return
+    S = list(H["samples"])                         # القواعد من الحسابين
+    try:
+        with open(os.path.join(D, "acct2", "hand_learn.json"), encoding="utf-8") as h:
+            S += json.load(h).get("samples", [])
+    except Exception:
+        pass
+    rules = {}
+    for k in {x["bot"] for x in S}:
+        mine = [x for x in S if x["bot"] == k]
+        pos_ = [x for x in mine if x["pl"] > 0 and x.get("R")]
+        judged = [x for x in pos_ if "after" in x and x["after"] is not None]
+        good = sorted(x["pl"] / x["R"] for x in judged if x.get("good"))
+        rec = dict(n=len(mine), n_win=len(pos_), n_judged=len(judged), n_good=len(good), tpR=None)
+        if len(good) >= 3 and len(good) >= 0.6 * len(judged):       # تسكيراتك الرابحة طلعت صح أغلب المرات ← البوت بيقلّدك
+            rec["tpR"] = round(max(0.5, good[len(good) // 2]), 2)
+        rules[k] = rec
+    wjson(HRF, dict(at=datetime.now(timezone.utc).isoformat(), rules=rules))
+
+
+_HRC = [0.0, {}]
+
+
+def hand_rules_now():
+    if time.time() - _HRC[0] > 30:
+        _HRC[0] = time.time()
+        try:
+            with open(HRF, encoding="utf-8") as h:
+                _HRC[1] = json.load(h).get("rules", {})
+        except Exception:
+            _HRC[1] = {}
+    return _HRC[1]
+
+
 def safe_journal(ps):
     try:
         track(ps)
-        return journal()[-80:]
+        J = journal()
+        try:
+            hand_cycle(J)
+        except Exception:
+            pass
+        return J[-80:]
     except Exception as e:
         return [dict(err=repr(e)[:150])]
 
@@ -1018,7 +1139,7 @@ def main():
                         ping_ms=v_ping, ping_mt5=round((ti.ping_last or 0) / 1000, 1), api_ms=api_ms,
                         pos=pos, orders=ords, today=hist[-60:], today_pl=tpl,
                         today_n=len(hist), news=v_news, cmd=last_cmd, ea=v_ea[0], ea_ver=v_ea[1], guard=v_ea[2], cfg=v_cfg, cfg_at=cfg_at, syms=v_syms,
-                        by_bot=by_bot, by_hand=hand, week=v_week, risk=v_risk, deposits=v_dep, journal=v_jr, loop_ms=round((time.time() - t0) * 1000), prof=dict(PROF), hist_dbg=_HD[1])
+                        by_bot=by_bot, by_hand=hand, hand_rules=hand_rules_now(), week=v_week, risk=v_risk, deposits=v_dep, journal=v_jr, loop_ms=round((time.time() - t0) * 1000), prof=dict(PROF), hist_dbg=_HD[1])
             wjson(LIVE, live)
             if time.time() - t0 > 5:
                 print(datetime.now().strftime("%H:%M:%S"), "🐢 دورة بطيئة", round(time.time() - t0, 1), "ث:", {k: v for k, v in PROF.items() if v >= 200}, flush=True)

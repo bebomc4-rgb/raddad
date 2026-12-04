@@ -397,6 +397,28 @@ class Runner:
         one = abs(mt5.order_calc_profit(mt5.ORDER_TYPE_BUY, s, LOT, tk.ask, tk.ask - d) or 0.0) if tk else 0.0
         return d * (MAX_LOSS_USD / one) if one > MAX_LOSS_USD else d
 
+    def hand_exit(self, p, s, info, tick):
+        """✋🧠 التعلّم من تسكيراتك: إذا إنت عادةً بتسكّر صفقات هالبوت عند +X R (وطلع تسكيرك صح بعد 30 د)، البوت بيسكّر هونيك.
+        القاعدة من hand_rules.json (فيد الأساسي بيحسبها من الحسابين، لازم 3 تسكيرات صح عالأقل)."""
+        hr = _j(r"Z:\opt\raddad\data\kobot\hand_rules.json", {}).get("rules", {}).get("B" if SB_B else "A") or {}
+        tpR = hr.get("tpR")
+        if not tpR:
+            return False
+        mm = self.meta.setdefault(p.ticket, {})
+        if "r0" not in mm:                                            # الخطر الأصلي ($) من الستوب الأول (إذا لسا ما تحرّك لفوق الدخول)
+            d = 1 if p.type == 0 else -1
+            if not p.sl or (p.sl - p.price_open) * d >= 0:
+                mm["r0"] = 0.0
+            else:
+                mm["r0"] = round(abs(mt5.order_calc_profit(mt5.ORDER_TYPE_BUY, s, p.volume, p.price_open, p.sl) or 0.0), 2)
+        r0 = mm.get("r0") or 0.0
+        if r0 <= 0 or p.profit < tpR * r0:
+            return False
+        if self.close_pos(p, info, tick, "hand"):
+            self.say(f"✋🧠 {s} {self.name}: سكّرت متلك عند {p.profit:+.2f}$ (+{p.profit / r0:.1f}R) — تعلّمتها من {hr.get('n_good')} تسكيرة إلك طلعت صح")
+            return True
+        return False
+
     def trail_sl(self, p, s, info, tick):
         """الوقف بيلحق السعر وبس لصالحك. جديد: هدف ربح، ونقطة تعادل (ما بتسكّر خسارة بعد ما تربح)، ولحاق أقرب بعد الربح."""
         a = self.atr_now(s)
@@ -404,6 +426,8 @@ class Runner:
             return False
         cfg = _scfg()
         buy = p.type == 0
+        if self.hand_exit(p, s, info, tick):                          # ✋🧠 بيسكّر متلك (تعلّمها من تسكيراتك)
+            return True
         if cfg.get("target_only"):                                    # 🧪 عالهدف بس: الستوب والهدف متل ما انفتحوا، بلا تحريك
             if not p.tp:
                 d0 = 1 if buy else -1
