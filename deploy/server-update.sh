@@ -28,7 +28,7 @@ main() {
   # بوت التداول: إذا تغيّر شي بـ trading/ منشغّل التركيب/التحديث بالخلفية (محدود بـ kobot.slice، والمجيب ما بيوقف)
   # إذا التعديل بس بملفات البايثون تبع البوت (trading/bot/*.py): نسخ سريع بلا ما يوقف MT5 — run-bots.sh بيعيد تشغيل البرامج لحالو بثواني
   if [ -f trading/setup.sh ] && echo "$CHANGED" | grep -q '^trading/'; then
-    if ! echo "$CHANGED" | grep '^trading/' | grep -qvE '^trading/(bot/[^/]+\.py|VERSION)$' && [ -d /opt/kobot/bot ]; then
+    if ! echo "$CHANGED" | grep '^trading/' | grep -qvE '^trading/(bot/[^/]+\.py|bot/__pycache__/.*|VERSION)$' && [ -d /opt/kobot/bot ]; then
       install -o raddad -g raddad -m 644 trading/bot/*.py /opt/kobot/bot/ && echo "[$(date -Is)] تحديث سريع للبوت (بلا إيقاف MT5)" >> /opt/raddad/data/kobot/setup.log
     else systemd-run --quiet --collect bash /opt/raddad/trading/setup.sh || true; fi
   fi

@@ -6,3 +6,4 @@ my-ai-keys.txt
 data/ 
 bin/
 RUN-ON-PHONE.txt
+__pycache__/
