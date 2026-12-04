@@ -99,14 +99,13 @@
         <div class="kpi"><span>ربح اليوم (مسكّر)</span><b id="tpl">—</b></div>
         <div class="kpi"><span>📊 نتيجة اليوم (المسكّر + العائم)</span><b id="netD">—</b></div>
         <div class="kpi"><span>📊 نتيجة آخر 7 أيام</span><b id="netW">—</b></div>
+        <div class="kpi"><span>🟢 ربح اليوم (الرابحة)</span><b id="winD">—</b></div>
+        <div class="kpi"><span>🔴 خسارة اليوم (الخاسرة)</span><b id="lossD">—</b></div>
+        <div class="kpi"><span>🟢 ربح آخر 7 أيام</span><b id="winW">—</b></div>
+        <div class="kpi"><span>🔴 خسارة آخر 7 أيام</span><b id="lossW">—</b></div>
         <div class="kpi"><span>📊 نتيجة الحساب من أول ما انفتح</span><b id="netA">—</b></div>
         <div class="kpi"><span>🛡 حد اليوم</span><b id="lim">—</b></div>
       </div>
-    </div>
-
-    <div class="card">
-      <div class="big">💰 الربح والخسارة (صفقات مسكّرة)</div>
-      <div class="scroll"><table id="sumsT"></table></div>
     </div>
 
     <div class="card">
@@ -424,7 +423,12 @@ function paint() {
   const nd = (L.today_pl ?? 0) + (L.profit ?? 0);
   $('netD').textContent = res(nd); $('netD').className = cls(nd);
   const nw = (L.week || []).reduce((t, r) => t + Object.entries(r).filter(([k]) => k !== 'day' && k !== 'n').reduce((a, [, v]) => a + v, 0), 0) + (L.profit || 0);
-  $('netW').textContent = res(nw); $('netW').className = cls(nw);
+  const nw2 = L.week_net != null ? L.week_net : nw;          // حساب جديد (أقل من أسبوع): من رأس المال
+  $('netW').textContent = res(nw2); $('netW').className = cls(nw2);
+  { const SM = L.sums || {}, put = (id, v, n) => { $(id).innerHTML = v == null ? '—' : money(v) + ` <span class="mut" style="font-size:.75em">(${n} صفقة)</span>`; $(id).className = cls(v); };
+    put('winD', SM.day?.win, SM.day?.nw); put('lossD', SM.day?.loss, SM.day?.nl); put('winW', SM.week?.win, SM.week?.nw); put('lossW', SM.week?.loss, SM.week?.nl);
+    // الشهري جاهز (L.sums.month) — منضيفو هون لما يطلبو صاحب البوت
+  }
   const na = L.deposits != null && L.equity != null ? L.equity - L.deposits : null;
   $('netA').textContent = na == null ? '—' : res(na) + ' من ' + usd(L.deposits); $('netA').className = cls(na);
   $('lim').textContent = R.lim ? money(R.pl) + ' / -' + R.lim + '$' : 'بلا حد'; $('lim').className = R.lim && R.pl < 0 ? (R.pl <= -R.lim * 0.7 ? 'bad' : '') : '';
@@ -460,9 +464,6 @@ function paint() {
     $('symSub').textContent = (L.shadow ? '👥 من سجل البوت (MT5 ما عم يعطي تاريخ هالحساب) • ' : '') + `${ks.length} عملة • ${ks.filter(k => SY[k].net > 0).length} رابحة و${ks.filter(k => SY[k].net <= 0).length} خاسرة`;
     $('symT').innerHTML = '<tr><th>العملة</th><th>صفقات</th><th>ربحت/خسرت</th><th>نسبة الربح</th><th>مجموع الربح</th><th>مجموع الخسارة</th><th>الصافي</th><th>مين</th></tr>' +
       (ks.map(k => { const r = SY[k]; return `<tr><td><b>${esc(k)}</b></td><td class="n">${r.n}</td><td class="n">${r.w} / ${r.l}</td><td class="n">${r.n ? Math.round(r.w / r.n * 100) : 0}%</td><td class="n ${cls(r.win)}">${money(r.win)}</td><td class="n ${cls(r.loss)}">${money(r.loss)}</td><td class="n ${cls(r.net)}"><b>${res(r.net)}</b></td><td class="mut">${Object.entries(r.by || {}).sort((a, b) => b[1] - a[1]).map(([w, v]) => esc(w) + ' ' + money(v)).join(' • ')}</td></tr>`; }).join('') || '<tr><td colspan="8" class="mut">لسا ما في صفقات مسكّرة</td></tr>'); }
-  { const SM = L.sums || {}, row = (lab, r) => r ? `<tr><td><b>${lab}</b></td><td class="n ${cls(r.win)}">${money(r.win)}<br><span class="mut">${r.nw} صفقة</span></td><td class="n ${cls(r.loss)}">${money(r.loss)}<br><span class="mut">${r.nl} صفقة</span></td><td class="n ${cls(r.net)}"><b>${res(r.net)}</b></td><td class="n">${r.n}</td></tr>` : '';
-    const SHOW_MONTH = false;   // الشهري جاهز (L.sums.month) — منفعّلو لما يطلبو صاحب البوت
-    $('sumsT').innerHTML = '<tr><th></th><th>🟢 الربح</th><th>🔴 الخسارة</th><th>الصافي</th><th>صفقات</th></tr>' + row('اليوم', SM.day) + row('آخر 7 أيام', SM.week) + (SHOW_MONTH ? row('آخر 30 يوم', SM.month) : ''); }
   for (const k of ['strats', 'b', 'hunter', 'grid', 'run', 'setup']) $(k).textContent = s[k] || '—';
   $('ulogs').innerHTML = (s.units || []).map(u => `<div class="card"><div class="big">${esc(u.label)}</div><pre>${esc((s.ulogs || {})[u.k] || '—')}</pre></div>`).join('');
   paintJr(); paintCmp(); paintCmp();

@@ -1176,6 +1176,19 @@ def pnl_sums():
     return out
 
 
+def young_net(a):
+    """حساب عمرو أقل من 7 أيام ورأس مالو معروف ← نتيجة الأسبوع = الإيكويتي − رأس المال (أدق من سجل الظل)"""
+    try:
+        cap = capital(a.login)
+        with open(ACCTF, encoding="utf-8") as h:
+            d = json.load(h)
+        if cap is None or d.get("login") != a.login or time.time() - datetime.fromisoformat(d["at"]).timestamp() > 7 * 86400:
+            return None
+        return round(a.equity - cap, 2)
+    except Exception:
+        return None
+
+
 def no_history():
     return bool(_HD[1]) and _HD[1].get("all") == 0
 
@@ -1318,7 +1331,7 @@ def main():
                         ping_ms=v_ping, ping_mt5=round((ti.ping_last or 0) / 1000, 1), api_ms=api_ms,
                         pos=pos, orders=ords, today=hist[-60:], today_pl=tpl,
                         today_n=len(hist), news=v_news, cmd=last_cmd, ea=v_ea[0], ea_ver=v_ea[1], guard=v_ea[2], cfg=v_cfg, cfg_at=cfg_at, syms=v_syms,
-                        by_bot=by_bot, by_hand=hand, hand_rules=hand_rules_now(), basket=_BK.get("last"), sym_stats=SYMW[1], shadow=bool(SH_), sums=pnl_sums(), week=v_week, risk=v_risk, deposits=v_dep, journal=v_jr, loop_ms=round((time.time() - t0) * 1000), prof=dict(PROF), hist_dbg=_HD[1])
+                        by_bot=by_bot, by_hand=hand, hand_rules=hand_rules_now(), basket=_BK.get("last"), sym_stats=SYMW[1], shadow=bool(SH_), sums=pnl_sums(), week_net=young_net(a), week=v_week, risk=v_risk, deposits=v_dep, journal=v_jr, loop_ms=round((time.time() - t0) * 1000), prof=dict(PROF), hist_dbg=_HD[1])
             wjson(LIVE, live)
             if time.time() - t0 > 5:
                 print(datetime.now().strftime("%H:%M:%S"), "🐢 دورة بطيئة", round(time.time() - t0, 1), "ث:", {k: v for k, v in PROF.items() if v >= 200}, flush=True)
