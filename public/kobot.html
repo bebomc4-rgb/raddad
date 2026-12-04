@@ -42,6 +42,7 @@
   input.ltr { direction:ltr; text-align:left; }
   pre { white-space: pre-wrap; direction:ltr; text-align:left; font-size:12px; color:#c9d3e3; background:var(--card2); border-radius:10px; padding:10px; max-height:260px; overflow:auto; margin:6px 0 0; }
   .hide { display:none !important; }
+  .grid.g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .bots { display:grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap:10px; }
   .bot { background:var(--card2); border-radius:12px; padding:12px; border:1px solid var(--line); }
   .bot.is-on { border-color:#1f5134; }
@@ -92,18 +93,27 @@
     <div id="newsbar" class="newsbar hide"></div>
     <div id="limitbar" class="newsbar hide" style="background:#3a1f22;border-color:#7f1d1d;color:#fecaca"></div>
     <div class="card">
-      <div class="grid">
+      <div class="sub" style="margin:0 2px 4px"><b>📅 اليوم</b></div>
+      <div class="grid g3">
+        <div class="kpi"><span>🔴 الخسارة</span><b id="lossD">—</b></div>
+        <div class="kpi"><span>🟢 الربح</span><b id="winD">—</b></div>
+        <div class="kpi"><span>📊 الصافي (المسكّر + العائم)</span><b id="netD">—</b></div>
+      </div>
+      <div class="sub" style="margin:10px 2px 4px"><b>🗓 آخر 7 أيام</b></div>
+      <div class="grid g3">
+        <div class="kpi"><span>🔴 الخسارة</span><b id="lossW">—</b></div>
+        <div class="kpi"><span>🟢 الربح</span><b id="winW">—</b></div>
+        <div class="kpi"><span>📊 الصافي</span><b id="netW">—</b></div>
+      </div>
+      <div class="sub" style="margin:10px 2px 4px"><b>💼 الحساب</b></div>
+      <div class="grid g3">
         <div class="kpi"><span>الرصيد</span><b id="bal">—</b></div>
         <div class="kpi"><span>الإيكويتي</span><b id="eq">—</b></div>
         <div class="kpi"><span>العائم هلق</span><b id="fl">—</b></div>
+      </div>
+      <div class="grid g3" style="margin-top:8px">
         <div class="kpi"><span>ربح اليوم (مسكّر)</span><b id="tpl">—</b></div>
-        <div class="kpi"><span>📊 نتيجة اليوم (المسكّر + العائم)</span><b id="netD">—</b></div>
-        <div class="kpi"><span>📊 نتيجة آخر 7 أيام</span><b id="netW">—</b></div>
-        <div class="kpi"><span>🟢 ربح اليوم (الرابحة)</span><b id="winD">—</b></div>
-        <div class="kpi"><span>🔴 خسارة اليوم (الخاسرة)</span><b id="lossD">—</b></div>
-        <div class="kpi"><span>🟢 ربح آخر 7 أيام</span><b id="winW">—</b></div>
-        <div class="kpi"><span>🔴 خسارة آخر 7 أيام</span><b id="lossW">—</b></div>
-        <div class="kpi"><span>📊 نتيجة الحساب من أول ما انفتح</span><b id="netA">—</b></div>
+        <div class="kpi"><span>📊 من أول ما انفتح</span><b id="netA">—</b></div>
         <div class="kpi"><span>🛡 حد اليوم</span><b id="lim">—</b></div>
       </div>
     </div>
