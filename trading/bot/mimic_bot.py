@@ -256,7 +256,7 @@ def main():
                     continue
                 if news_block(s):
                     continue
-                if sp > 0.35 * M["tp"]:
+                if sp > 0.5 * M["tp"]:                                # ربحك المحسوب أصلاً بعد السبريد
                     if time.time() - said.get("sp:" + s, 0) > 1800:
                         said["sp:" + s] = time.time()
                         log(f"↔️ {s}: السبريد ({sp:.{info.digits}f}) كبير على هدفي ({M['tp']:.{info.digits}f}) — ما بفوت")
