@@ -86,7 +86,7 @@ export function onGroupMessage(sock, m, { downloadMediaMessage, silent, notifyOw
       return;
     }
     if (!m.message.imageMessage || !isActive()) return;
-    if (!groups().includes(jid) && !(await byName(sock, jid))) return;
+    if (!groups().includes(jid) && !(await byName(sock, jid))) { const md = meta.get(jid); if (md && !md.logged) { md.logged = 1; console.log(`[ws-group] skip photos of «${String(md.subject).slice(0, 40)}» (not the wholesale community)`); } return; }
     try {
       const j = await addImage(sock, m, downloadMediaMessage, silent);
       if (j.dup) { stats.dup++; console.log(`[ws-group] dup of ${String(j.name || j.id).slice(0, 60)}`); }

@@ -106,8 +106,7 @@ export async function start(tenantId, { pairPhone = null } = {}) {
     logger: makeSyncLogger(tenantId), // بس رسائل مزامنة جهات الاتصال (لنعرف ليش الواتس ما بيطبّق الحفظ)
     printQRInTerminal: false,
     markOnlineOnConnect: false,   // حتى يضل موبايلك يوصله إشعارات
-    syncFullHistory: !String(state.creds?.me?.id || '').startsWith('963938986875'), shouldSyncHistoryMessage: () => !String(state.creds?.me?.id || '').startsWith('963938986875'), // (5/12) رقم صاحب المتجر الشخصي (لمجموعة الجملة بس): ولا نسخة من محادثاتو
-    // (كان) syncFullHistory: true,        // لما تربط من جديد: الواتس بيبعت كل المحادثات القديمة (مشان نحفظ كل الأرقام)
+    syncFullHistory: true, // (5/12) رجّعناه لرقم صاحب المتجر كمان: بدونو Baileys بيفقد ربط الأرقام المخفية (LID)، ومنو منجيب آخر صور مجتمع الجملة        // لما تربط من جديد: الواتس بيبعت كل المحادثات القديمة (مشان نحفظ كل الأرقام)
     // (جرّبنا «macOS Desktop» مشان المحادثات القديمة: واتساب رفضو بخطأ 428. هاد يلي شغّال، ومع syncFullHistory بيجيب القديم)
     browser: Browsers?.ubuntu ? Browsers.ubuntu('Chrome') : ['Ubuntu', 'Chrome', '22.04.4'],
     ...(version ? { version } : {}),
@@ -243,6 +242,19 @@ export async function start(tenantId, { pairPhone = null } = {}) {
 
   // لما يرتبط الرقم، واتساب بيبعت آخر المحادثات: منتعلّم منها أسلوب صاحب المتجر
   sock.ev.on('messaging-history.set', async ({ messages, chats, contacts }) => {
+    // (5/12) صاحب المتجر: «جيب آخر صور المجموعة». أول ربط لرقمو: صور مجتمع الجملة من آخر 7 أيام (الأحدث أول، لحد 200) بتمرق على نفس الطريق (المكرر بيتخطّى)
+    try {
+      const selfPh = String(sock.user?.id || '').split(':')[0].split('@')[0];
+      if (selfPh === '963938986875') {
+        const now = Date.now() / 1000, tsOf = (m) => Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0);
+        const imgs = (messages || []).filter(m => /@g\.us$/.test(m.key?.remoteJid || '') && m.message?.imageMessage && now - tsOf(m) < 7 * 86400).sort((a, b) => tsOf(b) - tsOf(a)).slice(0, 200);
+        if (imgs.length) {
+          console.log(`[ws-group] history: ${imgs.length} group photo(s) from the last 7 days`);
+          const G = await import('../ko-wa-group.js'); const { downloadMediaMessage } = await lib(); const { sendFromPlatform } = await import('../notify.js');
+          for (const m of imgs) G.onGroupMessage(sock, m, { downloadMediaMessage, silent, notifyOwner: (to, t) => sendFromPlatform(to, t), selfOwner: true });
+        }
+      }
+    } catch (e) { console.error('[ws-group] history', e.message); }
     // نسخة واتساب ويب: كل المحادثات القديمة يلي بعتها واتساب
     try {
       const resolve = await mirrorResolver(tenantId, sock, [...(messages || []), ...(chats || []), ...(contacts || [])]);
