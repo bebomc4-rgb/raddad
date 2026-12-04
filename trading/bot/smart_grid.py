@@ -186,6 +186,46 @@ def learn():
         save_learn()
 
 
+# ===== 🧠 التعلّم من أخطاء كل البوتات (الحسابين): أيا عملة بأيا ساعة الدخلات بتطلع خضرا فوراً؟ =====
+_CL = [0.0, {}]
+
+
+def clean_table():
+    """من سجل كل البوتات: الدخلة «نضيفة» إذا ربحت ونزولها ما تعدّى نص أعلى ربحها (يعني طلعت خضرا بسرعة).
+    {(عملة، ساعة UTC): [نضيفة، كل]} و {(عملة، None): ...}. كل 10 د."""
+    if time.time() - _CL[0] < 600:
+        return _CL[1]
+    _CL[0] = time.time()
+    T = {}
+    for f in (r"Z:\opt\raddad\data\kobot\journal.json", r"Z:\opt\raddad\data\kobot\acct2\journal.json"):
+        for j in rj(f, []) or []:
+            try:
+                mfe, mae = j.get("mfe"), j.get("mae")
+                if mfe is None or mae is None:
+                    continue
+                h = int(j["open_t"][11:13])
+                ok = mfe > 0 and abs(mae) <= 0.5 * mfe
+                for k in ((j["sym"], h), (j["sym"], None)):
+                    r = T.setdefault(k, [0, 0])
+                    r[0] += 1 if ok else 0
+                    r[1] += 1
+            except Exception:
+                pass
+    _CL[1] = T
+    return T
+
+
+def entry_ok(sym):
+    """None = تمام، أو سبب الرفض"""
+    T = clean_table()
+    h = datetime.now(timezone.utc).hour
+    for k, lab in (((sym, h), f"الساعة {h}:00"), ((sym, None), "كل الأوقات")):
+        r = T.get(k)
+        if r and r[1] >= 6 and r[0] / r[1] < 0.4:
+            return f"من سجل كل البوتات: دخلات {sym} ({lab}) {r[0]}/{r[1]} بس طلعت خضرا فوراً"
+    return None
+
+
 def paused():
     now = time.time()
     return {s for s, v in learn_state()["sym"].items() if v.get("until", 0) > now}
@@ -465,6 +505,14 @@ def main():
                             mt5.order_send(dict(action=mt5.TRADE_ACTION_REMOVE, order=o.ticket))
                     ords = [o for o in mt5.orders_get(symbol=sym) or [] if MAGIC0 <= o.magic < MAGIC0 + 300]
 
+                for p in pos:                                        # 🛡 أول ما تتحرّك لصالحنا: الستوب عالدخول + سبريد (ما بتسكّر حمرا)
+                    d_ = 1 if p.type == 0 else -1
+                    now_px = tk.bid if d_ > 0 else tk.ask
+                    if (now_px - p.price_open) * d_ >= max(2 * sp, 0.35 * step):
+                        be = round(p.price_open + d_ * sp, dg)
+                        if not p.sl or (be - p.sl) * d_ > info.point:
+                            mt5.order_send(dict(action=mt5.TRADE_ACTION_SLTP, symbol=sym, position=p.ticket, sl=be, tp=p.tp, magic=p.magic))
+
                 # 3) الشبكة المتحرّكة مع الترند
                 if pos:
                     tr = 1 if pos[0].type == 0 else -1              # الشبكة المفتوحة بتكمّل باتجاهها
@@ -482,25 +530,37 @@ def main():
                             said[sym + "x"] = time.time()
                             log(f"🧠 {sym}: في شبكة تانية مفتوحة على نفس الرهان ({b_ if ex.get(b_, 0) * tr > 0 else q_}) — ما بفتح")
                         continue
-                typ = mt5.ORDER_TYPE_BUY_STOP if tr > 0 else mt5.ORDER_TYPE_SELL_STOP
-                if any(o.type != typ for o in ords):               # الترند انقلب ← منشيل الأوامر القديمة
+                if not pos:                                          # 🧠 من أخطاء الكل: هالعملة بهالساعة دخلاتها بتطلع حمرا ← ما منفتح
+                    why_ = entry_ok(sym)
+                    if why_:
+                        if ords:
+                            cancel(sym, mg)
+                        if time.time() - said.get(sym + "c", 0) > 1800:
+                            said[sym + "c"] = time.time()
+                            log(f"🧠 {sym}: {why_} — ما بفتح هلق")
+                        continue
+                # ⚡ ربح قليل ومتكرر: منشتري عالرجعة مع الترند (Buy Limit تحت السعر / Sell Limit فوقو) بسعر أحسن،
+                # هدف صغير لكل صفقة، والستوب بيصير عالدخول أول ما تتحرّك شوي لصالحنا (ما بترجع تصير حمرا)
+                typ = mt5.ORDER_TYPE_BUY_LIMIT if tr > 0 else mt5.ORDER_TYPE_SELL_LIMIT
+                if any(o.type != typ for o in ords):               # الترند انقلب أو أوامر قديمة (Stop) ← منشيلها
                     cancel(sym, mg)
                     ords = []
+                tp_d = max(3 * sp, 0.6 * step)
                 n_need = c["levels"] - len(pos)
                 ref = tk.ask if tr > 0 else tk.bid
-                if pos:                                              # المستوى الجاي بعد آخر صفقة
-                    last = max(p.price_open for p in pos) if tr > 0 else min(p.price_open for p in pos)
-                    ref = max(ref, last) if tr > 0 else min(ref, last)
-                want = [round(ref + tr * step * (k + 1), dg) for k in range(max(0, n_need))]
-                cur = sorted([o.price_open for o in ords], reverse=(tr < 0))
+                if pos:                                              # المستوى الجاي تحت أوطى صفقة (شراء) / فوق أعلى صفقة (بيع)
+                    last = min(p.price_open for p in pos) if tr > 0 else max(p.price_open for p in pos)
+                    ref = min(ref, last) if tr > 0 else max(ref, last)
+                want = [round(ref - tr * step * (k + 0.5 if not pos else k + 1), dg) for k in range(max(0, n_need))]
+                cur = sorted([o.price_open for o in ords], reverse=(tr > 0))
                 near = cur[0] if cur else None
-                drift = near is not None and (near - ref) * tr > step * 1.6   # السعر بعد عن الأوامر بعكس الاتجاه ← بتلحقو
+                drift = not pos and near is not None and (ref - near) * tr > step * 1.6   # السعر طلع مع الترند وبعّد ← الأوامر بتلحقو
                 if drift or len(cur) != len(want):
                     cancel(sym, mg)
                     put = 0
                     for px in want:
                         ok, r = send(dict(action=mt5.TRADE_ACTION_PENDING, symbol=sym, volume=lot, type=typ, price=px,
-                                          sl=round(px - tr * sl_d, dg), magic=mg, comment="KO grid", type_time=mt5.ORDER_TIME_GTC))
+                                          sl=round(px - tr * sl_d, dg), tp=round(px + tr * tp_d, dg), magic=mg, comment="KO grid", type_time=mt5.ORDER_TIME_GTC))
                         if not ok:
                             rc = getattr(r, "retcode", 0)
                             if rc == 10016:                          # «ستوب غلط»: الوسيط بدو مسافة أكبر ← منوسّعها لهالعملة
