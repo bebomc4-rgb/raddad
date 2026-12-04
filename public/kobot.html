@@ -359,7 +359,7 @@ function paint() {
   bots = s.bots;
   $('state').textContent = (ACC === 2 ? '🅱️ الحساب التاني — ' : '') + (s.off ? '⏸ البوتات واقفة (MT5 واللوحة شغّالين)' : age < 30 ? '🟢 شغّال' : '🟡 ' + (ACC === 2 ? 'لوحة الحساب التاني عم تشتغل...' : s.stage)) + (L.login ? ' — حساب ' + L.login + ' على ' + L.server : '');
   $('conn').textContent = L.connected ? '✅ متصل بالوسيط' : '❌ مو متصل'; $('conn').className = 'tag ' + (L.connected ? 'ok' : 'bad');
-  $('ea').textContent = L.ea ? '⚡ EA ' + (L.ea_ver || '') + ' + حارس الربح 🔒' : '🐢 التسكير السريع مو شغّال'; $('ea').className = 'tag ' + (L.ea ? 'ok' : 'bad');
+  $('ea').textContent = L.ea ? '⚡ EA ' + (L.ea_ver || '') + ' + حارس الربح 🔒' : L.guard ? '🔒 حارس الربح شغّال (كل 50ms)' : '🐢 حارس الربح مو شغّال'; $('ea').className = 'tag ' + (L.ea || L.guard ? 'ok' : 'bad');
   $('ping').textContent = '⚡ ' + (L.ping_ms != null ? L.ping_ms + ' ms' : '—');
   $('upd').textContent = L.at ? (age < 30 ? '🔄 قبل ' + Math.round(age) + ' ث' : '⚠️ آخر تحديث قبل ' + Math.round(age) + ' ث') : 'لسا ما في بيانات'; $('upd').className = 'tag ' + (age < 30 ? '' : 'bad');
   $('bal').textContent = usd(L.balance); $('eq').textContent = usd(L.equity);

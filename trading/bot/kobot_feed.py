@@ -77,6 +77,14 @@ def ea_alive():
         return False
 
 
+def guard_alive():
+    try:
+        with open(os.path.join(D, "guard_hb.txt")) as h:
+            return time.time() - int(h.read().strip() or 0) < 6
+    except Exception:
+        return False
+
+
 def ea_ver():
     try:
         with open(os.path.join(COMMON, "ko_hb.txt")) as h:
@@ -724,7 +732,7 @@ def main():
                         connected=bool(ti.connected), trade_allowed=bool(ti.trade_allowed),
                         ping_ms=tcp_ping(), ping_mt5=round((ti.ping_last or 0) / 1000, 1), api_ms=api_ms,
                         pos=pos, orders=ords, today=hist[-60:], today_pl=round(sum(h["pl"] for h in hist), 2),
-                        today_n=len(hist), news=news(), cmd=last_cmd, ea=ea_alive(), ea_ver=ea_ver(), cfg=cfg_now(), cfg_at=cfg_at, syms=symbols(),
+                        today_n=len(hist), news=news(), cmd=last_cmd, ea=ea_alive(), ea_ver=ea_ver(), guard=guard_alive(), cfg=cfg_now(), cfg_at=cfg_at, syms=symbols(),
                         by_bot=by_bot, week=week(), risk=safe_guard(a), journal=safe_journal(mt5.positions_get() or []), loop_ms=round((time.time() - t0) * 1000))
             wjson(LIVE, live)
         except Exception as e:
