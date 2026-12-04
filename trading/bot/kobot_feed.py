@@ -717,6 +717,26 @@ def deposits():
     return _NET[1]
 
 
+FASTF = os.path.join(D, "fast.json")
+_FAST = [0.0]
+
+
+def fast_write():
+    """📡 مباشر: الرصيد والعائم والصفقات المفتوحة كل ربع ثانية (اللوحة بتقراها كل ثانية). خفيف: حسابين بس ما في تاريخ."""
+    if time.time() - _FAST[0] < 0.25:
+        return
+    _FAST[0] = time.time()
+    a = mt5.account_info()
+    ps = mt5.positions_get()
+    if a is None or ps is None:
+        return
+    wjson(FASTF, dict(at=datetime.now(timezone.utc).isoformat(), balance=a.balance, equity=a.equity, profit=round(a.profit, 2),
+                      margin=a.margin, free=a.margin_free,
+                      pos=[dict(t=p.ticket, sym=p.symbol, who=who(p.magic), side="شراء" if p.type == 0 else "بيع", lot=p.volume,
+                                open=p.price_open, cur=p.price_current, sl=p.sl, tp=p.tp, pl=round(p.profit + p.swap, 2),
+                                since=utc_iso(p.time)) for p in ps]))
+
+
 def safe_guard(a):
     try:
         return day_guard(a)
@@ -778,6 +798,10 @@ def main():
                 pass
         end, snap = t0 + 2, 0.0               # ننطر لحد ثانيتين، بس أمر اللوحة بيتنفّذ فوراً (كل 50ms منشيّك)
         while time.time() < end and not (ready and has_cmd()):
+            try:
+                fast_write()
+            except Exception:
+                pass
             time.sleep(0.05)
 
 

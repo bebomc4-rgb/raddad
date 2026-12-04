@@ -637,6 +637,27 @@ const setA2 = m => api('/api/kobot/acct2-mode', { mode: m }).then(() => { say(m 
 $('mSame').onclick = () => setA2('same'); $('mTarget').onclick = () => setA2('target');
 $('mBots').onclick = () => setMode('bots'); $('mCopy').onclick = () => setMode('copy');
 $('copySw').onclick = async () => { try { const r = await api('/api/kobot/copy-login', { on: !S?.copy?.on }); say(r.on ? '✅ النسخ رجع يشتغل.' : '⏸ وقّفت النسخ (الصفقات المنسوخة المفتوحة بتضل بوقفها).', true, 'msg3'); load(); } catch (e) { say(e.message, false, 'msg3'); } };
+// 📡 مباشر: كل ثانية الرصيد والعائم والصفقات المفتوحة (خفيف، من /api/kobot/fast)
+let fastBusy = false;
+async function liveTick() {
+  if (fastBusy || document.hidden || !S) return; fastBusy = true;
+  try {
+    const F = await api('/api/kobot/fast?acct=' + ACC);
+    if (F && F.at && (Date.now() - new Date(F.at)) < 15000) {
+      $('bal').textContent = usd(F.balance); $('eq').textContent = usd(F.equity);
+      $('fl').textContent = money(F.profit); $('fl').className = cls(F.profit);
+      const R = S.live?.risk || {};
+      if (R.start != null) { const nd = F.equity - R.start; $('netD').textContent = money(nd); $('netD').className = cls(nd); }
+      const pos = F.pos || [];
+      $('nPos').textContent = $('nPos2').textContent = '(' + pos.length + ')'; $('nPosT').textContent = pos.length ? '(' + pos.length + ')' : '';
+      $('posMini').innerHTML = posRows(pos, true); $('pos').innerHTML = posRows(pos, false);
+      document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => { b.disabled = true; b.textContent = '...'; cmd('close_ticket', { t: b.dataset.close }); });
+      $('upd').textContent = '📡 مباشر'; $('upd').className = 'tag ok';
+    }
+  } catch {}
+  fastBusy = false;
+}
+setInterval(liveTick, 1000);
 let tick = 0;
 load(); setInterval(() => { tick++; if (fastN > 0 || tick % 3 === 0) { fastN = Math.max(0, fastN - 1); if (!document.hidden) load(); } }, 1000);
 </script>

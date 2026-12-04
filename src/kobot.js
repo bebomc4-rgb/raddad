@@ -253,3 +253,11 @@ router.post('/api/kobot/acct2-mode', ctx => {
   fs.writeFileSync(path.join(D, 'acct2', 'override.json'), JSON.stringify({ mode, at: new Date().toISOString() }));
   return { ok: true, mode };
 });
+
+
+// 📡 مباشر: الرصيد والعائم والصفقات المفتوحة (kobot_feed بيكتبها كل ربع ثانية). خفيفة لتنطلب كل ثانية
+router.get('/api/kobot/fast', ctx => {
+  sup(ctx);
+  const two = String(ctx.query?.acct || ctx.url?.searchParams?.get?.('acct') || '') === '2';
+  try { return JSON.parse(fs.readFileSync(path.join(D, two ? 'acct2' : '', 'fast.json'), 'utf8')); } catch { return { at: null }; }
+});
