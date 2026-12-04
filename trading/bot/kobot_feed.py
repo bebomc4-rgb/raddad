@@ -1147,6 +1147,35 @@ def shadow(a, ps):
     _SH["bal"] = a.balance
 
 
+_PS = [0.0, None]
+
+
+def pnl_sums():
+    """💰 الربح والخسارة والصافي (صفقات مسكّرة): اليوم (من نص ليل دمشق)، آخر 7 أيام، وآخر 30 يوم (للشهري لاحقاً). كل دقيقة."""
+    if time.time() - _PS[0] < 60 and _PS[1] is not None:
+        return _PS[1]
+    _PS[0] = time.time()
+    now = time.time()
+    rows = []                                      # (وقت UTC، ربح)
+    if no_history():
+        rows = [(datetime.fromisoformat(x["close_t"]).timestamp(), x["pl"]) for x in (_SH["list"] or [])]
+    else:
+        try:
+            off = srv_off()
+            ds = mt5.history_deals_get(datetime.fromtimestamp(now - 31 * 86400, timezone.utc), datetime.fromtimestamp(now + off + 120, timezone.utc)) or []
+            rows = [(d.time - off, d.profit + d.commission + d.swap) for d in ds if d.entry in (1, 3) and d.type in (0, 1)]
+        except Exception:
+            rows = []
+    dam0 = (int(now) + DAM) // 86400 * 86400 - DAM
+    out = {}
+    for k, t0 in (("day", dam0), ("week", now - 7 * 86400), ("month", now - 30 * 86400)):
+        xs = [pl for t, pl in rows if t >= t0]
+        w, l = sum(x for x in xs if x > 0), sum(x for x in xs if x < 0)
+        out[k] = dict(win=round(w, 2), loss=round(l, 2), net=round(w + l, 2), n=len(xs), nw=sum(1 for x in xs if x > 0), nl=sum(1 for x in xs if x < 0))
+    _PS[1] = out
+    return out
+
+
 def no_history():
     return bool(_HD[1]) and _HD[1].get("all") == 0
 
@@ -1289,7 +1318,7 @@ def main():
                         ping_ms=v_ping, ping_mt5=round((ti.ping_last or 0) / 1000, 1), api_ms=api_ms,
                         pos=pos, orders=ords, today=hist[-60:], today_pl=tpl,
                         today_n=len(hist), news=v_news, cmd=last_cmd, ea=v_ea[0], ea_ver=v_ea[1], guard=v_ea[2], cfg=v_cfg, cfg_at=cfg_at, syms=v_syms,
-                        by_bot=by_bot, by_hand=hand, hand_rules=hand_rules_now(), basket=_BK.get("last"), sym_stats=SYMW[1], shadow=bool(SH_), week=v_week, risk=v_risk, deposits=v_dep, journal=v_jr, loop_ms=round((time.time() - t0) * 1000), prof=dict(PROF), hist_dbg=_HD[1])
+                        by_bot=by_bot, by_hand=hand, hand_rules=hand_rules_now(), basket=_BK.get("last"), sym_stats=SYMW[1], shadow=bool(SH_), sums=pnl_sums(), week=v_week, risk=v_risk, deposits=v_dep, journal=v_jr, loop_ms=round((time.time() - t0) * 1000), prof=dict(PROF), hist_dbg=_HD[1])
             wjson(LIVE, live)
             if time.time() - t0 > 5:
                 print(datetime.now().strftime("%H:%M:%S"), "🐢 دورة بطيئة", round(time.time() - t0, 1), "ث:", {k: v for k, v in PROF.items() if v >= 200}, flush=True)
