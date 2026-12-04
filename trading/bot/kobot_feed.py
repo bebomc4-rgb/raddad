@@ -509,6 +509,152 @@ def master_snap():
                                   magic=o.magic, ts=o.time_setup - off) for o in os_ if o.type in (2, 3, 4, 5)]))
 
 
+# ===== 📒 سجل الصفقات: كل صفقة من فتحها لتسكيرها (أعلى ربح، الستوب، مين سكّرها، التأخير، الانزلاق) =====
+JF, TRF = os.path.join(D, "journal.json"), os.path.join(D, "track.json")
+REASON = {0: "إنت (كمبيوتر)", 1: "إنت (موبايل)", 2: "إنت (ويب)", 3: "البوت", 4: "🛑 الستوب", 5: "🎯 الهدف", 6: "Stop Out (الهامش)", 7: "تبييت", 8: "تبييت", 9: "تغيير رمز"}
+_TR = [None, 0.0]       # تتبّع الصفقات المفتوحة: {ticket: {"sl": [[utc, sl]...], "pk": ربح, "pkt": utc}}
+_JR = [None, 0.0]
+
+
+def track(ps):
+    """كل دورة: الستوب (كل ما تغيّر) وأعلى ربح لكل صفقة مفتوحة."""
+    if _TR[0] is None:
+        try:
+            with open(TRF, encoding="utf-8") as h:
+                _TR[0] = json.load(h)
+        except Exception:
+            _TR[0] = {}
+    T, now = _TR[0], time.time()
+    for p in ps:
+        k = str(p.ticket)
+        e = T.setdefault(k, dict(sl=[], pk=p.profit, pkt=now, mn=p.profit))
+        if not e["sl"] or abs(e["sl"][-1][1] - p.sl) > 1e-9:
+            e["sl"].append([round(now), p.sl])
+            e["sl"] = e["sl"][-40:]
+        if p.profit > e["pk"]:
+            e["pk"], e["pkt"], e["slpk"] = p.profit, now, p.sl
+        e["mn"] = min(e.get("mn", p.profit), p.profit)
+    if now - _TR[1] > 30:
+        _TR[1] = now
+        live = {str(p.ticket) for p in ps}
+        for k in [k for k, e in T.items() if k not in live and now - e.get("pkt", now) > 3 * 86400]:
+            T.pop(k, None)
+        wjson(TRF, T)
+
+
+def _extreme(sym, buy, t_open, t_close):
+    """أعلى وأسوأ سعر بين الفتح والتسكير (تيكات لحد 3 ساعات، وإلا شموع M1). الأوقات بتوقيت السيرفر."""
+    f, t = datetime.fromtimestamp(t_open, timezone.utc), datetime.fromtimestamp(t_close + 1, timezone.utc)
+    try:
+        if t_close - t_open <= 3 * 3600:
+            tk = mt5.copy_ticks_range(sym, f, t, mt5.COPY_TICKS_INFO)
+            if tk is not None and len(tk):
+                px = tk["bid"] if buy else tk["ask"]
+                px = px[px > 0]
+                if len(px):
+                    i_best = int(px.argmax() if buy else px.argmin())
+                    best, worst = float(px.max() if buy else px.min()), float(px.min() if buy else px.max())
+                    tt = tk["time"][tk["bid" if buy else "ask"] > 0]
+                    return best, worst, int(tt[i_best])
+        r = mt5.copy_rates_range(sym, mt5.TIMEFRAME_M1, f, t)
+        if r is not None and len(r):
+            i_best = int(r["high"].argmax() if buy else r["low"].argmin())
+            return (float(r["high"].max()) if buy else float(r["low"].min()), float(r["low"].min()) if buy else float(r["high"].max()),
+                    int(r["time"][i_best]))
+    except Exception:
+        pass
+    return None, None, None
+
+
+def journal():
+    """كل 20 ث: الصفقات يلي تسكّرت (آخر يومين) ← سطر لكل وحدة. محفوظ بـ journal.json (آخر 400)."""
+    if _JR[0] is None:
+        try:
+            with open(JF, encoding="utf-8") as h:
+                _JR[0] = json.load(h)
+        except Exception:
+            _JR[0] = []
+    J = _JR[0]
+    if time.time() - _JR[1] < 20:
+        return J
+    _JR[1] = time.time()
+    have = {j["pos"] for j in J}
+    now = datetime.now(timezone.utc)
+    ds = mt5.history_deals_get(datetime.fromtimestamp(now.timestamp() - 2 * 86400, timezone.utc), datetime.fromtimestamp(now.timestamp() + 86400, timezone.utc)) or []
+    by = {}
+    for d in ds:
+        if d.type in (0, 1):
+            by.setdefault(d.position_id, []).append(d)
+    off, T, added = srv_off(), (_TR[0] or {}), 0
+    for pid, dl in by.items():
+        if pid in have:
+            continue
+        op = [d for d in dl if d.entry == 0]
+        cl = [d for d in dl if d.entry in (1, 3)]
+        if not op or not cl or sum(d.volume for d in cl) + 1e-9 < sum(d.volume for d in op):
+            continue                                     # لسا مفتوحة (أو تسكّر قسم منها)
+        o, c = op[0], cl[-1]
+        buy = o.type == 0
+        pl = round(sum(d.profit + d.commission + d.swap for d in cl) + o.commission, 2)
+        best, worst, tbest = _extreme(o.symbol, buy, o.time, c.time)
+        calc = lambda px: round(mt5.order_calc_profit(mt5.ORDER_TYPE_BUY if buy else mt5.ORDER_TYPE_SELL, o.symbol, o.volume, o.price, px) or 0.0, 2) if px else None
+        mfe, mae = calc(best), calc(worst)
+        tr = T.get(str(pid), {})
+        sl_hist = tr.get("sl", [])
+        sl_close = sl_hist[-1][1] if sl_hist else None
+        cmd_ms = cmd_t = None
+        try:
+            ho = mt5.history_orders_get(ticket=c.order)
+            if ho:
+                cmd_t = ho[0].time_setup_msc / 1000 - off
+                cmd_ms = ho[0].time_done_msc - ho[0].time_setup_msc
+        except Exception:
+            pass
+        info = mt5.symbol_info(o.symbol)
+        dg = info.digits if info else 5
+        slip = None
+        if c.reason == 4 and sl_close:                   # ضرب الستوب: قديش انزلق عن سعر الستوب
+            slip = calc(c.price) - calc(sl_close) if calc(sl_close) is not None else None
+            slip = round(slip, 2) if slip is not None else None
+        sl_be = None
+        if sl_close:
+            sl_be = (sl_close >= o.price) if buy else (sl_close <= o.price)   # الستوب كان بالربح (فوق سعر الفتح)؟
+        why = ""
+        if pl < 0 and mfe is not None and mfe > max(3.0, abs(pl) * 0.5):
+            if c.reason == 4:
+                why = f"كانت رابحة {mfe:+.2f}$ ورجعت ضربت الستوب: الستوب وقت التسكير كان {'بالربح' if sl_be else 'بالخسارة (ما تحرّك لفوق سعر الفتح)'}"
+            elif c.reason == 3:
+                why = f"كانت رابحة {mfe:+.2f}$ وسكّرها البوت خسرانة"
+            else:
+                why = f"كانت رابحة {mfe:+.2f}$ وتسكّرت خسرانة ({REASON.get(c.reason, c.reason)})"
+        J.append(dict(pos=pid, sym=o.symbol, who=who(o.magic), side="شراء" if buy else "بيع", lot=o.volume,
+                      open_t=datetime.fromtimestamp(o.time_msc / 1000 - off, timezone.utc).isoformat(), open_px=round(o.price, dg),
+                      close_t=datetime.fromtimestamp(c.time_msc / 1000 - off, timezone.utc).isoformat(), close_px=round(c.price, dg),
+                      cmd_t=datetime.fromtimestamp(cmd_t, timezone.utc).isoformat() if cmd_t else None, cmd_ms=cmd_ms,
+                      by=REASON.get(c.reason, str(c.reason)), comment=c.comment, pl=pl, mfe=mfe, mae=mae,
+                      best_px=round(best, dg) if best else None,
+                      best_t=datetime.fromtimestamp(tbest - off, timezone.utc).isoformat() if tbest else None,
+                      sl_close=round(sl_close, dg) if sl_close else None, sl_moves=max(0, len(sl_hist) - 1),
+                      sl_open=round(sl_hist[0][1], dg) if sl_hist else None, slip=slip,
+                      dur=int(c.time - o.time), why=why))
+        added += 1
+        if added >= 40:                                  # ما منعلّق الحلقة (الباقي بالدورة الجاية)
+            break
+    if added:
+        J.sort(key=lambda j: j["close_t"])
+        del J[:-400]
+        wjson(JF, J)
+    return J
+
+
+def safe_journal(ps):
+    try:
+        track(ps)
+        return journal()[-80:]
+    except Exception as e:
+        return [dict(err=repr(e)[:150])]
+
+
 def safe_guard(a):
     try:
         return day_guard(a)
@@ -557,7 +703,7 @@ def main():
                         ping_ms=tcp_ping(), ping_mt5=round((ti.ping_last or 0) / 1000, 1), api_ms=api_ms,
                         pos=pos, orders=ords, today=hist[-60:], today_pl=round(sum(h["pl"] for h in hist), 2),
                         today_n=len(hist), news=news(), cmd=last_cmd, ea=ea_alive(), ea_ver=ea_ver(), cfg=cfg_now(), cfg_at=cfg_at, syms=symbols(),
-                        by_bot=by_bot, week=week(), risk=safe_guard(a), loop_ms=round((time.time() - t0) * 1000))
+                        by_bot=by_bot, week=week(), risk=safe_guard(a), journal=safe_journal(mt5.positions_get() or []), loop_ms=round((time.time() - t0) * 1000))
             wjson(LIVE, live)
         except Exception as e:
             try:

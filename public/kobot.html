@@ -56,6 +56,11 @@
   .newsbar { background:#3a2a0a; border:1px solid #6b4e12; color:#fde68a; border-radius:12px; padding:10px 12px; margin-bottom:12px; font-size:14px; }
   #msg { min-height: 20px; font-size: 14px; margin-top: 8px; }
   .twocol { display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
+  .jr { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin-bottom:8px; font-size:13px; }
+  .jr.badj { border-color:#7f1d1d; background:#1f1416; }
+  .jr .g { display:grid; grid-template-columns: repeat(auto-fit, minmax(150px,1fr)); gap:6px 12px; margin-top:6px; }
+  .jr .g div span { color:var(--mut); display:block; font-size:11px; }
+  .jr .why { margin-top:6px; color:#fca5a5; }
   @media (max-width: 560px) { .twocol { grid-template-columns: 1fr; } .kpi b { font-size:19px; } }
 </style>
 </head>
@@ -70,6 +75,7 @@
   <div class="tabs">
     <button data-t="home" class="act">🏠 الرئيسية</button>
     <button data-t="trades">📂 الصفقات <span id="nPosT"></span></button>
+    <button data-t="jr">📒 سجل الصفقات</button>
     <button data-t="news">📰 الأخبار</button>
     <button data-t="week">📊 الأرباح</button>
     <button data-t="cfg">⚙️ الإعدادات</button>
@@ -127,6 +133,19 @@
     <div class="card"><div class="big">📂 المفتوحة هلق <span class="mut" id="nPos2"></span></div><div class="scroll"><table id="pos"></table></div></div>
     <div class="card"><div class="big">⏳ الأوامر المعلّقة <span class="mut" id="nOrd"></span></div><div class="scroll"><table id="ord"></table></div></div>
     <div class="card"><div class="big">✅ صفقات اليوم <span class="mut" id="nDay"></span></div><div class="scroll"><table id="day"></table></div></div>
+  </section>
+
+  <!-- ===== سجل الصفقات ===== -->
+  <section id="t-jr" class="hide">
+    <div class="card">
+      <div class="big">📒 كل صفقة من الفتح للتسكير</div>
+      <div class="sub" id="jrSum"></div>
+      <div class="row" style="margin-top:8px">
+        <label class="row" style="margin:0;color:var(--fg)"><input type="checkbox" id="jrBad" style="width:auto"> بس يلي كانت رابحة وتسكّرت خسرانة ⚠️</label>
+        <select id="jrWho" style="width:auto"><option value="">كل البوتات</option><option>الكسر أ</option><option>الكسر ب</option><option>الصياد</option><option>يدوي</option></select>
+      </div>
+    </div>
+    <div id="jr"></div>
   </section>
 
   <!-- ===== الأخبار ===== -->
@@ -357,6 +376,7 @@ function paint() {
         used.map(c => `<td class="n ${cls(r[c])}">${r[c] != null ? money(r[c]) : '—'}</td>`).join('') + `<td class="n ${cls(t)}"><b>${money(t)}</b></td><td class="n">${r.n}</td></tr>`; }).join('') || '<tr><td colspan="7" class="mut">لسا ما في بيانات</td></tr>');
 
   for (const k of ['strats', 'b', 'hunter', 'run', 'setup']) $(k).textContent = s[k] || '—';
+  paintJr();
   if (s.memMB != null) $('ram').textContent = 'هلق: ' + (s.memAnonMB ?? s.memMB) + ' / ' + s.memMaxMB + ' MB • أعلى اليوم: ' + ((s.ram?.days || {})[Object.keys(s.ram?.days || {}).sort().pop()] ?? '—') + ' MB • ⚡ سرعة الرد من MT5 ' + (L.api_ms ?? '—') + ' ms';
   if (s.login) $('acct').textContent = '✅ محفوظ: حساب ' + s.login.login + ' على ' + s.login.server + '. إذا بدك تغيّرو اكتب من جديد.';
   // 📋 النسخ
@@ -376,6 +396,29 @@ function paint() {
     '<tr><th>اليوم</th><th>أعلى رام</th></tr>' + Object.keys(RD).sort().reverse().slice(0, 7).map(d => `<tr><td>${d}</td><td class="n">${RD[d]} MB</td></tr>`).join('');
   if (!cfg && L.cfg) { cfg = JSON.parse(JSON.stringify(L.cfg)); if (!$('t-cfg').classList.contains('hide')) paintCfg(); }
 }
+
+// 📒 سجل الصفقات
+const sec = n => n < 60 ? n + ' ث' : n < 3600 ? Math.floor(n / 60) + ' د ' + (n % 60) + ' ث' : Math.floor(n / 3600) + ' س ' + Math.floor(n % 3600 / 60) + ' د';
+const tms = s => s ? new Date(s).toLocaleTimeString('ar-SY', { timeZone: 'Asia/Damascus', hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ' ' + new Date(s).toLocaleDateString('ar-SY', { timeZone: 'Asia/Damascus', day: 'numeric', month: 'numeric' }) : '—';
+function paintJr() {
+  let J = (S?.live?.journal || []).filter(j => !j.err).slice().reverse();
+  const bad = J.filter(j => j.why);
+  $('jrSum').textContent = J.length ? `${J.length} صفقة بآخر يومين • ⚠️ ${bad.length} كانت رابحة وتسكّرت خسرانة (خسرت فيهن ${money(bad.reduce((a, j) => a + j.pl, 0))}، وكانوا واصلين لـ ${money(bad.reduce((a, j) => a + (j.mfe || 0), 0))})` : 'لسا ما في صفقات مسكّرة مسجّلة (بيتعبّى خلال دقيقة).';
+  if ($('jrBad').checked) J = J.filter(j => j.why);
+  if ($('jrWho').value) J = J.filter(j => j.who === $('jrWho').value);
+  $('jr').innerHTML = J.slice(0, 120).map(j => `<div class="jr ${j.why ? 'badj' : ''}">
+    <div class="row between"><b>${esc(j.sym)} • ${esc(j.side)} ${j.lot} • ${esc(j.who)}</b><b class="n ${cls(j.pl)}">${money(j.pl)}</b></div>
+    <div class="g">
+      <div><span>🟢 فتح</span>${tms(j.open_t)}<br>بسعر <b class="n">${j.open_px}</b></div>
+      <div><span>⬆️ أعلى ربح وصلو</span><b class="n ${cls(j.mfe)}">${money(j.mfe)}</b>${j.best_t ? '<br>' + tms(j.best_t) + ' • سعر <span class="n">' + j.best_px + '</span>' : ''}</div>
+      <div><span>⬇️ أسوأ شي</span><b class="n ${cls(j.mae)}">${money(j.mae)}</b></div>
+      <div><span>🛡 الستوب</span>${j.sl_open != null ? 'بالأول ' + j.sl_open + '<br>آخر شي ' + j.sl_close + ' • تحرّك ' + j.sl_moves + ' مرة' : '—'}</div>
+      <div><span>✋ أمر التسكير</span>${esc(j.by)}${j.cmd_t ? '<br>' + tms(j.cmd_t) : ''}${j.cmd_ms != null ? ' • نفّذ بـ ' + j.cmd_ms + ' ms' : ''}</div>
+      <div><span>🔴 تسكّرت فعلياً</span>${tms(j.close_t)}<br>بسعر <b class="n">${j.close_px}</b>${j.slip != null ? ' • انزلاق ' + money(j.slip) : ''}</div>
+      <div><span>⏱ المدة</span>${sec(j.dur)}</div>
+    </div>${j.why ? `<div class="why">⚠️ ${esc(j.why)}</div>` : ''}${j.comment ? `<div class="sub" style="margin-top:4px">ملاحظة الوسيط: ${esc(j.comment)}</div>` : ''}</div>`).join('') || '<div class="card mut">ما في شي</div>';
+}
+$('jrBad').onchange = paintJr; $('jrWho').onchange = paintJr;
 
 // الإعدادات
 function paintCfg() {
