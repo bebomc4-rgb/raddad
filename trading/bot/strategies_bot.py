@@ -445,7 +445,7 @@ class Runner:
                 new = None
                 if mv >= 1.0 * r0:
                     new = p.price_open + d0 * max(2 * sp0, 0.5 * mv)        # تحرّكت قد الستوب: منقفل نص الربح
-                elif mv >= 0.45 * r0:
+                elif mv >= 0.35 * r0:
                     new = p.price_open + d0 * 2 * sp0                        # تحرّكت نص الستوب: الستوب عالدخول
                 if new is not None:
                     new = round(new, info.digits)
