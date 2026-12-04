@@ -740,8 +740,38 @@ def safe_journal(ps):
 _NET = [0.0, None]
 
 
+CAPF = os.path.join(D, "capital.json")
+
+
+def capital(login):
+    """رأس مال الحساب يلي حدّدو صاحب البوت (capital.json: {"رقم الحساب": المبلغ}) — بيغلب على حساب الإيداعات"""
+    try:
+        with open(CAPF, encoding="utf-8") as h:
+            v = json.load(h).get(str(login))
+        return float(v) if v is not None else None
+    except Exception:
+        return None
+
+
+def first_day(login):
+    """الحساب انضاف اليوم (بتوقيت دمشق)؟"""
+    try:
+        with open(ACCTF, encoding="utf-8") as h:
+            d = json.load(h)
+        if d.get("login") != login:
+            return False
+        t = datetime.fromisoformat(d["at"]).timestamp()
+        return int((t + DAM) // 86400) == int((time.time() + DAM) // 86400)
+    except Exception:
+        return False
+
+
 def deposits():
     """مجموع الإيداعات/السحوبات من أول الحساب (deal type 2 = رصيد). كل 5 دقايق. صافي الربح = الإيكويتي − هالرقم."""
+    a0 = mt5.account_info()
+    cap = capital(a0.login) if a0 is not None else None
+    if cap is not None:
+        return cap
     if time.time() - _NET[0] > 300 or _NET[1] is None:
         _NET[0] = time.time()
         try:
@@ -795,6 +825,17 @@ def migrate():
         (al.get("boost") or {}).pop("donch:XAUUSD", None)          # كان 0.05 عالدهب (خسارة الستوب لحد 50$) ← 0.01
         wj("allowed_symbols.json", al)
         with open(mk, "w") as h:
+            h.write(datetime.now(timezone.utc).isoformat())
+    mk4 = os.path.join(D, "migr_cap_116679584.done")
+    if not os.path.exists(mk4):                    # صاحب البوت: الحساب 116679584 مصرياتو 3000$ ← الربح/الخسارة منها
+        try:
+            with open(CAPF, encoding="utf-8") as h:
+                c = json.load(h)
+        except Exception:
+            c = {}
+        c.setdefault("116679584", 3000.0)
+        wjson(CAPF, c)
+        with open(mk4, "w") as h:
             h.write(datetime.now(timezone.utc).isoformat())
     mk3 = os.path.join(D, "migr_newacct1.done")
     if not os.path.exists(mk3):                    # الأساسي انبدّل 5059750008 ← 116679584 قبل ما ينحفظ رقم الحساب: سجل القديم بيروح لـ old/
@@ -938,14 +979,19 @@ def main():
             v_cfg = cfg_now(); mark("cfg")
             v_syms = symbols(); mark("syms")
             v_week = week(); mark("week")
-            v_risk = safe_guard(a, round(sum(h['pl'] for h in hist), 2)); mark("risk")
+            tpl = round(sum(h['pl'] for h in hist), 2)
+            if not raw and _HD[1] and _HD[1].get("all") == 0:     # MT5 ما عم يعطي تاريخ: إذا الحساب انضاف اليوم ورأس مالو معروف ← المسكّر اليوم = الرصيد − رأس المال
+                cap_ = capital(a.login)
+                if cap_ is not None and first_day(a.login):
+                    tpl = round(a.balance - cap_, 2)
+            v_risk = safe_guard(a, tpl); mark("risk")
             v_dep = deposits(); mark("dep")
             v_jr = safe_journal(mt5.positions_get() or []); mark("journal")
             live = dict(at=datetime.now(timezone.utc).isoformat(), login=a.login, server=a.server, leverage=a.leverage, demo=a.trade_mode == 0, currency=a.currency,
                         balance=a.balance, equity=a.equity, profit=round(a.profit, 2), margin=a.margin, free=a.margin_free,
                         connected=bool(ti.connected), trade_allowed=bool(ti.trade_allowed),
                         ping_ms=v_ping, ping_mt5=round((ti.ping_last or 0) / 1000, 1), api_ms=api_ms,
-                        pos=pos, orders=ords, today=hist[-60:], today_pl=round(sum(h["pl"] for h in hist), 2),
+                        pos=pos, orders=ords, today=hist[-60:], today_pl=tpl,
                         today_n=len(hist), news=v_news, cmd=last_cmd, ea=v_ea[0], ea_ver=v_ea[1], guard=v_ea[2], cfg=v_cfg, cfg_at=cfg_at, syms=v_syms,
                         by_bot=by_bot, week=v_week, risk=v_risk, deposits=v_dep, journal=v_jr, loop_ms=round((time.time() - t0) * 1000), prof=dict(PROF), hist_dbg=_HD[1])
             wjson(LIVE, live)
