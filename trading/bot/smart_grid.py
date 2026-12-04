@@ -10,6 +10,12 @@
   • الحماية لكل شبكة (كل صفقاتها على العملة سوا): خسارة GRID_MAX_LOSS$ ← بتتسكّر كلها.
     قفل الربح: لما ربحها يوصل lock_from$ (متل باقي البوتات) ← ما بترجع تحت keep% من أعلى ربح.
     وكل صفقة إلها ستوب عند الوسيط (ما بتخسر أكتر من حصّتها من الحد) لو البوت وقف.
+  • 🧠 بتتعلّم من خسارتها (grid_learn.json، من تاريخ صفقاتها بـ MT5، بلا تسكيراتك اليدوية):
+    - كل خسارة على عملة ← دخولها بيصير أبعد (كسر أقوى) ×1.25، وكل ربح بيرجّعها شوي.
+    - 3 خسارات ورا بعض على عملة ← بتوقف عليها 2 س، وإذا رجعت خسرت 6 س، بعدين 24 س (وبتاخد العملة الجاية من المتعلّم).
+    - وضع «بعد الخبر» إذا خسّر على عملة (آخر 3) ← بيوقف عليها يومين.
+    - ساعة باليوم خسرانة (≥4 صفقات، صافي سالب، ربح أقل من 35%) ← ما بتفتح فيها.
+    - ما بتراهن نفس الرهان مرتين: إذا في شبكة مفتوحة شارية دولار (مثلاً EURUSD بيع)، ما بتفتح USDDKK شراء.
   • DEMO_ONLY: ما بتشتغل على حساب حقيقي.
   الإعدادات: grid_cfg.json (اللوحة)، وقفل الربح من straddle_cfg.json (lock_from_A / give_pct)."""
 import json
@@ -64,23 +70,133 @@ def cfg():
 _S = [0.0, []]
 
 
-def pick_syms(n):
-    if time.time() - _S[0] < 600 and _S[1]:
-        return _S[1]
-    _S[0] = time.time()
-    st = rj(STATS, {})
-    good = sorted([(s, v.get("test", 0)) for s, v in st.items() if isinstance(v, dict) and v.get("ok") and v.get("test", 0) > 0],
-                  key=lambda t: -t[1])
-    out = []
-    for s, _ in good:
-        if mt5.symbol_select(s, True) and mt5.symbol_info(s):
-            out.append(s)
-        if len(out) >= n:
-            break
+_G = [0.0, []]
+
+
+def pick_syms(n, skip=()):
+    if time.time() - _G[0] > 600 or not _G[1]:
+        _G[0] = time.time()
+        st = rj(STATS, {})
+        good = sorted([(s, v.get("test", 0)) for s, v in st.items() if isinstance(v, dict) and v.get("ok") and v.get("test", 0) > 0],
+                      key=lambda t: -t[1])
+        _G[1] = [s for s, _ in good[:30] if mt5.symbol_select(s, True) and mt5.symbol_info(s)]
+    out = [s for s in _G[1] if s not in skip][:n]
     if out != _S[1]:
-        log("🧠 من المتعلّم: الشبكة على " + (", ".join(out) or "ولا عملة لسا"))
+        log("🧠 من المتعلّم: الشبكة على " + (", ".join(out) or "ولا عملة لسا")
+            + (f" (موقوفة لأنها خسّرت: {', '.join(sorted(skip))})" if skip else ""))
     _S[1] = out
     return out
+
+
+# ===== 🧠 التعلّم من الخسارة =====
+LEARN = os.path.join(HERE, "grid_learn.json")
+_L = {"t": 0.0}
+LEARN_REASONS = (3, 4, 5)                               # البوت (قفل/حد)، الستوب، الهدف — مو تسكيراتك اليدوية
+
+
+def learn_state():
+    if "d" not in _L:
+        d = rj(LEARN, {})
+        d.setdefault("seen", [])
+        d.setdefault("sym", {})
+        d.setdefault("hours", {})
+        _L["d"] = d
+    return _L["d"]
+
+
+def save_learn():
+    d = learn_state()
+    d["seen"] = d["seen"][-600:]
+    try:
+        tmp = LEARN + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as h:
+            json.dump(d, h, ensure_ascii=False)
+        os.replace(tmp, LEARN)
+    except Exception:
+        pass
+
+
+def learn():
+    """كل دقيقة: الصفقات يلي تسكّرت ← دروس لكل عملة وساعة ووضع"""
+    if time.time() - _L["t"] < 60:
+        return
+    _L["t"] = time.time()
+    d = learn_state()
+    seen = set(d["seen"])
+    now = time.time()
+    try:
+        ds = mt5.history_deals_get(datetime.fromtimestamp(now - 3 * 86400, timezone.utc), datetime.fromtimestamp(now + 86400, timezone.utc)) or []
+    except Exception:
+        return
+    by = {}
+    for x in ds:
+        if MAGIC0 <= x.magic < MAGIC0 + 300 and x.type in (0, 1):
+            by.setdefault(x.position_id, []).append(x)
+    changed = False
+    for pid, dl in sorted(by.items(), key=lambda kv: max(x.time_msc for x in kv[1])):
+        if pid in seen:
+            continue
+        op = [x for x in dl if x.entry == 0]
+        cl = [x for x in dl if x.entry in (1, 3)]
+        if not op or not cl or sum(x.volume for x in cl) + 1e-9 < sum(x.volume for x in op):
+            continue                                           # لسا مفتوحة
+        seen.add(pid)
+        d["seen"].append(pid)
+        changed = True
+        o, last = op[0], cl[-1]
+        if last.reason not in LEARN_REASONS:
+            continue                                           # إنت سكّرتها بإيدك: ما منتعلّم منها
+        pl = round(sum(x.profit + x.swap + x.commission for x in cl) + o.commission, 2)
+        sym, news_mode = o.symbol, "news" in (o.comment or "")
+        S = d["sym"].setdefault(sym, dict(wide=1.0, streak=0, pauses=0, until=0, news=[], res=[]))
+        S["res"] = (S["res"] + [pl])[-10:]
+        if pl < 0:
+            S["streak"] += 1
+            S["wide"] = round(min(3.0, S["wide"] * 1.25), 3)
+            if S["streak"] >= 3:
+                hrs = (2, 6, 24)[min(S["pauses"], 2)]
+                S["until"], S["pauses"], S["streak"] = now + hrs * 3600, S["pauses"] + 1, 0
+                log(f"🧠 {sym}: 3 خسارات ورا بعض — وقّفتها {hrs} س (الدخول صار أبعد ×{S['wide']:.2f})")
+            else:
+                log(f"🧠 {sym}: خسرت {pl:+.2f}$ — الدخول الجاي أبعد ×{S['wide']:.2f} (خسارة {S['streak']} ورا بعض)")
+        else:
+            S["streak"] = 0
+            S["wide"] = round(max(1.0, S["wide"] * 0.9), 3)
+            if sum(S["res"][-5:]) > 0:
+                S["pauses"] = max(0, S["pauses"] - 1)          # رجعت تربح: العقوبة الجاية أخف
+        if news_mode:
+            S["news"] = (S["news"] + [pl])[-3:]
+            if len(S["news"]) >= 2 and sum(S["news"]) < 0:
+                S["news_off"] = now + 48 * 3600
+                log(f"🧠 {sym}: وضع «بعد الخبر» خسّر ({sum(S['news']):+.2f}$) — وقّفتو عليها يومين")
+        h = str((o.time // 3600) % 24)                         # ساعة السيرفر
+        H = d["hours"].setdefault(h, dict(n=0, w=0, net=0.0))
+        H["n"] += 1
+        H["w"] += 1 if pl > 0 else 0
+        H["net"] = round(H["net"] + pl, 2)
+    if changed:
+        save_learn()
+
+
+def paused():
+    now = time.time()
+    return {s for s, v in learn_state()["sym"].items() if v.get("until", 0) > now}
+
+
+def bad_hour(server_ts):
+    H = learn_state()["hours"].get(str((int(server_ts) // 3600) % 24))
+    return bool(H and H["n"] >= 4 and H["net"] < 0 and H["w"] / H["n"] < 0.35)
+
+
+def exposure(pos):
+    """كل عملة: +1 شاريها، −1 بايعها (من الشبكات المفتوحة)"""
+    ex = {}
+    for p in pos:
+        d = 1 if p.type == 0 else -1
+        b, q = p.symbol[:3], p.symbol[3:6]
+        ex[b] = ex.get(b, 0) + d
+        ex[q] = ex.get(q, 0) - d
+    return ex
 
 
 # ===== الأخبار =====
@@ -226,7 +342,9 @@ def main():
         t0 = time.time()
         try:
             c = cfg()
-            syms = pick_syms(c["syms"])
+            learn()
+            stop_syms = paused()
+            syms = pick_syms(c["syms"], stop_syms)
             mine_pos = [p for p in mt5.positions_get() or [] if MAGIC0 <= p.magic < MAGIC0 + 300]
             mine_ord = [o for o in mt5.orders_get() or [] if MAGIC0 <= o.magic < MAGIC0 + 300]
             active = set(syms) | {p.symbol for p in mine_pos} | {o.symbol for o in mine_ord}
@@ -273,6 +391,14 @@ def main():
 
                 if time.time() < back.get(sym, 0):                 # الوسيط رفض قبل شوي (سوق مسكّر…) ← منستنى
                     continue
+                L_ = learn_state()["sym"].get(sym, {})
+                if not pos and bad_hour(tk.time):                   # 🧠 ساعة خسرانة من تجربتها
+                    if ords:
+                        cancel(sym, mg)
+                    if time.time() - said.get(sym + "h", 0) > 3600:
+                        said[sym + "h"] = time.time()
+                        log(f"🧠 {sym}: هالساعة خسرانة من تجربتي — ما بفتح فيها")
+                    continue
                 tr, atr = trend_atr(sym)
                 if not atr:
                     continue
@@ -284,7 +410,7 @@ def main():
                         said[sym + "sp"] = time.time()
                         log(f"↔️ {sym}: السبريد عالي ({sp:.{info.digits}f}) — ما بحط أوامر هلق")
                     continue
-                step = max(atr * 0.5, (info.trade_stops_level + 5) * info.point) * wide.get(sym, 1.0)
+                step = max(atr * 0.5, (info.trade_stops_level + 5) * info.point) * wide.get(sym, 1.0) * L_.get("wide", 1.0)   # 🧠 بعد الخسارة: كسر أقوى
                 vs = info.volume_step or 0.01
                 lot = round(max(info.volume_min, round(c["lot"] / vs) * vs), 2)
                 pp = per_price(sym, lot)
@@ -294,7 +420,14 @@ def main():
                 dg = info.digits
 
                 # 2) وضع الكسر بعد الخبر: أمرين من الجهتين، أول واحد بيتفعّل بيلغي التاني
+                if ns == "after" and not pos and L_.get("news_off", 0) > time.time():
+                    ns = None                                        # 🧠 وضع بعد الخبر خسّر هون: منكمّل عادي
                 if ns == "after" and not pos:
+                    ex = exposure([p for p in mine_pos if p.symbol != sym])
+                    if ex.get(sym[:3], 0) or ex.get(sym[3:6], 0):         # 🧠 في شبكة مفتوحة على نفس العملة: ما منزيد رهان
+                        if ords:
+                            cancel(sym, mg)
+                        continue
                     want = {mt5.ORDER_TYPE_BUY_STOP: tk.ask + step, mt5.ORDER_TYPE_SELL_STOP: tk.bid - step}
                     have = {o.type for o in ords}
                     for typ, px in want.items():
@@ -324,6 +457,16 @@ def main():
                     if ords and not pos:
                         cancel(sym, mg)
                     continue
+                if not pos:                                          # 🧠 ما منراهن نفس الرهان مرتين (متل EURUSD بيع + USDDKK شراء = دولار مرتين)
+                    ex = exposure([p for p in mine_pos if p.symbol != sym])
+                    b_, q_ = sym[:3], sym[3:6]
+                    if ex.get(b_, 0) * tr > 0 or ex.get(q_, 0) * -tr > 0:
+                        if ords:
+                            cancel(sym, mg)
+                        if time.time() - said.get(sym + "x", 0) > 1800:
+                            said[sym + "x"] = time.time()
+                            log(f"🧠 {sym}: في شبكة تانية مفتوحة على نفس الرهان ({b_ if ex.get(b_, 0) * tr > 0 else q_}) — ما بفتح")
+                        continue
                 typ = mt5.ORDER_TYPE_BUY_STOP if tr > 0 else mt5.ORDER_TYPE_SELL_STOP
                 if any(o.type != typ for o in ords):               # الترند انقلب ← منشيل الأوامر القديمة
                     cancel(sym, mg)
