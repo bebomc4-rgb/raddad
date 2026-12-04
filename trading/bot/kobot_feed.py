@@ -7,6 +7,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import MetaTrader5 as mt5
+import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 D = r"Z:\opt\raddad\data\kobot"
@@ -191,12 +192,74 @@ def run_cmd(c):
     return r
 
 
+def place_manual(c, res):
+    a = mt5.account_info()
+    if a is None or a.trade_mode != mt5.ACCOUNT_TRADE_MODE_DEMO:   # DEMO_ONLY
+        res["err"] = ("demo", "الحساب مو تجريبي — الأوامر من اللوحة مقفولة")
+        return res
+    sym = str(c.get("sym") or "XAUUSD").upper()[:20]
+    mt5.symbol_select(sym, True)
+    info, tk = mt5.symbol_info(sym), mt5.symbol_info_tick(sym)
+    if not info or not tk:
+        res["err"] = ("sym", f"الرمز {sym} مو موجود")
+        return res
+    buy = c.get("side") == "buy"
+    px, tp, sl = (float(c.get(k) or 0) for k in ("px", "tp", "sl"))
+    vs = info.volume_step or 0.01
+    lot = round(min(5.0, max(info.volume_min, round(float(c.get("lot") or 0.01) / vs) * vs)), 2)
+    ref = tk.ask if buy else tk.bid
+    ent = px or ref
+    d = 1 if buy else -1
+    if tp and (tp - ent) * d <= 0:
+        res["err"] = ("tp", f"الهدف لازم يكون {'فوق' if buy else 'تحت'} سعر الدخول ({round(ent, info.digits)})")
+        return res
+    if sl and (ent - sl) * d <= 0:
+        res["err"] = ("sl", f"الستوب لازم يكون {'تحت' if buy else 'فوق'} سعر الدخول")
+        return res
+    dg = info.digits
+    if not px:
+        req = dict(action=mt5.TRADE_ACTION_DEAL, type=mt5.ORDER_TYPE_BUY if buy else mt5.ORDER_TYPE_SELL, price=ref, deviation=50)
+        kind = "فوري"
+    else:
+        if buy:
+            typ, kind = (mt5.ORDER_TYPE_BUY_LIMIT, "Buy Limit") if px < tk.ask else (mt5.ORDER_TYPE_BUY_STOP, "Buy Stop")
+        else:
+            typ, kind = (mt5.ORDER_TYPE_SELL_LIMIT, "Sell Limit") if px > tk.bid else (mt5.ORDER_TYPE_SELL_STOP, "Sell Stop")
+        req = dict(action=mt5.TRADE_ACTION_PENDING, type=typ, price=round(px, dg))
+    req.update(symbol=sym, volume=lot, sl=round(sl, dg) if sl else 0.0, tp=round(tp, dg) if tp else 0.0, magic=0,
+               comment="KO panel يدوي", type_time=mt5.ORDER_TIME_GTC)
+    r = None
+    for fill in ((mt5.ORDER_FILLING_RETURN,) if px else (mt5.ORDER_FILLING_FOK, mt5.ORDER_FILLING_IOC, mt5.ORDER_FILLING_RETURN)):
+        req["type_filling"] = fill
+        r = mt5.order_send(req)
+        if r is not None and r.retcode in (mt5.TRADE_RETCODE_DONE, mt5.TRADE_RETCODE_PLACED):
+            break
+        if r is None or r.retcode != 10030:
+            break
+    ok = r is not None and r.retcode in (mt5.TRADE_RETCODE_DONE, mt5.TRADE_RETCODE_PLACED)
+    res["closed"] = 1 if ok else 0
+    res["placed"] = dict(sym=sym, side="شراء" if buy else "بيع", kind=kind, lot=lot, px=round(px, dg) if px else round(ref, dg),
+                         tp=tp or None, sl=sl or None, ticket=getattr(r, "order", None) or getattr(r, "deal", None))
+    if not ok:
+        res["err"] = (getattr(r, "retcode", "none"), getattr(r, "comment", "") or str(mt5.last_error()))
+    print(datetime.now().strftime("%H:%M:%S"), f"✋ أمر من اللوحة: {res['placed']}", "✅" if ok else f"⚠️ {res.get('err')}", flush=True)
+    return res
+
+
 def _run_cmd(c):
     """c = {"do": ..., "bot": "A"/"B"/"hunter" (اختياري), "at": ms}. بس صفقات البوت (مو اليدوي)."""
     what, bot = c.get("do"), c.get("bot")
     res = {"_t0": time.time(), "do": what, "bot": bot, "by": c.get("by"), "id": c.get("id"), "at": datetime.now(timezone.utc).isoformat()}
     if c.get("at") and time.time() * 1000 - c["at"] > 10 * 60 * 1000:
         res["skipped"] = "قديم"          # أمر انبعت من أكتر من 10 دقايق (كان كلشي واقف) ← ما منفّذو
+        return res
+    if what == "place":                       # ✋ أمر يدوي من اللوحة: شراء/بيع بسعر محدّد (Limit/Stop لحالو) أو فوري، مع هدف وستوب
+        return place_manual(c, res)
+    if what == "cancel_order":                # إلغاء أمر معلّق بالرقم
+        r_ = mt5.order_send(dict(action=mt5.TRADE_ACTION_REMOVE, order=int(c.get("t") or 0)))
+        res["closed"] = 1 if r_ is not None and r_.retcode == mt5.TRADE_RETCODE_DONE else 0
+        if not res["closed"]:
+            res["err"] = (getattr(r_, "retcode", "none"), getattr(r_, "comment", ""))
         return res
     mine = lambda m: is_ko(m) and (bot is None or bot_of(m) == bot)
     if c.get("by") == "retry":               # إعادة المحاولة بتلغي أوامر البوتات الواقفة بس (مو بوت رجّعتو تشغّلو بعدين)
@@ -891,6 +954,99 @@ def hand_rules_now():
     return _HRC[1]
 
 
+MLF = os.path.join(D, "manual_learn.json")
+_ML = [None, 0.0, None]
+
+
+def man_feat(sym, open_iso):
+    """شو كان وضع السوق لحظة ما فتحت إنت: الترند، وين السعر من مدى آخر 15 دقيقة، لون آخر شمعة، الزخم"""
+    t = datetime.fromisoformat(open_iso).timestamp() + srv_off()
+    r = mt5.copy_rates_range(sym, mt5.TIMEFRAME_M1, datetime.fromtimestamp(t - 40 * 60, timezone.utc), datetime.fromtimestamp(t, timezone.utc))
+    if r is None or len(r) < 22:
+        return None
+    c, h, l, o = r["close"], r["high"], r["low"], r["open"]
+    atr = float(np.mean(h[-15:] - l[-15:])) or 1e-9
+    ema = c[0]
+    for x in c:
+        ema = ema + (x - ema) * 2 / 21
+    hi, lo = float(h[-15:].max()), float(l[-15:].min())
+    pos = (float(c[-1]) - lo) / max(1e-9, hi - lo)
+    return dict(tr=1 if c[-1] > ema else -1, pos=round(pos, 2), last=1 if c[-1] >= o[-1] else -1,
+                mom=round(float(c[-1] - c[-4]) / atr, 2))
+
+
+def man_cycle(J):
+    """✋ تعلّم من صفقاتك اليدوية: كل صفقة + وضع السوق لحظة الفتح، وبعدين شو بيميّز الرابحة عن الخاسرة"""
+    if time.time() - _ML[1] < 60:
+        return
+    _ML[1] = time.time()
+    if _ML[0] is None:
+        try:
+            with open(MLF, encoding="utf-8") as h_:
+                _ML[0] = json.load(h_)
+        except Exception:
+            _ML[0] = {"t": []}
+    T = _ML[0]["t"]
+    seen = {x["pos"] for x in T}
+    new = False
+    for j in J:
+        if j.get("who") != "يدوي" or j.get("err") or j.get("pos") in seen:
+            continue
+        try:
+            f = man_feat(j["sym"], j["open_t"])
+        except Exception:
+            f = None
+        T.append(dict(pos=j["pos"], sym=j["sym"], buy=j["side"] == "شراء", lot=j["lot"], open_t=j["open_t"], pl=j["pl"],
+                      mfe=j.get("mfe"), mae=j.get("mae"), dur=j.get("dur"), f=f))
+        seen.add(j["pos"])
+        new = True
+    if new:
+        _ML[0]["t"] = T[-1500:]
+        wjson(MLF, _ML[0])
+    if new or _ML[2] is None:
+        _ML[2] = man_summary(_ML[0]["t"])
+
+
+def man_summary(T):
+    def st(a):
+        if not a:
+            return None
+        n = len(a)
+        return dict(n=n, net=round(sum(x["pl"] for x in a), 2), wr=round(100 * sum(1 for x in a if x["pl"] > 0) / n),
+                    avg=round(sum(x["pl"] for x in a) / n, 2), dur=round(sum(x.get("dur") or 0 for x in a) / n))
+    W = [x for x in T if x["pl"] > 0]
+    cap = sorted(x["pl"] / x["mfe"] for x in W if (x.get("mfe") or 0) > 0)
+    F = [x for x in T if x.get("f")]
+    with_tr = [x for x in F if (x["f"]["tr"] > 0) == x["buy"]]
+    rows = {
+        "الكل": st(T), "الرابحة": st(W), "الخاسرة": st([x for x in T if x["pl"] <= 0]),
+        "شراء": st([x for x in T if x["buy"]]), "بيع": st([x for x in T if not x["buy"]]),
+        "سكّرتها ≤ 30 ث": st([x for x in T if (x.get("dur") or 0) <= 30]),
+        "30–90 ث": st([x for x in T if 30 < (x.get("dur") or 0) <= 90]),
+        "> 90 ث": st([x for x in T if (x.get("dur") or 0) > 90]),
+        "مع الترند": st(with_tr), "عكس الترند": st([x for x in F if x not in with_tr]),
+        "بعد شمعة بلونها": st([x for x in F if (x["f"]["last"] > 0) == x["buy"]]),
+        "بعد شمعة عكسها": st([x for x in F if (x["f"]["last"] > 0) != x["buy"]]),
+        "شريت تحت / بعت فوق (رجعة)": st([x for x in F if (x["buy"] and x["f"]["pos"] < 0.4) or (not x["buy"] and x["f"]["pos"] > 0.6)]),
+        "شريت فوق / بعت تحت (لحقت)": st([x for x in F if (x["buy"] and x["f"]["pos"] > 0.6) or (not x["buy"] and x["f"]["pos"] < 0.4)]),
+        "نزلت أكتر من 2× ربحها المعتاد": st([x for x in T if (x.get("mae") or 0) < -2 * max(1, abs(sum(y["pl"] for y in W) / max(1, len(W))))]),
+    }
+    tips = []
+    a, b = rows["سكّرتها ≤ 30 ث"], rows["> 90 ث"]
+    if a and b and a["n"] >= 5 and b["n"] >= 5 and a["avg"] > b["avg"]:
+        tips.append(f"صفقاتك السريعة (≤30 ث) أحسن: معدل {a['avg']:+.2f}$ ضد {b['avg']:+.2f}$ للي طوّلت فوق دقيقة ونص — إذا ما مشيت لصالحك بسرعة، سكّرها")
+    a, b = rows["شراء"], rows["بيع"]
+    if a and b and a["n"] >= 5 and b["n"] >= 5 and abs(a["avg"] - b["avg"]) > 3:
+        tips.append(f"{'الشراء' if a['avg'] > b['avg'] else 'البيع'} أحسن عندك ({a['avg']:+.2f}$ ضد {b['avg']:+.2f}$ بالصفقة)")
+    a, b = rows["مع الترند"], rows["عكس الترند"]
+    if a and b and a["n"] >= 5 and b["n"] >= 5:
+        tips.append(f"مع الترند: نجاح {a['wr']}% • عكسو: {b['wr']}%")
+    if cap:
+        tips.append(f"بتاخد بالنص {round(100 * cap[len(cap) // 2])}% من أعلى ربح بتوصلو الصفقة (البوت بيقلّد هالنسبة بقفل الربح)")
+    return dict(rows=rows, cap=round(cap[len(cap) // 2], 2) if cap else None, tips=tips, n=len(T),
+                last=[dict(t=x["open_t"][11:19], s="شراء" if x["buy"] else "بيع", lot=x["lot"], pl=x["pl"], mfe=x.get("mfe"), mae=x.get("mae"), dur=x.get("dur"), f=x.get("f")) for x in T[-30:]][::-1])
+
+
 def safe_journal(ps):
     try:
         track(ps)
@@ -899,6 +1055,10 @@ def safe_journal(ps):
             hand_cycle(J)
         except Exception:
             pass
+        try:
+            man_cycle(J)
+        except Exception as e_:
+            print("man_cycle", repr(e_)[:120], flush=True)
         return J[-80:]
     except Exception as e:
         return [dict(err=repr(e)[:150])]
@@ -1360,7 +1520,7 @@ def main():
                         ping_ms=v_ping, ping_mt5=round((ti.ping_last or 0) / 1000, 1), api_ms=api_ms,
                         pos=pos, orders=ords, today=hist[-60:], today_pl=tpl,
                         today_n=len(hist), news=v_news, cmd=last_cmd, ea=v_ea[0], ea_ver=v_ea[1], guard=v_ea[2], cfg=v_cfg, cfg_at=cfg_at, syms=v_syms,
-                        by_bot=by_bot, by_hand=hand, hand_rules=hand_rules_now(), basket=_BK.get("last"), sym_stats=SYMW[1], shadow=bool(SH_), sums=pnl_sums(), week_net=young_net(a), week=v_week, risk=v_risk, deposits=v_dep, journal=v_jr, loop_ms=round((time.time() - t0) * 1000), prof=dict(PROF), hist_dbg=_HD[1])
+                        by_bot=by_bot, by_hand=hand, hand_rules=hand_rules_now(), man=_ML[2], basket=_BK.get("last"), sym_stats=SYMW[1], shadow=bool(SH_), sums=pnl_sums(), week_net=young_net(a), week=v_week, risk=v_risk, deposits=v_dep, journal=v_jr, loop_ms=round((time.time() - t0) * 1000), prof=dict(PROF), hist_dbg=_HD[1])
             wjson(LIVE, live)
             if time.time() - t0 > 5:
                 print(datetime.now().strftime("%H:%M:%S"), "🐢 دورة بطيئة", round(time.time() - t0, 1), "ث:", {k: v for k, v in PROF.items() if v >= 200}, flush=True)

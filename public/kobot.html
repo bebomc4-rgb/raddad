@@ -149,6 +149,20 @@
 
   <!-- ===== الصفقات ===== -->
   <section id="t-trades" class="hide">
+    <div class="card">
+      <div class="big">✋ أمر يدوي</div>
+      <div class="sub">حط سعر الدخول والهدف (والستوب إذا بدك). سعر الدخول فاضي = بيفتح هلق. البوت بيختار لحالو Limit أو Stop حسب السعر.</div>
+      <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">
+        <select id="moSym" style="width:auto"><option>XAUUSD</option><option>EURUSD</option><option>GBPUSD</option><option>USDJPY</option><option>EURAUD</option><option>AUDUSD</option></select>
+        <select id="moSide" style="width:auto"><option value="buy">🟢 شراء</option><option value="sell">🔴 بيع</option></select>
+        <input id="moLot" type="number" step="0.01" min="0.01" max="5" value="0.10" style="width:90px" title="اللوت">
+        <input id="moPx" type="number" step="any" placeholder="سعر الدخول (فاضي = هلق)" style="width:170px">
+        <input id="moTp" type="number" step="any" placeholder="🎯 الهدف (سعر الإغلاق)" style="width:170px">
+        <input id="moSl" type="number" step="any" placeholder="🛑 الستوب (اختياري)" style="width:150px">
+        <button id="moGo" class="go">إرسال الأمر</button>
+      </div>
+      <div class="sub" id="moHint" style="margin-top:6px"></div>
+    </div>
     <div class="card"><div class="big">📂 المفتوحة هلق <span class="mut" id="nPos2"></span></div><div class="scroll"><table id="pos"></table></div></div>
     <div class="card"><div class="big">⏳ الأوامر المعلّقة <span class="mut" id="nOrd"></span></div><div class="scroll"><table id="ord"></table></div></div>
     <div class="card"><div class="big">✅ صفقات اليوم <span class="mut" id="nDay"></span></div><div class="scroll"><table id="day"></table></div></div>
@@ -156,6 +170,12 @@
 
   <!-- ===== سجل الصفقات ===== -->
   <section id="t-jr" class="hide">
+    <div class="card">
+      <div class="big">✋🧠 تعلّم من صفقاتك اليدوية</div>
+      <div class="sub" id="manTips">ناطر البيانات...</div>
+      <div class="scroll" style="margin-top:8px"><table id="manT"></table></div>
+      <details style="margin-top:8px"><summary>آخر 30 صفقة يدوية مع وضع السوق لحظة الفتح</summary><div class="scroll"><table id="manL"></table></div></details>
+    </div>
     <div class="card">
       <div class="big">📒 كل صفقة من الفتح للتسكير</div>
       <div class="sub" id="jrSum"></div>
@@ -351,6 +371,7 @@ document.querySelectorAll('[data-goto]').forEach(a => a.onclick = e => { e.preve
 
 function resTxt(C) {
   if (!C) return '⚠️ ما وصل رد من MT5 خلال 10 ثواني (يمكن عم يعيد تشغيل). جرّب كمان شوي.';
+  if (C.placed) { const P = C.placed; return (C.err ? '⚠️ ما انحط: ' + C.err.join(' ') + ' — ' : '✅ انحط: ') + `${P.kind} ${P.side} ${P.sym} ${P.lot} على ${P.px}` + (P.tp ? ` | هدف ${P.tp}` : '') + (P.sl ? ` | ستوب ${P.sl}` : ''); }
   return (C.err ? '⚠️ ' : '✅ ') + [C.closed != null ? 'سكّرت ' + C.closed : '', C.cancelled != null ? 'لغيت ' + C.cancelled + ' أمر' : '', C.left ? 'ضل ' + C.left : '', C.err ? 'سبب الرفض: ' + C.err.join(' ') : '', C.skipped ? 'ما تنفّذ (قديم)' : ''].filter(Boolean).join('، ')
     + (C.broker_ms != null ? ' — الوسيط أكّد الكل بـ ' + C.broker_ms + ' ms (البعت ' + C.send_ms + ' ms)' : (C.ms != null ? ' — بـ ' + C.ms + ' ms' : '')) + (C.via ? ' ' + C.via : '');
 }
@@ -443,8 +464,9 @@ function paint() {
   $('nOrd').textContent = '(' + ord.length + ')'; $('nDay').textContent = '(' + (L.today_n || 0) + ' — ' + money(L.today_pl) + ')';
   $('posMini').innerHTML = posRows(pos, true); $('pos').innerHTML = posRows(pos, false);
   document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => { b.disabled = true; b.textContent = '...'; cmd('close_ticket', { t: b.dataset.close }); });
-  $('ord').innerHTML = '<tr><th>العملة</th><th>البوت</th><th>النوع</th><th>اللوت</th><th>السعر</th></tr>' +
-    (ord.map(o => `<tr><td>${esc(o.sym)}</td><td>${esc(o.who)}</td><td>${ORD[o.type] || o.type}</td><td class="n">${o.lot}</td><td class="n">${o.price}</td></tr>`).join('') || '<tr><td colspan="5" class="mut">ما في أوامر</td></tr>');
+  $('ord').innerHTML = '<tr><th>العملة</th><th>البوت</th><th>النوع</th><th>اللوت</th><th>السعر</th><th></th></tr>' +
+    (ord.map(o => `<tr><td>${esc(o.sym)}</td><td>${esc(o.who)}</td><td>${ORD[o.type] || o.type}</td><td class="n">${o.lot}</td><td class="n">${o.price}</td><td>${o.who === 'يدوي' ? `<button data-cord="${o.t}">✖ إلغاء</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="mut">ما في أوامر</td></tr>');
+  document.querySelectorAll('[data-cord]').forEach(b => b.onclick = () => { b.disabled = true; cmd('cancel_order', { t: b.dataset.cord }); });
   $('day').innerHTML = '<tr><th>الوقت</th><th>العملة</th><th>البوت</th><th>اللوت</th><th>النتيجة</th></tr>' +
     (day.map(d => `<tr><td>${tm(d.at)}</td><td>${esc(d.sym)}</td><td>${esc(d.who)}</td><td class="n">${d.lot}</td><td class="n ${cls(d.pl)}">${money(d.pl)}</td></tr>`).join('') || '<tr><td colspan="5" class="mut">لسا ما في صفقات اليوم</td></tr>');
 
@@ -463,7 +485,7 @@ function paint() {
       (ks.map(k => { const r = SY[k]; return `<tr><td><b>${esc(k)}</b></td><td class="n">${r.n}</td><td class="n">${r.w} / ${r.l}</td><td class="n">${r.n ? Math.round(r.w / r.n * 100) : 0}%</td><td class="n ${cls(r.win)}">${money(r.win)}</td><td class="n ${cls(r.loss)}">${money(r.loss)}</td><td class="n ${cls(r.net)}"><b>${res(r.net)}</b></td><td class="mut">${Object.entries(r.by || {}).sort((a, b) => b[1] - a[1]).map(([w, v]) => esc(w) + ' ' + money(v)).join(' • ')}</td></tr>`; }).join('') || '<tr><td colspan="8" class="mut">لسا ما في صفقات مسكّرة</td></tr>'); }
   for (const k of ['strats', 'b', 'hunter', 'grid', 'run', 'setup']) $(k).textContent = s[k] || '—';
   $('ulogs').innerHTML = (s.units || []).map(u => `<div class="card"><div class="big">${esc(u.label)}</div><pre>${esc((s.ulogs || {})[u.k] || '—')}</pre></div>`).join('');
-  paintJr(); paintCmp();
+  paintJr(); paintCmp(); paintMan();
   if (s.memMB != null) $('ram').textContent = 'هلق: ' + (s.memAnonMB ?? s.memMB) + ' / ' + s.memMaxMB + ' MB • أعلى اليوم: ' + ((s.ram?.days || {})[Object.keys(s.ram?.days || {}).sort().pop()] ?? '—') + ' MB • ⚡ سرعة الرد من MT5 ' + (L.api_ms ?? '—') + ' ms';
   if (s.login) $('acct').textContent = '✅ محفوظ: حساب ' + s.login.login + ' على ' + s.login.server + '. إذا بدك تغيّرو اكتب من جديد.';
   // 📋 النسخ
@@ -503,6 +525,25 @@ function paint() {
 // 📒 سجل الصفقات
 const sec = n => n < 60 ? n + ' ث' : n < 3600 ? Math.floor(n / 60) + ' د ' + (n % 60) + ' ث' : Math.floor(n / 3600) + ' س ' + Math.floor(n % 3600 / 60) + ' د';
 const tms = s => s ? new Date(s).toLocaleTimeString('ar-SY', { timeZone: 'Asia/Damascus', hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ' ' + new Date(s).toLocaleDateString('ar-SY', { timeZone: 'Asia/Damascus', day: 'numeric', month: 'numeric' }) : '—';
+function paintMan() {
+  const M = S?.live?.man;
+  if (!M || !M.n) { $('manTips').textContent = 'لسا ما في صفقات يدوية مسجّلة بهالحساب (بيتحدّث كل دقيقة).'; $('manT').innerHTML = ''; $('manL').innerHTML = ''; return; }
+  $('manTips').innerHTML = `<b>${M.n}</b> صفقة يدوية` + (M.tips || []).map(t => '<br>• ' + esc(t)).join('');
+  $('manT').innerHTML = '<tr><th>الحالة</th><th>العدد</th><th>الصافي</th><th>النجاح</th><th>المعدل</th><th>المدة</th></tr>' +
+    Object.entries(M.rows || {}).filter(([, r]) => r).map(([k, r]) => `<tr><td>${esc(k)}</td><td class="n">${r.n}</td><td class="n ${cls(r.net)}">${money(r.net)}</td><td class="n">${r.wr}%</td><td class="n ${cls(r.avg)}">${money(r.avg)}</td><td class="n">${sec(r.dur)}</td></tr>`).join('');
+  const F = f => f ? `${f.tr > 0 ? '⬆️ ترند' : '⬇️ ترند'} • ${Math.round(f.pos * 100)}% من المدى • شمعة ${f.last > 0 ? '🟢' : '🔴'} • زخم ${f.mom}` : '—';
+  $('manL').innerHTML = '<tr><th>الوقت</th><th>النوع</th><th>اللوت</th><th>النتيجة</th><th>أعلى</th><th>أسوأ</th><th>المدة</th><th>السوق لحظة الفتح</th></tr>' +
+    (M.last || []).map(x => `<tr><td>${esc(x.t)}</td><td>${esc(x.s)}</td><td class="n">${x.lot}</td><td class="n ${cls(x.pl)}">${money(x.pl)}</td><td class="n">${money(x.mfe)}</td><td class="n">${money(x.mae)}</td><td class="n">${sec(x.dur)}</td><td>${F(x.f)}</td></tr>`).join('');
+}
+$('moGo').onclick = () => {
+  const side = $('moSide').value, sym = $('moSym').value, lot = +$('moLot').value, px = +$('moPx').value || 0, tp = +$('moTp').value || 0, sl = +$('moSl').value || 0;
+  if (!(lot > 0 && lot <= 5)) return say('اللوت لازم بين 0.01 و 5');
+  const txt = `${side === 'buy' ? '🟢 شراء' : '🔴 بيع'} ${sym} ${lot} ${px ? 'على ' + px : 'هلق بسعر السوق'}${tp ? ' | هدف ' + tp : ' | بلا هدف'}${sl ? ' | ستوب ' + sl : ' | بلا ستوب'} — بالحساب ${ACC === 2 ? '🅱️' : '🅰️'}`;
+  if (!confirm('تأكيد الأمر:\n' + txt)) return;
+  $('moHint').textContent = '⏳ ' + txt;
+  cmd('place', { sym, side, lot, px, tp, sl });
+};
+
 function paintJr() {
   let J = (S?.live?.journal || []).filter(j => !j.err).slice().reverse();
   const bad = J.filter(j => j.why), CJ = S?.copyJournal || {};

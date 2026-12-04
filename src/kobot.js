@@ -159,13 +159,17 @@ router.post('/api/kobot/config', async ctx => {
 router.post('/api/kobot/cmd', async ctx => {
   sup(ctx);
   const d = String(ctx.body.do || '');
-  need(['close_all', 'close_win', 'close_lose', 'cancel_orders', 'close_ticket', 'close_manual'].includes(d), 400, 'أمر مو معروف');
-  const t = d === 'close_ticket' ? String(ctx.body.t || '') : '';
-  need(d !== 'close_ticket' || /^\d{1,20}$/.test(t), 400, 'رقم الصفقة غلط');
+  need(['close_all', 'close_win', 'close_lose', 'cancel_orders', 'close_ticket', 'close_manual', 'place', 'cancel_order'].includes(d), 400, 'أمر مو معروف');
+  const t = ['close_ticket', 'cancel_order'].includes(d) ? String(ctx.body.t || '') : '';
+  need(!['close_ticket', 'cancel_order'].includes(d) || /^\d{1,20}$/.test(t), 400, 'رقم الصفقة غلط');
+  const num = k => { const v = Number(ctx.body[k] || 0); need(Number.isFinite(v) && v >= 0 && v < 1e7, 400, 'رقم غلط: ' + k); return v; };
+  const pl = d === 'place' ? { sym: String(ctx.body.sym || 'XAUUSD').replace(/[^A-Za-z0-9.]/g, '').slice(0, 20), side: ctx.body.side === 'sell' ? 'sell' : 'buy',
+    px: num('px'), tp: num('tp'), sl: num('sl'), lot: num('lot') } : {};
+  need(d !== 'place' || (pl.lot > 0 && pl.lot <= 5), 400, 'اللوت لازم بين 0.01 و 5');
   const id = Date.now() + '-' + Math.random().toString(36).slice(2, 8);
   const DD = Number(ctx.body.acct) === 2 ? path.join(D, 'acct2') : D;   // أوامر الحساب التاني لِلوحتو
   fs.mkdirSync(DD, { recursive: true });
-  fs.writeFileSync(path.join(DD, 'cmd.json'), JSON.stringify({ do: d, t: t ? Number(t) : undefined, at: Date.now(), id }));
+  fs.writeFileSync(path.join(DD, 'cmd.json'), JSON.stringify({ do: d, t: t ? Number(t) : undefined, ...pl, at: Date.now(), id }));
   // ننطر النتيجة من kobot_feed.py (بيشيّك كل 50ms) لحد 10 ثواني، فاللوحة بتعرف فوراً
   for (let i = 0; i < 200; i++) {
     await new Promise(r => setTimeout(r, 50));
