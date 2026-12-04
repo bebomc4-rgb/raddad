@@ -222,9 +222,9 @@ def entry_ok(sym):
     """None = تمام، أو سبب الرفض"""
     T = clean_table()
     h = datetime.now(timezone.utc).hour
-    for k, lab in (((sym, h), f"الساعة {h}:00"), ((sym, None), "كل الأوقات")):
+    for k, lab, lim in (((sym, h), f"الساعة {h}:00", 0.4), ((sym, None), "كل الأوقات", 0.3)):   # كل الأوقات أخف: دخلات الكسر/الصياد مو متل سحبات الشبكة
         r = T.get(k)
-        if r and r[1] >= 6 and r[0] / r[1] < 0.4:
+        if r and r[1] >= 6 and r[0] / r[1] < lim:
             return f"من سجل كل البوتات: دخلات {sym} ({lab}) {r[0]}/{r[1]} بس طلعت خضرا فوراً"
     return None
 
