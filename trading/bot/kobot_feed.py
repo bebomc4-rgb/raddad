@@ -335,6 +335,7 @@ def cfg_now():
     return dict(A=dict(syms=a_syms, lot=sc.get("lot_A", 0.03), max_loss=sc.get("max_loss_A", 15.0), lock_from=sc.get("lock_from_A", 1.0)),
                 B=dict(sym=sm.get("B") or "", lot=sc.get("lot_B", 0.17), max_loss=sc.get("max_loss_B", 40.0), lock_from=sc.get("lock_from_B", 1.0)),
                 keep=round((1 - float(sc.get("give_pct", 0.5))) * 100),
+                sessions_only=bool(sc.get("sessions_only", True)),
                 hunter=dict(syms=list(al.get("hunter_only") or [])))
 
 
@@ -362,7 +363,8 @@ def apply_cfg():
     sc.update(lot_A=num(A.get("lot"), 0.01, 1.0, cur["A"]["lot"]), max_loss_A=num(A.get("max_loss"), 1, 500, cur["A"]["max_loss"]),
               lot_B=num(B.get("lot"), 0.01, 1.0, cur["B"]["lot"]), max_loss_B=num(B.get("max_loss"), 1, 500, cur["B"]["max_loss"]),
               lock_from_A=num(A.get("lock_from"), 0.1, 1000, cur["A"]["lock_from"]), lock_from_B=num(B.get("lock_from"), 0.1, 1000, cur["B"]["lock_from"]),
-              give_pct=round(1 - num(r.get("keep"), 10, 90, cur["keep"]) / 100, 2))
+              give_pct=round(1 - num(r.get("keep"), 10, 90, cur["keep"]) / 100, 2),
+              sessions_only=bool(r["sessions_only"]) if "sessions_only" in r else cur["sessions_only"])
     wj("straddle_cfg.json", sc)
     sm = rj("straddle_mode.json", {})
     first = "XAUUSD" if "XAUUSD" in a_syms else (a_syms[0] if a_syms else "")

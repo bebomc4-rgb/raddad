@@ -95,6 +95,7 @@ def _scfg():
                           give_max=1e9, give_pct=min(0.9, max(0.1, float(d.get("give_pct", 0.5)))))
         except Exception:
             _SC[1].update(lock_from=1.0, give_max=1e9, give_pct=0.5)
+        _SC[1]["sessions_only"] = bool(d.get("sessions_only", True))
         try:
             _SC[1]["lot"] = min(1.0, max(0.01, float(d.get("lot_" + k, 0.17 if SB_B else 0.03))))
             _SC[1]["max_loss"] = min(500.0, max(1.0, float(d.get("max_loss_" + k, 40.0 if SB_B else 15.0))))
@@ -500,6 +501,8 @@ class Runner:
         if self.key == "straddle":                                  # 📰 خبر قوي قريب أو سبريد عريض ← ما في أوامر معلّقة (هون بيصير الانزلاق)
             why = news_near(s)
             why = f"خبر قوي: {why}" if why else ("السبريد عريض (أكتر من 3 أضعاف العادي)" if spread_wide(s, tick, info) else None)
+            if not why and _scfg().get("sessions_only", True) and not kowin.in_window(int(tick.time)):
+                why = f"برّا افتتاح لندن/نيويورك ({kowin.label()} سيرفر)"   # طلب صاحب البوت: الكسر بس بالافتتاحات (برّاها كسر كاذب كتير)
             if why:
                 for o in (mt5.orders_get(symbol=s) or []):
                     if o.magic == self.magic[s]:

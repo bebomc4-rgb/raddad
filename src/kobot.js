@@ -101,6 +101,7 @@ router.post('/api/kobot/config', async ctx => {
     A: { syms: syms(b.A?.syms), lot: n(b.A?.lot), max_loss: n(b.A?.max_loss), lock_from: n(b.A?.lock_from) },
     B: { sym: b.B?.sym !== undefined ? String(b.B.sym).toUpperCase().replace(/[^A-Z0-9.]/g, '').slice(0, 16) : undefined, lot: n(b.B?.lot), max_loss: n(b.B?.max_loss), lock_from: n(b.B?.lock_from) },
     keep: n(b.keep),
+    sessions_only: typeof b.sessions_only === 'boolean' ? b.sessions_only : undefined,
     hunter: { syms: syms(b.hunter?.syms) },
   };
   for (const k of ['A', 'B']) for (const f of ['lot', 'max_loss', 'lock_from']) if (req[k][f] !== undefined) need(Number.isFinite(req[k][f]) && req[k][f] > 0, 400, 'رقم غلط');
