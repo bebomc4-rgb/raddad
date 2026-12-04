@@ -746,7 +746,12 @@ def deposits():
         _NET[0] = time.time()
         try:
             ds = mt5.history_deals_get(datetime(2015, 1, 1, tzinfo=timezone.utc), datetime.now(timezone.utc) + timedelta(days=1)) or []
-            _NET[1] = round(sum(d.profit for d in ds if d.type == 2), 2)
+            if any(d.type == 2 for d in ds):
+                _NET[1] = round(sum(d.profit for d in ds if d.type == 2), 2)
+            else:                                          # حساب جديد بلا سطر إيداع بالتاريخ: رأس المال = الرصيد − ربح/خسارة الصفقات المسكّرة
+                a = mt5.account_info()
+                if a is not None:
+                    _NET[1] = round(a.balance - sum(d.profit + d.commission + d.swap for d in ds if d.type in (0, 1)), 2)
         except Exception:
             pass
     return _NET[1]
