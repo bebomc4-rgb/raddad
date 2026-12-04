@@ -115,7 +115,8 @@ function manage(t, plans, done) {
         <button class="btn btn-sm btn-primary" data-enter>${ic('user')} ادخل كأنّو هو</button></div>
       <div class="divider"></div>
       <div class="row between"><span><b>الحساب</b><br><span class="small muted">${t.status === 'suspended' ? 'موقوف: ما بيشتغل شي' : 'شغّال'}</span></span>
-        <button class="btn btn-sm ${t.status === 'suspended' ? 'btn-primary' : 'btn-danger'}" data-status="${t.status === 'suspended' ? 'active' : 'suspended'}">${t.status === 'suspended' ? 'رجّعو' : 'وقّف الحساب'}</button></div>
+        <span class="row"><button class="btn btn-sm ${t.status === 'suspended' ? 'btn-primary' : 'btn-danger'}" data-status="${t.status === 'suspended' ? 'active' : 'suspended'}">${t.status === 'suspended' ? 'رجّعو' : 'وقّف الحساب'}</button>
+          <button class="btn btn-sm btn-danger" data-del-tenant>${ic('trash')} احذف الحساب</button></span></div>
     </div>`,
     onMount(m, close) {
       const after = async msg => { toast(msg); close(); await done(); };
@@ -132,6 +133,11 @@ function manage(t, plans, done) {
         if (pg) busy(pg, async () => { try { await api(`/api/admin/tenants/${t.id}`, { method: 'PUT', body: { plan_id: m.querySelector('[data-plan]').value, ...(v => v.startsWith('d') ? { add_days: Number(v.slice(1)) } : { add_months: Number(v) })(m.querySelector('[data-plan-months]').value) } }); await after('تفعّل المجيب ✓'); } catch (err) { fail(err); } });
         const en = e.target.closest('[data-enter]');
         if (en) busy(en, async () => { try { await api(`/api/admin/v2/tenants/${t.id}/enter`, { method: 'POST', body: {} }); location.hash = '#/home'; location.reload(); } catch (err) { fail(err); } });
+        const dl = e.target.closest('[data-del-tenant]');
+        if (dl) {
+          if (!await confirmBox(`رح ينحذف حساب «${t.name}» نهائياً: ربط الواتساب، المحادثات، الأرقام، والإعدادات. ما في رجعة.`, { ok: 'احذف نهائياً', danger: true })) return;
+          busy(dl, async () => { try { await api(`/api/admin/tenants/${t.id}`, { method: 'DELETE' }); await after('انحذف الحساب'); } catch (err) { fail(err); } });
+        }
         const st = e.target.closest('[data-status]');
         if (st) {
           if (st.dataset.status === 'suspended' && !await confirmBox('رح يوقف كلشي عند هالمشترك ويتفك ربط واتسابو مؤقتاً.', { ok: 'وقّف', danger: true })) return;

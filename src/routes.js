@@ -958,6 +958,20 @@ r.put('/api/admin/tenants/:id', ctx => {
   return { ok: true };
 });
 
+// (5/12/2026) صاحب المنصة: «زر حذف الحساب جنب زر التوقيف». بيفك ربط الواتساب وبيمسح الحساب وكل شي إلو (الجداول مربوطة بـ ON DELETE CASCADE).
+// ممنوع: حساب متجر KO SPORT، وحساب مدير المنصة نفسو، وأي حساب فيه مدير منصة
+r.del('/api/admin/tenants/:id', async ctx => {
+  sup(ctx);
+  const id = Number(ctx.params.id), t = getTenant(id);
+  need(t, 404, 'غير موجود');
+  need(id !== Number(process.env.KO_TENANT_ID || 1) && id !== ctx.user.tenant_id, 400, 'هالحساب ما بينحذف');
+  need(!q.get('SELECT 1 FROM users WHERE tenant_id = ? AND is_super = 1', id), 400, 'بهالحساب مدير منصة، ما بينحذف');
+  try { await qrConn.logout(id); } catch {} try { qrConn.stop(id); } catch {}
+  q.run('DELETE FROM tenants WHERE id = ?', id);
+  console.log(`[admin] tenant ${id} «${t.name}» deleted by user ${ctx.user.id}`);
+  return { ok: true };
+});
+
 r.get('/api/admin/settings', ctx => {
   sup(ctx);
   return {
