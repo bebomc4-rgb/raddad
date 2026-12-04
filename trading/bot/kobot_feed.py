@@ -1034,6 +1034,41 @@ def acct_switch(login):
     _AC[0] = login
 
 
+# 🧺 سلة الصفقات (متل ما كان صاحب البوت يعمل بإيدو): مجموع عائم صفقات البوتات وصل 28$ ← منقفل الربح،
+# إذا رجع تحت 70% من أعلى رقم أو وصل 50$ ← منسكّر كل صفقات البوتات. basket.json: on/from/max/keep
+_BK = {"pk": None, "t": 0.0}
+
+
+def basket_guard():
+    try:
+        with open(os.path.join(D, "basket.json"), encoding="utf-8") as h:
+            c = json.load(h)
+    except Exception:
+        c = {}
+    if c.get("on") is False:
+        return None
+    frm, mx, keep = float(c.get("from", 28)), float(c.get("max", 50)), float(c.get("keep", 0.7))
+    ps = [p for p in mt5.positions_get() or [] if is_ko(p.magic)]
+    if not ps:
+        _BK["pk"] = None
+        return None
+    fl = round(sum(p.profit + p.swap for p in ps), 2)
+    if fl >= frm:
+        _BK["pk"] = max(_BK["pk"] or fl, fl)
+    pk = _BK["pk"]
+    why = None
+    if fl >= mx:
+        why = f"المجموع وصل {fl:+.2f}$ (الحد {mx:g}$)"
+    elif pk is not None and fl <= pk * keep:
+        why = f"المجموع وصل {pk:+.2f}$ ورجع {fl:+.2f}$"
+    if why and time.time() - _BK["t"] > 10:
+        _BK["t"], _BK["pk"] = time.time(), None
+        r = run_cmd(dict(do="close_all", by="basket", at=time.time() * 1000))
+        print(datetime.now().strftime("%H:%M:%S"), f"🧺 {why} — سكّرت كل صفقات البوتات ({len(ps)})", r.get("closed") if isinstance(r, dict) else "", flush=True)
+        return dict(why=why, fl=fl, n=len(ps), at=datetime.now(timezone.utc).isoformat())
+    return dict(fl=fl, pk=pk, frm=frm, mx=mx)
+
+
 def safe_guard(a, today_pl=None):
     try:
         return day_guard(a, today_pl)
@@ -1093,6 +1128,11 @@ def main():
             ords = [dict(t=o.ticket, sym=o.symbol, who=who(o.magic), type=o.type, lot=o.volume_current, price=o.price_open)
                     for o in mt5.orders_get() or []]
             mark("pos")
+            if ready and time.time() - ready > 15:
+                try:
+                    _BK["last"] = basket_guard() or _BK.get("last")
+                except Exception:
+                    pass
             # «اليوم» = من نص الليل بتوقيت دمشق. أوقات MT5 بتوقيت سيرفر الوسيط ← منزيد فرقو (قبل كان يقطع آخر ساعتين!)
             off_ = srv_off()
             dam0 = (int(time.time()) + DAM) // 86400 * 86400 - DAM
@@ -1144,7 +1184,7 @@ def main():
                         ping_ms=v_ping, ping_mt5=round((ti.ping_last or 0) / 1000, 1), api_ms=api_ms,
                         pos=pos, orders=ords, today=hist[-60:], today_pl=tpl,
                         today_n=len(hist), news=v_news, cmd=last_cmd, ea=v_ea[0], ea_ver=v_ea[1], guard=v_ea[2], cfg=v_cfg, cfg_at=cfg_at, syms=v_syms,
-                        by_bot=by_bot, by_hand=hand, hand_rules=hand_rules_now(), week=v_week, risk=v_risk, deposits=v_dep, journal=v_jr, loop_ms=round((time.time() - t0) * 1000), prof=dict(PROF), hist_dbg=_HD[1])
+                        by_bot=by_bot, by_hand=hand, hand_rules=hand_rules_now(), basket=_BK.get("last"), week=v_week, risk=v_risk, deposits=v_dep, journal=v_jr, loop_ms=round((time.time() - t0) * 1000), prof=dict(PROF), hist_dbg=_HD[1])
             wjson(LIVE, live)
             if time.time() - t0 > 5:
                 print(datetime.now().strftime("%H:%M:%S"), "🐢 دورة بطيئة", round(time.time() - t0, 1), "ث:", {k: v for k, v in PROF.items() if v >= 200}, flush=True)
