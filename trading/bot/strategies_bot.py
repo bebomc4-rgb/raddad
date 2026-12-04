@@ -544,6 +544,13 @@ class Runner:
                 t0_, pl_, *dd_ = seen.pop(t)
                 if pl_ > 0 and dd_:                                 # 🏁 ربحت (هدف/قفل): الحركة غالباً خلصت ← ما منلحقها فوراً
                     W["done:" + s] = (now_, dd_[0])
+                if pl_ < 0:                                         # 🌀 سوق متقلّب: ستوبين خلال 10 د (أي اتجاه) ← ربع ساعة بلا أوامر
+                    L_ = [x for x in W.get("stops:" + s, []) if now_ - x < 600] + [now_]
+                    W["stops:" + s] = L_
+                    if len(L_) >= 2:
+                        W["chop:" + s] = now_
+                        W["stops:" + s] = []
+                        self.say(f"🌀 {s} {self.name}: ستوبين ورا بعض خلال 10 د (السوق عم يقلب) — وقّفت ربع ساعة")
                 if pl_ < 0 and now_ - t0_ <= 30:
                     W[s] = now_
                     self.say(f"🪤 {s} {self.name}: ضرب الستوب بـ {int(now_ - t0_)} ث (كسر كاذب) — بستنى دقيقة، والدخلة الجاية أبعد ووقفها أوسع (نفس الخسارة بالدولار)")
@@ -556,6 +563,8 @@ class Runner:
                     mt5.order_send(dict(action=mt5.TRADE_ACTION_REMOVE, order=o.ticket))
             return
         done_t, done_d = self.__dict__.get("whip", {}).get("done:" + s, (0, 0))
+        if self.key == "straddle" and time.time() - self.__dict__.get("whip", {}).get("chop:" + s, 0) < 900:
+            done_t = time.time()                                    # 🌀 السوق متقلّب: ربع ساعة بلا أوامر
         if self.key == "straddle" and time.time() - done_t < 120:   # 🏁 بعد ربح: دقيقتين بلا أوامر (الدخلة بآخر الحركة بترجع عالستوب)
             for o in (mt5.orders_get(symbol=s) or []):
                 if o.magic == self.magic[s]:
