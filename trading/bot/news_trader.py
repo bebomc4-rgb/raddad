@@ -72,6 +72,10 @@ def events():
         data, _ = ffcal.get()
     except Exception:
         data = []
+    try:
+        data = list(data or []) + list(ffcal.get_next() or [])           # الأسبوع الجاي كمان (لأول الأسبوع والسجل)
+    except Exception:
+        pass
     imp = {"high", "medium"} if cfg()["medium"] else {"high"}
     out = []
     for e in data or []:
@@ -89,7 +93,7 @@ def events():
                 out.append((dt.timestamp(), cur, title))
         except Exception:
             pass
-    _E[1] = sorted(out)
+    _E[1] = sorted(set(out))
     return _E[1]
 
 
