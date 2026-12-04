@@ -37,6 +37,7 @@ function diagCached() {
   if (Date.now() - diagC.t < 30000) return diagC.v;
   diagC.t = Date.now();
   diagC.v = {
+    mt5grep: (() => { try { return execSync("for f in $(ls -t '/opt/kobot/wine/drive_c/Program Files/MetaTrader 5/logs/'*.log 2>/dev/null | head -2); do iconv -f UTF-16LE -t UTF-8 \"$f\" 2>/dev/null; done | grep -aiE 'synchron|history|authoriz|login|account|error|failed|database|base' | grep -v 'Trades\\s' | tail -25 | cut -c1-200", { encoding: 'utf8', timeout: 5000, shell: '/bin/bash' }); } catch { return null; } })(),
     disk: (() => { try { return execSync("df -BM --output=target,size,used,avail,pcent / /opt 2>/dev/null | tail -n +2", { encoding: 'utf8', timeout: 3000 }).trim(); } catch { return null; } })(),
     mt5log: (() => { try { return execSync("f=$(ls -t /opt/kobot/wine/drive_c/users/*/AppData/Roaming/MetaQuotes/Terminal/*/logs/*.log '/opt/kobot/wine/drive_c/Program Files/MetaTrader 5/logs/'*.log 2>/dev/null | head -1); [ -n \"$f\" ] && echo \"$f\" && iconv -f UTF-16LE -t UTF-8 \"$f\" 2>/dev/null | tail -25 | cut -c1-220", { encoding: 'utf8', timeout: 4000, shell: '/bin/bash' }); } catch { return null; } })()
   };
