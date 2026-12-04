@@ -332,7 +332,7 @@ def news():
         except Exception:
             continue
         k = (e.get("date"), e.get("country"), e.get("title"))
-        if k in seen or (t - now).total_seconds() < -30 * 3600:
+        if k in seen or (t - now).total_seconds() < -7 * 86400:
             continue
         seen.add(k)
         out.append(dict(t=t.isoformat(), cur=e.get("country"), title=e.get("title"), imp=e.get("impact"),
