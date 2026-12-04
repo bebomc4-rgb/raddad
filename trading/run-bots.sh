@@ -20,8 +20,20 @@ import json, sys
 c = json.load(open("/opt/raddad/data/kobot/login.json"))
 ini = ("[Common]\r\nLogin=%s\r\nPassword=%s\r\nServer=%s\r\nKeepPrivate=1\r\nNewsEnable=0\r\n"
        "[Experts]\r\nAllowLiveTrading=1\r\nAllowDllImport=1\r\nEnabled=1\r\nAccount=0\r\nProfile=0\r\n"
-       "[StartUp]\r\nExpert=KO_Fast\r\nSymbol=EURUSD\r\nPeriod=M1\r\n") % (c["login"], c["password"], c["server"])   # EA التسكير السريع على شارت
+       "[StartUp]\r\nExpert=KO_Fast\r\nExpertParameters=KO_Fast.set\r\nSymbol=EURUSD\r\nPeriod=M1\r\n") % (c["login"], c["password"], c["server"])   # EA التسكير السريع على شارت
 open(sys.argv[1], "w", encoding="utf-16").write(ini)
+# 🔒 قفل الربح بالـ EA (كل 20ms) بنفس أرقام اللوحة: من lock_from$ ربح ← ما بيرجع تحت الأعلى × keep
+try:
+    sc = json.load(open("/opt/kobot/bot/straddle_cfg.json"))
+except Exception:
+    sc = {}
+gp = min(0.9, max(0.1, float(sc.get("give_pct", 0.5))))
+st = "TimerMs=20\r\nA_LockFrom=%s\r\nA_GiveMax=1000000\r\nB_LockFrom=%s\r\nB_GiveMax=1000000\r\nGivePct=%s\r\n" % (
+    float(sc.get("lock_from_A", 1.0)), float(sc.get("lock_from_B", 1.0)), gp)
+import os
+pd = "/opt/kobot/wine/drive_c/Program Files/MetaTrader 5/MQL5/Presets"
+os.makedirs(pd, exist_ok=True)
+open(os.path.join(pd, "KO_Fast.set"), "w", encoding="utf-16").write(st)
 P
 chmod 600 "$INI"
 wine "$MT" /config:Z:\\opt\\kobot\\start.ini </dev/null >> "$L/mt5.log" 2>&1 &

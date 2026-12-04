@@ -89,11 +89,12 @@ def _scfg():
                                           be_at=float(d.get("be_at", 1.0)),              # لما الربح يوصل هالمرّة × ATR: الوقف على نقطة الدخول (ما منخسر)
                                           tight=float(d.get("tight", 0.6)),
                                           lock_from=float(d.get("lock_from", 12.0)), give_max=float(d.get("give_max", 8.0)), give_pct=float(d.get("give_pct", 0.3)))
-        if SB_B:                                                      # ب: قفل أوسع
-            _SC[1].update(lock_from=25.0, give_max=15.0)
-        else:                                                         # أ
-            _SC[1].update(lock_from=12.0, give_max=8.0)              # بعد ما يربح: الوقف بيلحق بمسافة هالمرّة × ATR (أقرب من 1.2)
-        k = "B" if SB_B else "A"                                      # من لوحة التحكم: اللوت وأقصى خسارة للصفقة
+        k = "B" if SB_B else "A"                                      # من لوحة التحكم: اللوت وأقصى خسارة للصفقة وقفل الربح
+        try:                                                          # 🔒 قفل الربح (طلب صاحب البوت): من أول 1$ ربح الوقف بيلحق وبيضل يطلع —
+            _SC[1].update(lock_from=min(1000.0, max(0.1, float(d.get("lock_from_" + k, 1.0)))),   # الحد = الأعلى × (1 − give_pct)، يعني ما بتتسكّر بالسالب
+                          give_max=1e9, give_pct=min(0.9, max(0.1, float(d.get("give_pct", 0.5)))))
+        except Exception:
+            _SC[1].update(lock_from=1.0, give_max=1e9, give_pct=0.5)
         try:
             _SC[1]["lot"] = min(1.0, max(0.01, float(d.get("lot_" + k, 0.17 if SB_B else 0.03))))
             _SC[1]["max_loss"] = min(500.0, max(1.0, float(d.get("max_loss_" + k, 40.0 if SB_B else 15.0))))
