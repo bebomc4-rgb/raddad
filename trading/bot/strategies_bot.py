@@ -117,7 +117,7 @@ H_FROM, H_TO = 1, 22
 SPREAD_X = 3.0
 MAX_SPREAD_FRAC = 0.10
 TP_USD = 0.50                      # من سجلك: لو سكّرنا على +0.5$ كان ربحنا (59% من الصفقات بتوصلها)              # ما منفوت إذا السبريد أكتر من 10% من مسافة الوقف
-TFM = {15: mt5.TIMEFRAME_M15, 30: mt5.TIMEFRAME_M30, 60: mt5.TIMEFRAME_H1}
+TFM = {15: mt5.TIMEFRAME_M15, 30: mt5.TIMEFRAME_M30, 60: mt5.TIMEFRAME_H1, 5: mt5.TIMEFRAME_M5}
 REASON = {4: "وقف", 5: "هدف"}
 MODE_FILE = os.path.join(HERE, "strat_mode.json")
 RESULTS = os.path.join(HERE, "strat_results.json")
@@ -570,6 +570,10 @@ class Runner:
         dg = info.digits
         sp = tick.ask - tick.bid
         sl_d = self.sl_dist(s, a, 1.2) * wide_
+        if self.key == "straddle":                                  # 🛡 وقف ما بينضرب من الضجّة: عالأقل 0.6 × حركة الـ5 دقايق (الدهب كان وقفو ~2$ وبينضرب بـ 10 ث)
+            a5 = self.atr_now(s, 5)
+            if a5:
+                sl_d = max(sl_d, 0.6 * a5 * wide_)
         if self.key == "trail":
             last = self.__dict__.setdefault("man_last", {}).get(s, 0)
             if time.time() - last < 60:
