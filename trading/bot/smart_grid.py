@@ -87,7 +87,10 @@ def pick_syms(n, skip=()):
             only = set()
         pool = only | {"XAUUSD"} if only else None
         blk = set(cfg().get("block", []))
-        _G[1] = [s for s, _ in good[:40] if (pool is None or s in pool) and s not in blk and mt5.symbol_select(s, True) and mt5.symbol_info(s)]
+        cand = [s for s, _ in good[:40]]
+        if "XAUUSD" not in cand and "XAUUSD" not in blk:           # الدهب دايماً بالشبكة (فلاتر الترند/السبريد/التعلّم بتضل شغّالة)
+            cand.insert(0, "XAUUSD")
+        _G[1] = [s for s in cand if (pool is None or s in pool) and s not in blk and mt5.symbol_select(s, True) and mt5.symbol_info(s)]
     out = [s for s in _G[1] if s not in skip][:n]
     if out != _S[1]:
         log("🧠 من المتعلّم: الشبكة على " + (", ".join(out) or "ولا عملة لسا")
