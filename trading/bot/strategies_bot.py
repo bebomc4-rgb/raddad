@@ -537,11 +537,13 @@ class Runner:
             seen = W.setdefault("seen:" + s, {})
             now_ = time.time()
             for p in my:
-                e = seen.setdefault(p.ticket, [now_, p.profit])
+                e = seen.setdefault(p.ticket, [now_, p.profit, 1 if p.type == 0 else -1])
                 e[1] = p.profit
             live_ = {p.ticket for p in my}
             for t in [t for t in seen if t not in live_]:
-                t0_, pl_ = seen.pop(t)
+                t0_, pl_, *dd_ = seen.pop(t)
+                if pl_ > 0 and dd_:                                 # 🏁 ربحت (هدف/قفل): الحركة غالباً خلصت ← ما منلحقها فوراً
+                    W["done:" + s] = (now_, dd_[0])
                 if pl_ < 0 and now_ - t0_ <= 30:
                     W[s] = now_
                     self.say(f"🪤 {s} {self.name}: ضرب الستوب بـ {int(now_ - t0_)} ث (كسر كاذب) — بستنى دقيقة، والدخلة الجاية أبعد ووقفها أوسع (نفس الخسارة بالدولار)")
@@ -549,6 +551,12 @@ class Runner:
             return
         whip_t = self.__dict__.get("whip", {}).get(s, 0)
         if self.key == "straddle" and time.time() - whip_t < 60:   # 🪤 بعد كسر كاذب: دقيقة بلا أوامر
+            for o in (mt5.orders_get(symbol=s) or []):
+                if o.magic == self.magic[s]:
+                    mt5.order_send(dict(action=mt5.TRADE_ACTION_REMOVE, order=o.ticket))
+            return
+        done_t, done_d = self.__dict__.get("whip", {}).get("done:" + s, (0, 0))
+        if self.key == "straddle" and time.time() - done_t < 120:   # 🏁 بعد ربح: دقيقتين بلا أوامر (الدخلة بآخر الحركة بترجع عالستوب)
             for o in (mt5.orders_get(symbol=s) or []):
                 if o.magic == self.magic[s]:
                     mt5.order_send(dict(action=mt5.TRADE_ACTION_REMOVE, order=o.ticket))
@@ -590,7 +598,9 @@ class Runner:
                      + ("" if ok else f" — {getattr(res, 'retcode', None)} {getattr(res, 'comment', '')}"))
             return
         gap = max(a * 0.6, sp * 1.5) * (1.3 if wide_ > 1 else 1.0)  # بُعد الأوامر عن السعر (بعد كسر كاذب: أبعد = بدها حركة أقوى)
-        want = {mt5.ORDER_TYPE_BUY_STOP: tick.ask + gap, mt5.ORDER_TYPE_SELL_STOP: tick.bid - gap}
+        same_ = 1.6 if self.key == "straddle" and time.time() - done_t < 900 else 1.0   # ربع ساعة: نفس الاتجاه بدو دفعة أقوى
+        want = {mt5.ORDER_TYPE_BUY_STOP: tick.ask + gap * (same_ if done_d > 0 else 1.0),
+                mt5.ORDER_TYPE_SELL_STOP: tick.bid - gap * (same_ if done_d < 0 else 1.0)}
         mine = [o for o in (mt5.orders_get(symbol=s) or []) if o.magic == self.magic[s]]
         have = {o.type: o for o in mine}
         tk2 = mt5.symbol_info_tick(s) or tick                     # سعر جديد (القديم بيعمل 10015 Invalid price)
