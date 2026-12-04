@@ -1081,6 +1081,35 @@ def basket_guard():
         _BK["pk"] = None
         return None
     fl = round(sum(p.profit + p.swap for p in ps), 2)
+    pv = lambda p: p.profit + p.swap
+    win, lose = [p for p in ps if pv(p) > 0], [p for p in ps if pv(p) < 0]
+    if win and lose and time.time() - _BK["t"] > 10:
+        mix = float(c.get("mix_from", 5))
+        if fl >= mix:                                         # 🧺 خاسرة ورابحة والمجموع ≥ 5$: سكّر الكل (الرابحة بتعوّض الخسارة)
+            _BK["t"], _BK["pk"] = time.time(), None
+            r = run_cmd(dict(do="close_all", by="basket", at=time.time() * 1000))
+            why = f"في {len(lose)} خاسرة و {len(win)} رابحة والمجموع {fl:+.2f}$ (≥ {mix:g}$)"
+            print(datetime.now().strftime("%H:%M:%S"), f"🧺 {why} — سكّرت الكل", r.get("closed") if isinstance(r, dict) else "", flush=True)
+            return dict(why=why, fl=fl, n=len(ps), at=datetime.now(timezone.utc).isoformat())
+        old_s, net_min = float(c.get("old_min", 10)) * 60, float(c.get("off_net", 1))
+        for bad in sorted(lose, key=pv):                      # 🧺 «سكّر الخسارة بالربح»: صفقة خاسرة طوّلت + رابحات بتغطّيها بربح ≥ 1$
+            tk_ = mt5.symbol_info_tick(bad.symbol)
+            if not tk_ or tk_.time - bad.time < old_s:
+                continue
+            grp, net = [bad], pv(bad)
+            for w in sorted(win, key=pv, reverse=True):
+                grp.append(w)
+                net += pv(w)
+                if net >= net_min:
+                    break
+            if net >= net_min:
+                _BK["t"] = time.time()
+                n_ = sum(close_pos(p) for p in grp)
+                why = (f"{bad.symbol} خاسرة {pv(bad):+.2f}$ من {int((tk_.time - bad.time) // 60)} د — سكّرتها مع {len(grp) - 1} رابحة"
+                       f" والصافي {net:+.2f}$")
+                print(datetime.now().strftime("%H:%M:%S"), f"🧺 {why} ({n_}/{len(grp)})", flush=True)
+                return dict(why=why, fl=fl, n=len(grp), at=datetime.now(timezone.utc).isoformat())
+            break                                             # أسوأ وحدة ما بتتغطّى ← ما منلعب بالباقي
     if fl >= frm:
         _BK["pk"] = max(_BK["pk"] or fl, fl)
     pk = _BK["pk"]
