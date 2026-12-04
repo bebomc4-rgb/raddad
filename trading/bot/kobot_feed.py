@@ -586,9 +586,12 @@ def journal():
         if d.type in (0, 1):
             by.setdefault(d.position_id, []).append(d)
     off, T, added = srv_off(), (_TR[0] or {}), 0
-    for pid, dl in by.items():
+    oldest = min((j["close_t"] for j in J), default=None) if len(J) >= 400 else None
+    for pid, dl in sorted(by.items(), key=lambda kv: -max(d.time_msc for d in kv[1])):   # الأحدث أول
         if pid in have:
             continue
+        if oldest and datetime.fromtimestamp(max(d.time_msc for d in dl) / 1000 - srv_off(), timezone.utc).isoformat() < oldest:
+            break                                        # أقدم من يلي محفوظ (السجل مليان) ← ما منرجع نعالجها كل مرة
         op = [d for d in dl if d.entry == 0]
         cl = [d for d in dl if d.entry in (1, 3)]
         if not op or not cl or sum(d.volume for d in cl) + 1e-9 < sum(d.volume for d in op):
