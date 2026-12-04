@@ -450,7 +450,7 @@ $('saveCfg').onclick = async () => {
   if (!cfg) return;
   const body = { A: { syms: cfg.A.syms, lot: $('lotA').value, max_loss: $('mlA').value, lock_from: $('lkA').value }, B: { sym: $('sB').value, lot: $('lotB').value, max_loss: $('mlB').value, lock_from: $('lkB').value }, hunter: { syms: cfg.hunter.syms }, keep: $('keep').value };
   $('saveCfg').disabled = true; say('⏳ عم احفظ...', true, 'msgCfg');
-  try { const r = await api('/api/kobot/config', body); say(r.applied ? '✅ انحفظ وتطبّق. البوتات بتمشي عليه خلال 30 ثانية بالكتير.' : '⚠️ انحفظ بس البوت لسا ما طبّقو (يمكن عم يعيد تشغيل) — رح يطبّقو أول ما يرجع.', r.applied, 'msgCfg'); cfgDirty = false; cfg = null; setTimeout(load, 1500); }
+  try { const r = await api('/api/kobot/config', body); say(r.applied ? '✅ انحفظ وتطبّق. البوتات بتمشي عليه خلال 30 ثانية. إذا غيّرت قفل الربح، MT5 بيعيد تشغيل حالو (حوالي 3 دقايق) لياخدو حارس الـ EA.' : '⚠️ انحفظ بس البوت لسا ما طبّقو (يمكن عم يعيد تشغيل) — رح يطبّقو أول ما يرجع.', r.applied, 'msgCfg'); cfgDirty = false; cfg = null; setTimeout(load, 1500); }
   catch (e) { say(e.message, false, 'msgCfg'); }
   $('saveCfg').disabled = false;
 };

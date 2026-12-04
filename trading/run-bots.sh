@@ -77,6 +77,24 @@ P
   chmod 600 /opt/kobot/copy1.ini
   setsid wine "$CPW" /portable /config:Z:\\opt\\kobot\\copy1.ini </dev/null >> "$L/mt5copy.log" 2>&1 &
   echo "[$(date -Is)] ▶ MT5 النسخ" >> "$L/run.log"; }
+# 🔒 أرقام قفل الربح للـ EA (من straddle_cfg.json). الـ EA ما بيقرا الـ set إلا مع تشغيل MT5 ← إذا تغيّرت من اللوحة منعيد تشغيل MT5
+setdiff() { python3 - <<'P'
+import json, os, sys
+try:
+    sc = json.load(open("/opt/kobot/bot/straddle_cfg.json"))
+except Exception:
+    sys.exit(0)
+gp = min(0.9, max(0.1, float(sc.get("give_pct", 0.5))))
+st = "TimerMs=20\r\nA_LockFrom=%s\r\nA_GiveMax=1000000\r\nB_LockFrom=%s\r\nB_GiveMax=1000000\r\nGivePct=%s\r\n" % (
+    float(sc.get("lock_from_A", 1.0)), float(sc.get("lock_from_B", 1.0)), gp)
+f = "/opt/kobot/wine/drive_c/Program Files/MetaTrader 5/MQL5/Presets/KO_Fast.set"
+try:
+    cur = open(f, encoding="utf-16").read()
+except Exception:
+    cur = ""
+sys.exit(0 if cur.replace("\r\n", "\n") == st.replace("\r\n", "\n") else 1)
+P
+}
 CM=""
 n=0
 while sleep 2; do
@@ -102,4 +120,6 @@ while sleep 2; do
     elif [ -n "${PG[$b]:-}" ]; then stop "$b"; fi
   done
   n=$((n + 1)); [ $((n % 15)) = 0 ] && date -Is > "$L/alive.txt"
+  if [ $((n % 15)) = 7 ] && ! setdiff; then   # أرقام قفل الربح تغيّرت ← إعادة تشغيل MT5 (الـ set بينكتب من جديد بأول التشغيل)
+    echo "[$(date -Is)] قفل الربح تغيّر من اللوحة — إعادة تشغيل MT5 للـ EA" >> "$L/run.log"; for b in A B hunter feed copier; do stop "$b"; done; copy_off; pkill -u "$(id -u)" -f 'MetaTrader 5.terminal64'; exit 1; fi
 done
