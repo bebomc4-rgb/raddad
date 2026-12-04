@@ -212,7 +212,7 @@ def main():
         while True:
             time.sleep(60)
     log(f"🕸 الشبكة الذكية شغّالة على {a.login}{' (الحساب التاني)' if ACCT2 else ''}")
-    peak, said, back = {}, {}, {}
+    peak, said, back, wide = {}, {}, {}, {}
     while True:
         t0 = time.time()
         try:
@@ -268,11 +268,14 @@ def main():
                 if not atr:
                     continue
                 sp = tk.ask - tk.bid
-                step = max(atr * 0.5, sp * 3, (info.trade_stops_level + 5) * info.point)
-                if sp > step / 3:                                   # سبريد عالي (متل الكسر): ما منحط أوامر جديدة
+                if sp > atr * 0.5 / 3:                              # سبريد أكتر من تلت المسافة الطبيعية (متل الكسر): ما منحط أوامر جديدة
                     if ords and not pos:
                         cancel(sym, mg)
+                    if time.time() - said.get(sym + "sp", 0) > 1800:
+                        said[sym + "sp"] = time.time()
+                        log(f"↔️ {sym}: السبريد عالي ({sp:.{info.digits}f}) — ما بحط أوامر هلق")
                     continue
+                step = max(atr * 0.5, (info.trade_stops_level + 5) * info.point) * wide.get(sym, 1.0)
                 vs = info.volume_step or 0.01
                 lot = round(max(info.volume_min, round(c["lot"] / vs) * vs), 2)
                 pp = per_price(sym, lot)
@@ -327,13 +330,22 @@ def main():
                 drift = near is not None and (near - ref) * tr > step * 1.6   # السعر بعد عن الأوامر بعكس الاتجاه ← بتلحقو
                 if drift or len(cur) != len(want):
                     cancel(sym, mg)
+                    put = 0
                     for px in want:
                         ok, r = send(dict(action=mt5.TRADE_ACTION_PENDING, symbol=sym, volume=lot, type=typ, price=px,
                                           sl=round(px - tr * sl_d, dg), magic=mg, comment="KO grid", type_time=mt5.ORDER_TIME_GTC))
                         if not ok:
+                            rc = getattr(r, "retcode", 0)
+                            if rc == 10016:                          # «ستوب غلط»: الوسيط بدو مسافة أكبر ← منوسّعها لهالعملة
+                                wide[sym] = min(4.0, wide.get(sym, 1.0) * 1.5)
                             back[sym] = time.time() + 300
-                            log(f"⚠️ {sym}: الوسيط رفض ({getattr(r, 'retcode', '?')} {getattr(r, 'comment', '')}) — بجرّب بعد 5 د")
+                            log(f"⚠️ {sym}: الوسيط رفض ({rc} {getattr(r, 'comment', '')}) — بجرّب بعد 5 د"
+                                + (f" بمسافة أوسع ×{wide[sym]:.1f}" if rc == 10016 else ""))
                             break
+                        put += 1
+                    if not put:
+                        continue
+                    want = want[:put]
                     if time.time() - said.get(sym + "g", 0) > 600 or not cur:
                         said[sym + "g"] = time.time()
                         log(f"🕸 {sym}: {'⬆️ صعود' if tr > 0 else '⬇️ نزول'} — {len(want)} أوامر كل {round(step, dg)} | "
