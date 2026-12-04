@@ -190,6 +190,9 @@ while sleep 2; do
     for b in A B hunter grid $UX learner copier master A2 B2 hunter2 grid2 $(ux2)feed2 guard2; do [ -n "${PG[$b]:-}" ] && { stop "$b" keep; LAST[$b]=0; }; done
     [ -d "$B2" ] && sync2
     stop feed; start feed feed.log kobot_feed.py; fi; fi
+  if [ -f "$L/restart_mt5" ]; then   # 🔄 طلب من اللوحة: إعادة تشغيل MT5 (مثلاً بعد تبديل الحساب إذا التاريخ ما نزل)
+    rm -f "$L/restart_mt5"; echo "[$(date -Is)] 🔄 إعادة تشغيل MT5 (طلب من اللوحة)" >> "$L/run.log"
+    for b in A B hunter grid $UX learner feed copier master A2 B2 hunter2 grid2 $(ux2)feed2 guard2; do stop "$b" keep; done; copy_off; pkill -u "$(id -u)" -f 'MetaTrader 5.terminal64'; exit 1; fi
   if [ $((n % 15)) = 7 ] && ! setdiff; then   # أرقام قفل الربح تغيّرت ← إعادة تشغيل MT5 (الـ set بينكتب من جديد بأول التشغيل)
     echo "[$(date -Is)] قفل الربح تغيّر من اللوحة — إعادة تشغيل MT5 للـ EA" >> "$L/run.log"; for b in A B hunter grid $UX learner feed copier master A2 B2 hunter2 grid2 $(ux2)feed2 guard2; do stop "$b"; done; copy_off; pkill -u "$(id -u)" -f 'MetaTrader 5.terminal64'; exit 1; fi
 done

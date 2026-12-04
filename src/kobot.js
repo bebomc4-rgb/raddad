@@ -82,6 +82,14 @@ router.post('/api/kobot/login', ctx => {
   return { ok: true };
 });
 
+// 🔄 إعادة تشغيل MT5 (والبوتات) بلا ما نلمس الإعدادات — run-bots.sh بيشوف الملف خلال ثانيتين. الأوامر المعلّقة بتضل
+router.post('/api/kobot/restart-mt5', ctx => {
+  sup(ctx);
+  fs.mkdirSync(D, { recursive: true });
+  fs.writeFileSync(path.join(D, 'restart_mt5'), String(Date.now()));
+  return { ok: true };
+});
+
 router.post('/api/kobot/power', ctx => {
   sup(ctx);
   const on = !!ctx.body.on;

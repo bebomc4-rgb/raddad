@@ -294,7 +294,7 @@
       <label>رقم الحساب (Login)</label><input id="login" class="ltr" inputmode="numeric" autocomplete="off">
       <label>السيرفر</label><input id="server" class="ltr" value="MetaQuotes-Demo" autocomplete="off">
       <label>كلمة السر</label><input id="password" class="ltr" type="password" autocomplete="new-password">
-      <div class="row" style="margin-top:10px"><button class="go" id="save">حفظ وتشغيل</button></div>
+      <div class="row" style="margin-top:10px"><button class="go" id="save">حفظ وتشغيل</button> <button id="rmt5" title="بلا ما تغيّر شي: بيسكّر MT5 وبيرجّعو (حوالي 4 دقايق). الأوامر المعلّقة والصفقات بتضل عند الوسيط">🔄 أعد تشغيل MT5</button></div>
       <div id="msg2" style="margin-top:8px"></div>
     </div>
     <div class="card">
@@ -638,6 +638,7 @@ $('save').onclick = async () => {
     $('password').value = ''; say('✅ انحفظ. البوت رح يشتغل خلال دقيقتين.', true, 'msg2'); load(); }
   catch (e) { say(e.message, false, 'msg2'); }
 };
+$('rmt5').onclick = async () => { try { await api('/api/kobot/restart-mt5', {}); say('🔄 عم يعيد تشغيل MT5 — حوالي 4 دقايق ويرجع كلشي لحالو.', true, 'msg2'); } catch (e) { say(e.message, false, 'msg2'); } };
 $('csave').onclick = async () => {
   try { await api('/api/kobot/copy-login', { login: $('clogin').value, server: $('cserver').value, password: $('cpassword').value });
     $('cpassword').value = ''; say('✅ انحفظ. MT5 النسخ بيشتغل خلال 2–3 دقايق، وبعدها بيبلّش ينسخ الصفقات الجديدة.', true, 'msg3'); load(); }
