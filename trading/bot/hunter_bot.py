@@ -718,6 +718,10 @@ def main():
     refresh_symbols()
     last_syms = time.time()
     st = jload(STATE, {})
+    if st.get("login", None if ACCT2 else "?") not in (None, acc.login):   # 🔁 حساب جديد ← كلشي من الصفر (التعلّم بيضل: هو عن العملات)
+        say(f"🔁 حساب جديد {acc.login}: صفّرت عدّادات الصياد (صفقات ونتيجة اليوم لكل عملة)")
+        st = {}
+    st["login"] = acc.login
     st.setdefault("syms", {})
     st["stats"] = save_stats(load_stats())
     stats_mt = os.path.getmtime(STATS) if os.path.exists(STATS) else 0

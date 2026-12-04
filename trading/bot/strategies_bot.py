@@ -780,6 +780,9 @@ def main():
         syms = [x for x in syms if x not in own]
     runners = {}
     saved = _j(STATE_FILE, {}) if arg == "all" else {}
+    if saved.get("_login", None if os.environ.get("KO_ACCT") == "2" else "?") not in (None, acc.login):   # 🔁 حساب جديد ← عدّادات اليوم من الصفر
+        say(f"🔁 حساب جديد {acc.login}: صفّرت نتيجة وعدّادات اليوم")
+        saved = {}
     if arg == "all":
         say(f"🧩 محرّك الاستراتيجيات شغّال على {acc.login} | {len(syms)} رمز | لوت {LOT} | بوت واحد لكل الـ20")
     else:
@@ -849,7 +852,7 @@ def main():
                 try:
                     tmp = STATE_FILE + ".tmp"
                     with open(tmp, "w", encoding="utf-8") as f:
-                        json.dump({k: r.dump() for k, r in runners.items()}, f)
+                        json.dump({"_login": acc.login, **{k: r.dump() for k, r in runners.items()}}, f)
                     os.replace(tmp, STATE_FILE)
                 except Exception:
                     pass
