@@ -202,6 +202,7 @@
       <div class="big">📊 ربح كل يوم لكل بوت (آخر 7 أيام)</div>
       <div class="scroll"><table id="week"></table></div>
     </div>
+    <div class="card"><div class="big">📊 كل عملة — آخر 7 أيام</div><div class="sub" id="symSub"></div><div class="scroll"><table id="symT"></table></div></div>
   </section>
 
   <!-- ===== الإعدادات ===== -->
@@ -450,6 +451,10 @@ function paint() {
       return `<tr><td>${new Date(r.day + 'T12:00:00Z').toLocaleDateString('ar-SY', { weekday: 'short', day: 'numeric', month: 'numeric' })}</td>` +
         used.map(c => `<td class="n ${cls(r[c])}">${r[c] != null ? money(r[c]) : '—'}</td>`).join('') + `<td class="n ${cls(t)}"><b>${money(t)}</b></td><td class="n">${r.n}</td></tr>`; }).join('') || '<tr><td colspan="7" class="mut">لسا ما في بيانات</td></tr>');
 
+  { const SY = L.sym_stats || {}, ks = Object.keys(SY).sort((x, y) => SY[y].net - SY[x].net);
+    $('symSub').textContent = (L.shadow ? '👥 من سجل البوت (MT5 ما عم يعطي تاريخ هالحساب) • ' : '') + `${ks.length} عملة • ${ks.filter(k => SY[k].net > 0).length} رابحة و${ks.filter(k => SY[k].net <= 0).length} خاسرة`;
+    $('symT').innerHTML = '<tr><th>العملة</th><th>صفقات</th><th>ربحت/خسرت</th><th>نسبة الربح</th><th>مجموع الربح</th><th>مجموع الخسارة</th><th>الصافي</th><th>مين</th></tr>' +
+      (ks.map(k => { const r = SY[k]; return `<tr><td><b>${esc(k)}</b></td><td class="n">${r.n}</td><td class="n">${r.w} / ${r.l}</td><td class="n">${r.n ? Math.round(r.w / r.n * 100) : 0}%</td><td class="n ${cls(r.win)}">${money(r.win)}</td><td class="n ${cls(r.loss)}">${money(r.loss)}</td><td class="n ${cls(r.net)}"><b>${res(r.net)}</b></td><td class="mut">${Object.entries(r.by || {}).sort((a, b) => b[1] - a[1]).map(([w, v]) => esc(w) + ' ' + money(v)).join(' • ')}</td></tr>`; }).join('') || '<tr><td colspan="8" class="mut">لسا ما في صفقات مسكّرة</td></tr>'); }
   for (const k of ['strats', 'b', 'hunter', 'grid', 'run', 'setup']) $(k).textContent = s[k] || '—';
   $('ulogs').innerHTML = (s.units || []).map(u => `<div class="card"><div class="big">${esc(u.label)}</div><pre>${esc((s.ulogs || {})[u.k] || '—')}</pre></div>`).join('');
   paintJr(); paintCmp(); paintCmp();
