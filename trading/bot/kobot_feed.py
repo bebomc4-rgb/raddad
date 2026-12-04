@@ -756,6 +756,14 @@ def migrate():
         wj("allowed_symbols.json", al)
         with open(mk, "w") as h:
             h.write(datetime.now(timezone.utc).isoformat())
+    mk2 = os.path.join(D, "migr_donch2.done")
+    if not os.path.exists(mk2):                    # «strats» بـ allowed_symbols هي قائمة الاستراتيجيات المسموحة ← لازم فيها دونشيان كمان
+        al = rj("allowed_symbols.json", {})
+        if al.get("strats") is not None and "donch" not in al["strats"]:
+            al["strats"].append("donch")
+            wj("allowed_symbols.json", al)
+        with open(mk2, "w") as h:
+            h.write(datetime.now(timezone.utc).isoformat())
 
 
 def safe_guard(a):
