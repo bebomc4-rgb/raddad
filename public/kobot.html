@@ -280,6 +280,7 @@
     <div class="card"><div class="big">🎣 الكسر ب</div><pre id="b"></pre></div>
     <div class="card"><div class="big">🎯 الصياد</div><pre id="hunter"></pre></div>
     <div class="card"><div class="big">🕸 الشبكة الذكية</div><pre id="grid"></pre></div>
+    <div id="ulogs"></div>
     <div class="card"><div class="big">🔁 التشغيل</div><pre id="run"></pre></div>
     <div class="card"><div class="big">🛠 التركيب</div><pre id="setup"></pre></div>
     <div class="card"><div class="big">🧠 الرام</div><div class="sub" id="ram"></div><div class="scroll"><table id="ramT"></table></div></div>
@@ -362,7 +363,7 @@ async function setBots(nb) {
   try { const r = await api('/api/kobot/bots', nb); bots = r.bots; paintBots(); say('✅ انحفظ. بيتطبّق خلال ثواني.', true); fastN = 6; }
   catch (e) { say(e.message); }
 }
-$('allOn').onclick = () => api('/api/kobot/power', { on: true }).then(() => setBots({ A: 1, B: 1, hunter: 1, grid: 1 })).catch(e => say(e.message));
+$('allOn').onclick = () => api('/api/kobot/power', { on: true }).then(() => setBots(Object.fromEntries(Object.keys(BOT).map(k => [k, 1])))).catch(e => say(e.message));
 $('allOff').onclick = () => api('/api/kobot/power', { on: false }).then(() => { say('⏸ وقّفت البوتات وعم الغي أوامرهن المعلّقة.', true); fastN = 6; load(); }).catch(e => say(e.message));
 
 function paintBots() {
@@ -372,17 +373,18 @@ function paintBots() {
     B: c.B ? `${c.B.sym || 'ولا عملة'}<br>لوت ${c.B.lot} • أقصى خسارة ${c.B.max_loss}$` : '',
     hunter: c.hunter ? `${(c.hunter.syms || []).length} عملة • لوت لحالو (بالكتير 10$)` : '',
     grid: 'عملات الرابحين عند المتعلّم • مع الترند والأخبار<br>لوت 0.01 • 4 مستويات • أقصى خسارة للشبكة 20$',
+    news: 'بس وقت الأخبار القوية • بيشتري أو بيبيع حسب حركة السوق مع الخبر<br>ستوب متحرّك، ما في هدف ثابت • أقصى خسارة 15$ للصفقة',
   };
   const manual = by['يدوي'];
   $('bots').innerHTML = Object.keys(BOT).map(k => {
     const on = bots[k] && !off, w = BOT[k].w, pl = by[w] ?? 0, n = pos.filter(p => p.who === w).length;
     return `<div class="bot ${on ? 'is-on' : ''}"><div class="row between"><h3>${BOT[k].n}</h3><button class="sw ${on ? 'is-on' : ''}" data-b="${k}" aria-label="تشغيل/إيقاف"></button></div>
       <div class="pl ${cls(pl)}">${money(pl)}</div><div class="sub">اليوم • ${n} مفتوحة • ${on ? '🟢 شغّال' : '⏸ واقف'}</div>
-      <div class="sub" style="margin-top:6px">${info[k]}</div></div>`;
+      <div class="sub" style="margin-top:6px">${info[k] || ''}</div></div>`;
   }).join('') + (manual != null ? `<div class="bot"><h3>✋ يدوي (إنت)</h3><div class="pl ${cls(manual)}">${money(manual)}</div><div class="sub">اليوم • ${pos.filter(p => p.who === 'يدوي').length} مفتوحة</div></div>` : '');
   $('bots').querySelectorAll('[data-b]').forEach(b => b.onclick = () => {
     const k = b.dataset.b;
-    if (S?.off) return api('/api/kobot/power', { on: true }).then(() => setBots({ A: 0, B: 0, hunter: 0, grid: 0, [k]: 1 }));
+    if (S?.off) return api('/api/kobot/power', { on: true }).then(() => setBots({ ...Object.fromEntries(Object.keys(BOT).map(x => [x, 0])), [k]: 1 }));
     setBots({ ...bots, [k]: bots[k] ? 0 : 1 });
   });
 }
@@ -437,7 +439,7 @@ function paint() {
 
   paintNews(L, now);
 
-  const W = L.week || [], cols = ['الكسر أ', 'الكسر ب', 'الصياد', 'الشبكة', 'يدوي', 'استراتيجية'];
+  const W = L.week || [], cols = ['الكسر أ', 'الكسر ب', 'الصياد', 'الشبكة', ...(S.units || []).map(u => u.who), 'يدوي', 'استراتيجية'];
   const used = cols.filter(c => W.some(r => r[c] != null));
   $('week').innerHTML = '<tr><th>اليوم</th>' + used.map(c => `<th>${c}</th>`).join('') + '<th>المجموع</th><th>صفقات</th></tr>' +
     (W.map(r => { const t = used.reduce((a, c) => a + (r[c] || 0), 0);
@@ -445,6 +447,7 @@ function paint() {
         used.map(c => `<td class="n ${cls(r[c])}">${r[c] != null ? money(r[c]) : '—'}</td>`).join('') + `<td class="n ${cls(t)}"><b>${money(t)}</b></td><td class="n">${r.n}</td></tr>`; }).join('') || '<tr><td colspan="7" class="mut">لسا ما في بيانات</td></tr>');
 
   for (const k of ['strats', 'b', 'hunter', 'grid', 'run', 'setup']) $(k).textContent = s[k] || '—';
+  $('ulogs').innerHTML = (s.units || []).map(u => `<div class="card"><div class="big">${esc(u.label)}</div><pre>${esc((s.ulogs || {})[u.k] || '—')}</pre></div>`).join('');
   paintJr(); paintCmp(); paintCmp();
   if (s.memMB != null) $('ram').textContent = 'هلق: ' + (s.memAnonMB ?? s.memMB) + ' / ' + s.memMaxMB + ' MB • أعلى اليوم: ' + ((s.ram?.days || {})[Object.keys(s.ram?.days || {}).sort().pop()] ?? '—') + ' MB • ⚡ سرعة الرد من MT5 ' + (L.api_ms ?? '—') + ' ms';
   if (s.login) $('acct').textContent = '✅ محفوظ: حساب ' + s.login.login + ' على ' + s.login.server + '. إذا بدك تغيّرو اكتب من جديد.';
@@ -621,6 +624,7 @@ $('testAlert').onclick = async () => { say('⏳ عم ابعت...', true, 'msgPro
 
 async function load() {
   try { S = await api('/api/kobot/live'); S.live1 = S.live;
+    for (const u of S.units || []) BOT[u.k] = { n: u.label, w: u.who };   // 🧩 بوتات إضافية (units.py)
     if (ACC === 2 && S.copy?.mode !== 'copy') { S.live = S.live2 || {}; if (S.live1?.cfg && !S.live.cfg) S.live.cfg = S.live1.cfg; Object.assign(S, S.acct2Logs || {}); S.copyJournal = null; } }
   catch (e) { if (/401|سجّل/.test(e.message)) $('state').innerHTML = 'لازم تسجّل دخول أول: <a href="/#/login">اضغط هون لتسجيل الدخول</a>، وبعدين افتح «📈 بوت التداول» من القائمة.'; else $('state').textContent = e.message; return; }
   paintAcct(); paint();

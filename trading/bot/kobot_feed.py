@@ -17,9 +17,22 @@ if ACCT2:
 LIVE, CMD = os.path.join(D, "live.json"), os.path.join(D, "cmd.json")
 
 
+try:
+    import units as _units                                   # 🧩 بوتات إضافية (units.py): مجال الـ magic والاسم
+except Exception:
+    _units = None
+
+
+def _unit(m):
+    try:
+        return _units.of(m) if _units else (None, None)
+    except Exception:
+        return None, None
+
+
 def is_ko(m):
     m = m - 1000000 if 1000000 <= m < 2000000 else m
-    return 76000 <= m <= 77299 or 78000 <= m <= 90299
+    return 76000 <= m <= 77299 or 78000 <= m <= 90299 or _unit(m)[0] is not None
 
 
 def who(m):
@@ -33,6 +46,9 @@ def who(m):
         return "استراتيجية"
     if 90000 <= m <= 90299:
         return "الشبكة"
+    k, v = _unit(m)
+    if k:
+        return v.get("who") or k
     return "يدوي"
 
 
@@ -154,7 +170,7 @@ def bot_of(m):
         return "A"
     if 90000 <= m <= 90299:
         return "grid"
-    return None
+    return _unit(m)[0]
 
 
 def wanted(b):

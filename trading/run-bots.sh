@@ -59,7 +59,18 @@ stop() { local g="${PG[$1]:-}"; [ -n "$g" ] || return 0
     *2) printf '{"do":"cancel_orders","bot":"%s","by":"stop"}' "${1%2}" > "$L/acct2/cmd_stop_${1%2}.json";;
     *) printf '{"do":"cancel_orders","bot":"%s","by":"stop"}' "$1" > "$L/cmd_stop_$1.json";; esac; }   # أوامرو المعلّقة بتنلغى
 want() { [ -f "$L/off" ] && return 1; [ -f "$L/bots.json" ] || return 0; ! grep -Eq "\"$1\": *0" "$L/bots.json"; }
-declare -A PG=() ARGS=() LOGF=() LAST=()
+declare -A PG=() ARGS=() LOGF=() LAST=() TWO=()
+# 🧩 بوتات إضافية من /opt/kobot/bot/units.py (بتنزل بالتحديث السريع): بوت جديد بلا إعادة تشغيل MT5
+UX=""
+loadu() { local nu="" name prog log two
+  while IFS='|' read -r name prog log two; do
+    case "$name" in A|B|hunter|grid|learner|feed|copier|master|guard) continue;; esac
+    ARGS[$name]="$prog"; LOGF[$name]="$log"; TWO[$name]="$two"; nu="$nu $name"
+  done < <(sed -n '/^UNITS = """/,/^"""/p' /opt/kobot/bot/units.py 2>/dev/null | grep -E '^[a-z]{2,12}\|[a-z0-9_]+\.py[ a-zA-Z0-9_.-]*\|[a-z0-9_]+\.log\|[01]$')
+  for u in $UX; do case " $nu " in *" $u "*) ;; *) [ -n "${PG[$u]:-}" ] && stop "$u"; [ -n "${PG[${u}2]:-}" ] && stop "${u}2";; esac; done
+  [ "$nu" != "$UX" ] && echo "[$(date -Is)] بوتات إضافية:${nu:- ولا شي}" >> "$L/run.log"
+  UX="$nu"; }
+ux2() { local u; for u in $UX; do printf '%s2 ' "$u"; done; }
 ARGS[A]="strategies_bot.py all";            LOGF[A]=strats.log
 bsym() { grep -o '"B": *"[A-Z0-9.]*"' /opt/kobot/bot/straddle_mode.json 2>/dev/null | grep -o '[A-Z0-9.]*"$' | tr -d '"'; }   # رمز الكسر ب من اللوحة
 BS=$(bsym); ARGS[B]="strategies_bot.py all ${BS:-XAUUSD} --b"; LOGF[B]=straddle_b.log
@@ -67,13 +78,14 @@ ARGS[hunter]="hunter_bot.py";               LOGF[hunter]=hunter.log
 ARGS[grid]="smart_grid.py";                 LOGF[grid]=grid.log      # 🕸 الشبكة الذكية (بتتعلّم من المتعلّم، متحرّكة مع الترند والأخبار)
 ARGS[learner]="hunter_bot.py --learner";    LOGF[learner]=learner.log   # 🧠 المتعلّم: بيعلّم الصياد أيا عملة بتربح (ما بيفتح صفقات). مع مفتاح الصياد، عالأساسي بس
 echo "[$(date -Is)] start" >> "$L/run.log"
+loadu
 start feed feed.log kobot_feed.py
-for b in A B hunter grid; do want "$b" || printf '{"do":"cancel_orders","bot":"%s","by":"stop"}' "$b" > "$L/cmd_stop_$b.json"; done   # بوت واقف ← ما منخلّي أوامرو معلّقة
+for b in A B hunter grid $UX; do want "$b" || printf '{"do":"cancel_orders","bot":"%s","by":"stop"}' "$b" > "$L/cmd_stop_$b.json"; done   # بوت واقف ← ما منخلّي أوامرو معلّقة
 # 📋 نسخ الصفقات: MT5 تاني (C:\KO_Copy1، portable) على حساب copy1.json + copier.py. بيشتغل/بيوقف لحالو حسب الملف
 CPW='C:\KO_Copy1\terminal64.exe'
 cwant() { [ -f "$L/copy1.json" ] && ! grep -Eq '"on": *false' "$L/copy1.json"; }
 cterm() { pgrep -u "$(id -u)" -f 'KO_Copy1.terminal64' >/dev/null; }
-copy_off() { [ -n "${PG[copier]:-}" ] && stop copier; [ -n "${PG[master]:-}" ] && stop master; for u in A2 B2 hunter2 grid2 feed2 guard2; do [ -n "${PG[$u]:-}" ] && stop "$u"; done; if cterm; then pkill -u "$(id -u)" -f 'KO_Copy1.terminal64'; echo "[$(date -Is)] ■ MT5 النسخ" >> "$L/run.log"; fi; }
+copy_off() { [ -n "${PG[copier]:-}" ] && stop copier; [ -n "${PG[master]:-}" ] && stop master; for u in A2 B2 hunter2 grid2 $(ux2)feed2 guard2; do [ -n "${PG[$u]:-}" ] && stop "$u"; done; if cterm; then pkill -u "$(id -u)" -f 'KO_Copy1.terminal64'; echo "[$(date -Is)] ■ MT5 النسخ" >> "$L/run.log"; fi; }
 copy_term_start() {
   python3 - /opt/kobot/copy1.ini <<'P'
 import json, sys
@@ -116,7 +128,7 @@ sync2() {   # كود وإعدادات الحساب التاني = متل الأ�
 CM=""
 n=0
 while sleep 2; do
-  pgrep -u "$(id -u)" -f 'MetaTrader 5.terminal64' >/dev/null || { echo "[$(date -Is)] MT5 وقف — إعادة تشغيل الكل" >> "$L/run.log"; for b in A B hunter grid learner feed copier master A2 B2 hunter2 grid2 feed2 guard2; do stop "$b"; done; copy_off; exit 1; }
+  pgrep -u "$(id -u)" -f 'MetaTrader 5.terminal64' >/dev/null || { echo "[$(date -Is)] MT5 وقف — إعادة تشغيل الكل" >> "$L/run.log"; for b in A B hunter grid $UX learner feed copier master A2 B2 hunter2 grid2 $(ux2)feed2 guard2; do stop "$b"; done; copy_off; exit 1; }
   alive feed || { echo "[$(date -Is)] feed وقع — رجّعتو" >> "$L/run.log"; start feed feed.log kobot_feed.py; }
   now=$(date +%s)
   nb=$(bsym); if [ -n "$nb" ] && [ "$nb" != "$BS" ]; then   # تغيّر رمز ب من اللوحة ← منعيد تشغيل ب لحالو
@@ -128,7 +140,7 @@ while sleep 2; do
     if ! cterm && [ $((now - ${LAST[cterm]:-0})) -ge 90 ]; then LAST[cterm]=$now; copy_term_start; fi
     [ "$(cmode)" = copy ] && { alive master || { [ -n "${PG[master]:-}" ] && echo "[$(date -Is)] لقطة النسخ وقعت — رجّعتها" >> "$L/run.log"; start master master.log kobot_master.py; }; }
     if [ "$(cmode)" = copy ]; then
-      for u in A2 B2 hunter2 grid2 feed2 guard2; do [ -n "${PG[$u]:-}" ] && stop "$u"; done
+      for u in A2 B2 hunter2 grid2 $(ux2)feed2 guard2; do [ -n "${PG[$u]:-}" ] && stop "$u"; done
       if cterm && [ $((now - ${LAST[cterm]:-0})) -ge 60 ] && ! alive copier && [ $((now - ${LAST[copier]:-0})) -ge 20 ]; then
         [ -n "${PG[copier]:-}" ] && echo "[$(date -Is)] النسخ وقع — رجّعتو" >> "$L/run.log"; LAST[copier]=$now; start copier copy.log copier.py; fi
     else   # 🤖 بوتات مستقلة عالحساب التاني (نفس المفاتيح والإعدادات)
@@ -137,8 +149,8 @@ while sleep 2; do
         [ $((n % 5)) = 1 ] && sync2
         alive guard2 || { [ -n "${PG[guard2]:-}" ] && echo "[$(date -Is)] حارس الحساب التاني وقع — رجّعتو" >> "$L/run.log"; start2 guard2 guard.log kobot_guard.py; }
         alive feed2 || { [ -n "${PG[feed2]:-}" ] && echo "[$(date -Is)] لوحة الحساب التاني وقعت — رجّعتها" >> "$L/run.log"; sync2; start2 feed2 feed.log kobot_feed.py; }
-        for b in A B hunter grid; do
-          if want "$b"; then
+        for b in A B hunter grid $UX; do
+          if want "$b" && [ "${TWO[$b]:-1}" != 0 ]; then
             if ! alive "${b}2" && [ $((now - ${LAST[${b}2]:-0})) -ge 20 ]; then LAST[${b}2]=$now; sync2; start2 "${b}2" "${LOGF[$b]}" ${ARGS[$b]}; fi
           elif [ -n "${PG[${b}2]:-}" ]; then stop "${b}2"; fi
         done
@@ -148,7 +160,7 @@ while sleep 2; do
   if want hunter; then
     if ! alive learner && [ $((now - ${LAST[learner]:-0})) -ge 60 ]; then LAST[learner]=$now; start learner learner.log ${ARGS[learner]}; fi
   elif [ -n "${PG[learner]:-}" ]; then stop learner keep; fi
-  for b in A B hunter grid; do
+  for b in A B hunter grid $UX; do
     if want "$b"; then
       if ! alive "$b" && [ $((now - ${LAST[$b]:-0})) -ge 20 ]; then
         [ -n "${PG[$b]:-}" ] && echo "[$(date -Is)] $b وقع — رجّعتو" >> "$L/run.log"
@@ -157,11 +169,12 @@ while sleep 2; do
     elif [ -n "${PG[$b]:-}" ]; then stop "$b"; fi
   done
   n=$((n + 1)); [ $((n % 15)) = 0 ] && date -Is > "$L/alive.txt"
+  [ $((n % 5)) = 2 ] && loadu
   if [ $((n % 5)) = 3 ]; then nh=$(pyhash); if [ "$nh" != "$PH" ]; then   # تحديث سريع لكود البايثون ← منعيد تشغيل البرامج بس (MT5 والأوامر المعلّقة بيضلّوا)
     PH=$nh; echo "[$(date -Is)] كود البوت اتحدّث — إعادة تشغيل البرامج بلا MT5" >> "$L/run.log"
-    for b in A B hunter grid learner copier master A2 B2 hunter2 grid2 feed2 guard2; do [ -n "${PG[$b]:-}" ] && { stop "$b" keep; LAST[$b]=0; }; done
+    for b in A B hunter grid $UX learner copier master A2 B2 hunter2 grid2 $(ux2)feed2 guard2; do [ -n "${PG[$b]:-}" ] && { stop "$b" keep; LAST[$b]=0; }; done
     [ -d "$B2" ] && sync2
     stop feed; start feed feed.log kobot_feed.py; fi; fi
   if [ $((n % 15)) = 7 ] && ! setdiff; then   # أرقام قفل الربح تغيّرت ← إعادة تشغيل MT5 (الـ set بينكتب من جديد بأول التشغيل)
-    echo "[$(date -Is)] قفل الربح تغيّر من اللوحة — إعادة تشغيل MT5 للـ EA" >> "$L/run.log"; for b in A B hunter grid learner feed copier master A2 B2 hunter2 grid2 feed2 guard2; do stop "$b"; done; copy_off; pkill -u "$(id -u)" -f 'MetaTrader 5.terminal64'; exit 1; fi
+    echo "[$(date -Is)] قفل الربح تغيّر من اللوحة — إعادة تشغيل MT5 للـ EA" >> "$L/run.log"; for b in A B hunter grid $UX learner feed copier master A2 B2 hunter2 grid2 $(ux2)feed2 guard2; do stop "$b"; done; copy_off; pkill -u "$(id -u)" -f 'MetaTrader 5.terminal64'; exit 1; fi
 done

@@ -13,6 +13,15 @@ const need = (c, s, m) => { if (!c) throw new HttpError(s, m); };
 const sup = ctx => { need(ctx.user, 401, 'سجّل دخول أول'); need(ctx.user.is_super, 403, 'هالقسم لمدير المنصة بس'); };
 const tail = (f, n) => { try { return fs.readFileSync(path.join(D, f), 'utf8').split('\n').slice(-n).join('\n'); } catch { return ''; } };
 const read = f => { try { return fs.readFileSync(path.join(D, f), 'utf8').trim(); } catch { return ''; } };
+// 🧩 بوتات إضافية من trading/bot/units.py (بوت جديد = .py + سطر هناك، بلا تعديل هون ولا إعادة تشغيل)
+function units() {
+  let t = ''; try { t = fs.readFileSync('/opt/kobot/bot/units.py', 'utf8'); } catch { return []; }
+  const logs = {}; for (const m of t.matchAll(/^([a-z]{2,12})\|[^|\n]+\|([a-z0-9_]+\.log)\|([01])$/gm)) logs[m[1]] = { log: m[2], two: m[3] === '1' };
+  const out = [];
+  for (const m of t.matchAll(/^\s*"([a-z]{2,12})": dict\(lo=(\d+), hi=(\d+), label="([^"]+)", who="([^"]+)"\)/gm)) if (logs[m[1]]) out.push({ k: m[1], label: m[4], who: m[5], ...logs[m[1]] });
+  return out;
+}
+const BOTKEYS = () => ['A', 'B', 'hunter', 'grid', ...units().map(u => u.k)];
 const kick = () => {
   fs.mkdirSync(D, { recursive: true });
   fs.writeFileSync(path.join(D, 'kick'), String(Date.now()));
@@ -42,7 +51,7 @@ export function kobotStatus() {
     copy: (() => { try { const c = JSON.parse(fs.readFileSync(path.join(D, 'copy1.json'), 'utf8')); return { login: c.login, server: c.server, on: c.on !== false, mode: c.mode || 'bots' }; } catch { return null; } })(),
     copyLive: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'copy_live.json'), 'utf8')); } catch { return null; } })(), acct2Mode: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'acct2', 'override.json'), 'utf8')).mode; } catch { return 'same'; } })(), copyJournal: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'copy_journal.json'), 'utf8')); } catch { return null; } })(), copyLog: tail('copy.log', 10),
     setup: tail('setup.log', 25), run: tail('run.log', 40), offWhy: read('off'),
-    strats: tail('strats.log', 12), b: tail('straddle_b.log', 8), grid: tail('grid.log', 12), acct2Logs: { strats: tail('acct2/strats.log', 12), b: tail('acct2/straddle_b.log', 8), grid: tail('acct2/grid.log', 12), hunter: (() => { try { return fs.readFileSync('/opt/kobot/bot2/logs/hunter.log', 'utf8').split('\n').slice(-12).join('\n'); } catch { return tail('acct2/hunter.log', 12); } })() }, hunter: (() => { try { return fs.readFileSync('/opt/kobot/bot/logs/hunter.log', 'utf8').split('\n').slice(-12).join('\n'); } catch { return tail('hunter.log', 12); } })(), lab: tail('lab_xau.log', 8),
+    strats: tail('strats.log', 12), b: tail('straddle_b.log', 8), grid: tail('grid.log', 12), units: units(), ulogs: Object.fromEntries(units().map(u => [u.k, tail(u.log, 12)])), acct2Logs: { ulogs: Object.fromEntries(units().map(u => [u.k, tail('acct2/' + u.log, 12)])), strats: tail('acct2/strats.log', 12), b: tail('acct2/straddle_b.log', 8), grid: tail('acct2/grid.log', 12), hunter: (() => { try { return fs.readFileSync('/opt/kobot/bot2/logs/hunter.log', 'utf8').split('\n').slice(-12).join('\n'); } catch { return tail('acct2/hunter.log', 12); } })() }, hunter: (() => { try { return fs.readFileSync('/opt/kobot/bot/logs/hunter.log', 'utf8').split('\n').slice(-12).join('\n'); } catch { return tail('hunter.log', 12); } })(), lab: tail('lab_xau.log', 8),
   };
 }
 
@@ -78,13 +87,13 @@ router.get('/api/kobot/live', ctx => {
   let live = null; try { live = JSON.parse(fs.readFileSync(path.join(D, 'live.json'), 'utf8')); } catch {}
   let live2 = null; try { live2 = JSON.parse(fs.readFileSync(path.join(D, 'acct2', 'live.json'), 'utf8')); } catch {}   // الحساب التاني (بوتات مستقلة)
   let bots = {}; try { bots = JSON.parse(fs.readFileSync(path.join(D, 'bots.json'), 'utf8')); } catch {}
-  return { live, live2, bots: { A: bots.A ?? 1, B: bots.B ?? 1, hunter: bots.hunter ?? 1, grid: bots.grid ?? 1 }, ...kobotStatus() };
+  return { live, live2, bots: Object.fromEntries(BOTKEYS().map(k => [k, bots[k] ?? 1])), ...kobotStatus() };
 });
 
 // تشغيل/إيقاف كل بوت لحالو (الكسر أ، الكسر ب، الصياد) ← خلال ثواني، والبوت يلي بيوقف بتنلغى أوامرو المعلّقة
 router.post('/api/kobot/bots', ctx => {
   sup(ctx);
-  const b = {}; for (const k of ['A', 'B', 'hunter', 'grid']) b[k] = ctx.body[k] ? 1 : 0;
+  const b = {}; for (const k of BOTKEYS()) b[k] = ctx.body[k] ? 1 : 0;
   fs.mkdirSync(D, { recursive: true });
   fs.writeFileSync(path.join(D, 'bots.json'), JSON.stringify(b));   // run-bots.sh بيطبّقو خلال ثواني (بلا إعادة تشغيل MT5)
   return { ok: true, bots: b };
@@ -207,7 +216,7 @@ async function watch() {
     if (mb != null) {
       const f = path.join(D, 'ram.json'); let r = {}; try { r = JSON.parse(fs.readFileSync(f, 'utf8')); } catch {}
       r.days = r.days || {}; if (!r.days[dday] || mb > r.days[dday]) { r.days[dday] = mb; const ks = Object.keys(r.days).sort().slice(-14); r.days = Object.fromEntries(ks.map(k => [k, r.days[k]])); fs.writeFileSync(f, JSON.stringify(r)); }
-      if (mb > 2200) alert('ram', `⚠️ رام بوت التداول ${mb} MB من 2600. إذا ضلّت تطلع البوت رح يبطّأ. شوف تبويب السجلات.`, 60 * 60e3);
+      if (mb > 2350) alert('ram', `⚠️ رام بوت التداول ${mb} MB من 2600. إذا ضلّت تطلع البوت رح يبطّأ. شوف تبويب السجلات.`, 60 * 60e3);
     }
   } catch {}
   // 6) ملخص آخر اليوم (23:55 بتوقيت دمشق)
