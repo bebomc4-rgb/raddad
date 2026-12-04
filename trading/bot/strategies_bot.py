@@ -433,6 +433,15 @@ class Runner:
                 d0 = 1 if buy else -1
                 tp0 = round(p.price_open + d0 * self.sl_dist(s, a, 1.2) * cfg["tp_mult"], info.digits)
                 mt5.order_send(dict(action=mt5.TRADE_ACTION_SLTP, symbol=s, position=p.ticket, sl=p.sl, tp=tp0, magic=p.magic))
+            if p.profit >= 10.0:                                      # 🔒 وصلت +10$: الستوب عالدخول + سبريدين (ما بترجع تسكّر سالب)
+                d0 = 1 if buy else -1
+                sp0 = tick.ask - tick.bid
+                be = round(p.price_open + d0 * 2 * sp0, info.digits)
+                px0 = tick.bid if buy else tick.ask
+                if (px0 - be) * d0 > sp0 and (not p.sl or (be - p.sl) * d0 > info.point):
+                    r_ = mt5.order_send(dict(action=mt5.TRADE_ACTION_SLTP, symbol=s, position=p.ticket, sl=be, tp=p.tp, magic=p.magic))
+                    if r_ is not None and r_.retcode == mt5.TRADE_RETCODE_DONE:
+                        self.say(f"🔒 {s} {self.name}: وصلت {p.profit:+.2f}$ — نقلت الستوب عالدخول ({be}) ما بترجع سالب")
             return False
         px = tick.bid if buy else tick.ask
         sp = tick.ask - tick.bid
