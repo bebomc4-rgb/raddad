@@ -532,8 +532,28 @@ class Runner:
                         mt5.order_send(dict(action=mt5.TRADE_ACTION_REMOVE, order=o.ticket))
             return
         a = self.atr_now(s)
+        if self.key == "straddle":                                  # 🪤 كسر كاذب: صفقة ضربت الستوب بأقل من 30 ث
+            W = self.__dict__.setdefault("whip", {})
+            seen = W.setdefault("seen:" + s, {})
+            now_ = time.time()
+            for p in my:
+                e = seen.setdefault(p.ticket, [now_, p.profit])
+                e[1] = p.profit
+            live_ = {p.ticket for p in my}
+            for t in [t for t in seen if t not in live_]:
+                t0_, pl_ = seen.pop(t)
+                if pl_ < 0 and now_ - t0_ <= 30:
+                    W[s] = now_
+                    self.say(f"🪤 {s} {self.name}: ضرب الستوب بـ {int(now_ - t0_)} ث (كسر كاذب) — بستنى دقيقة، والدخلة الجاية أبعد ووقفها أوسع (نفس الخسارة بالدولار)")
         if not a or my:
             return
+        whip_t = self.__dict__.get("whip", {}).get(s, 0)
+        if self.key == "straddle" and time.time() - whip_t < 60:   # 🪤 بعد كسر كاذب: دقيقة بلا أوامر
+            for o in (mt5.orders_get(symbol=s) or []):
+                if o.magic == self.magic[s]:
+                    mt5.order_send(dict(action=mt5.TRADE_ACTION_REMOVE, order=o.ticket))
+            return
+        wide_ = 1.4 if self.key == "straddle" and time.time() - whip_t < 1800 else 1.0   # نص ساعة بعدها: أبعد وأوسع
         if self.key == "straddle":                                  # 📰 خبر قوي قريب أو سبريد عريض ← ما في أوامر معلّقة (هون بيصير الانزلاق)
             why = news_near(s)
             why = f"خبر قوي: {why}" if why else ("السبريد عريض (أكتر من 3 أضعاف العادي)" if spread_wide(s, tick, info) else None)
@@ -549,7 +569,7 @@ class Runner:
                 return
         dg = info.digits
         sp = tick.ask - tick.bid
-        sl_d = self.sl_dist(s, a, 1.2)
+        sl_d = self.sl_dist(s, a, 1.2) * wide_
         if self.key == "trail":
             last = self.__dict__.setdefault("man_last", {}).get(s, 0)
             if time.time() - last < 60:
@@ -565,7 +585,7 @@ class Runner:
             self.say(f"{'✅' if ok else '⚠️'} {s} {self.name}: {'شراء' if d > 0 else 'بيع'} {LOT} | وقف لصيق {round(entry - d * sl_d, dg)} وبيلحق، بلا هدف"
                      + ("" if ok else f" — {getattr(res, 'retcode', None)} {getattr(res, 'comment', '')}"))
             return
-        gap = max(a * 0.6, sp * 1.5)                                # بُعد الأوامر عن السعر
+        gap = max(a * 0.6, sp * 1.5) * (1.3 if wide_ > 1 else 1.0)  # بُعد الأوامر عن السعر (بعد كسر كاذب: أبعد = بدها حركة أقوى)
         want = {mt5.ORDER_TYPE_BUY_STOP: tick.ask + gap, mt5.ORDER_TYPE_SELL_STOP: tick.bid - gap}
         mine = [o for o in (mt5.orders_get(symbol=s) or []) if o.magic == self.magic[s]]
         have = {o.type: o for o in mine}
