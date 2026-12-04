@@ -31,6 +31,17 @@ const memNow = () => { try { return Math.round(Number(fs.readFileSync('/sys/fs/c
 // الرام الحقيقية (بلا كاش الملفات يلي الكرنل بيرجّعو لحالو)
 const memAnon = () => { try { const m = /^anon (\d+)/m.exec(fs.readFileSync('/sys/fs/cgroup/kobot.slice/memory.stat', 'utf8')); return m ? Math.round(Number(m[1]) / 1048576) : null; } catch { return null; } };
 
+// 🩺 تشخيص (كل 30 ث بالكتير): مساحة الديسك وآخر سطور سجل MT5 الأساسي
+const diagC = { t: 0, v: {} };
+function diagCached() {
+  if (Date.now() - diagC.t < 30000) return diagC.v;
+  diagC.t = Date.now();
+  diagC.v = {
+    disk: (() => { try { return execSync("df -BM --output=target,size,used,avail,pcent / /opt 2>/dev/null | tail -n +2", { encoding: 'utf8', timeout: 3000 }).trim(); } catch { return null; } })(),
+    mt5log: (() => { try { return execSync("f=$(ls -t /opt/kobot/wine/drive_c/users/*/AppData/Roaming/MetaQuotes/Terminal/*/logs/*.log '/opt/kobot/wine/drive_c/Program Files/MetaTrader 5/logs/'*.log 2>/dev/null | head -1); [ -n \"$f\" ] && echo \"$f\" && iconv -f UTF-16LE -t UTF-8 \"$f\" 2>/dev/null | tail -25 | cut -c1-220", { encoding: 'utf8', timeout: 4000, shell: '/bin/bash' }); } catch { return null; } })()
+  };
+  return diagC.v;
+}
 // 🩺 المعالج: الحمل، وقديش انقطع البوت عن المعالج بسبب الحد (throttled)، والضغط (pressure)
 const cpuPrev = { t: 0, u: 0, th: 0 };
 function cpuInfo() {
@@ -57,6 +68,7 @@ export function kobotStatus() {
   return {
     stage: read('stage.txt') || 'لسا ما بلّش التركيب',
     off: fs.existsSync(path.join(D, 'off')),
+    ...diagCached(),
     login, alive: read('alive.txt'), memMB: memNow(), memAnonMB: memAnon(), memMaxMB: 3000, memHighMB: 2700, ram: ramInfo(), cpu: cpuInfo(), sysMem: (() => { try { const t = fs.readFileSync('/proc/meminfo', 'utf8'); const g = k => Math.round(Number((new RegExp('^' + k + ':\\s+(\\d+)', 'm').exec(t) || [])[1] || 0) / 1024); return { total: g('MemTotal'), avail: g('MemAvailable'), swap: g('SwapTotal'), swapFree: g('SwapFree') }; } catch { return null; } })(),
     copy: (() => { try { const c = JSON.parse(fs.readFileSync(path.join(D, 'copy1.json'), 'utf8')); return { login: c.login, server: c.server, on: c.on !== false, mode: c.mode || 'bots' }; } catch { return null; } })(),
     copyLive: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'copy_live.json'), 'utf8')); } catch { return null; } })(), acct2Mode: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'acct2', 'override.json'), 'utf8')).mode; } catch { return 'same'; } })(), copyJournal: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'copy_journal.json'), 'utf8')); } catch { return null; } })(), copyLog: tail('copy.log', 10),
