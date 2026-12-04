@@ -30,9 +30,11 @@ import MetaTrader5 as mt5
 import kosyms
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CTRL = os.path.join(HERE, "hunter.json")
+ACCT2 = os.environ.get("KO_ACCT") == "2"
+BRAIN = r"Z:\opt\kobot\bot" if ACCT2 else HERE        # 🧠 الحساب التاني بيمشي على نفس مخ الصياد (المتعلّم عالأساسي): نفس العملات المسموحة وإعداداتها
+CTRL = os.path.join(BRAIN, "hunter.json")
 STATE = os.path.join(HERE, "hunter_state.json")
-STATS = os.path.join(HERE, "hunter_stats.json")       # شو تعلّم لكل عملة (ملف لحال، لحتى التعلّم من الزر والصياد ما يمحوا بعض)
+STATS = os.path.join(BRAIN, "hunter_stats.json")      # شو تعلّم لكل عملة (ملف لحال، لحتى التعلّم من الزر والصياد ما يمحوا بعض)
 ADD_FLAG = os.path.join(HERE, "add_all_symbols.flag")
 STATUS = os.path.join(HERE, "hunter_status.json")
 RESET_FLAG = os.path.join(HERE, "hunter_reset.flag")
@@ -138,7 +140,8 @@ def save_stats(mine):
     for k, v in mine.items():
         if k not in disk or v.get("t", 0) >= disk[k].get("t", 0):
             disk[k] = v
-    jsave(STATS, disk)
+    if not ACCT2:                                                    # التاني بيقرا بس (ما منلمس ملف المتعلّم)
+        jsave(STATS, disk)
     return disk
 
 

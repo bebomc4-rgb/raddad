@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LEDGER = os.path.join(HERE, "ledger.json")
-VERDICT = os.path.join(HERE, "live_verdict.json")
+VERDICT = r"Z:\opt\kobot\bot\live_verdict.json" if os.environ.get("KO_ACCT") == "2" else os.path.join(HERE, "live_verdict.json")   # التاني: نفس الحظر (يلي ثبت إنو خسران)
 KEEP_DAYS = 90
 QUARANTINE_H = 36                    # كم ساعة بيوقف يلي ثبت إنو بيخسر فعلاً، وبعدين بيجرّب من جديد
 MIN_BAD_N, MIN_GOOD_N = 6, 5
