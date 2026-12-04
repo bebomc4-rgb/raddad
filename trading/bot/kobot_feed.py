@@ -488,6 +488,21 @@ def utc_iso(t):
 
 
 DAM = 3 * 3600                     # توقيت دمشق للأيام
+_PM = {}                           # رقم الصفقة (position) ← magic يلي فتحها (إذا سكّرتها إنت بإيدك، الربح بينحسب للبوت يلي فتحها)
+
+
+def opener(d):
+    """magic البوت يلي فتح الصفقة (مش يلي سكّرها): التسكير من الموبايل/اللوحة بيجي بـ magic 0"""
+    if d.entry == 0:
+        _PM[d.position_id] = d.magic
+        return d.magic
+    if is_ko(d.magic):
+        return d.magic
+    return _PM.get(d.position_id, d.magic)
+
+
+def by_hand(d):
+    return d.entry in (1, 3) and d.reason in (0, 1, 2) and is_ko(_PM.get(d.position_id, 0))   # بوت فتحها وإنت سكّرتها
 WEEK = [0.0, []]
 
 
@@ -502,11 +517,14 @@ def week():
                                    datetime.fromtimestamp(now.timestamp() + srv_off() + 120, timezone.utc)) or []   # لحد هلق بتوقيت السيرفر
         days = {}
         for d in ds:
+            if d.entry == 0:
+                _PM[d.position_id] = d.magic
+        for d in ds:
             if d.entry not in (1, 3) or d.type not in (0, 1):
                 continue
             k = datetime.fromtimestamp(d.time - srv_off() + DAM, timezone.utc).strftime("%Y-%m-%d")   # وقت السيرفر ← UTC ← دمشق
             row = days.setdefault(k, {})
-            w = who(d.magic)
+            w = who(opener(d))
             row[w] = round(row.get(w, 0.0) + d.profit + d.commission + d.swap, 2)
             row["n"] = row.get("n", 0) + 1
         WEEK[1] = [dict(day=k, **v) for k, v in sorted(days.items(), reverse=True)[:7]]
@@ -961,12 +979,19 @@ def main():
                                   orders=mt5.history_orders_total(datetime(2015, 1, 1, tzinfo=timezone.utc), datetime.now(timezone.utc) + timedelta(days=2)), at=datetime.now(timezone.utc).isoformat())
                 except Exception as e:
                     _HD[1] = dict(err=repr(e)[:120])
+            for d in raw or []:
+                if d.entry == 0:
+                    _PM[d.position_id] = d.magic
+            if not _PM:
+                week()                                   # الخريطة من آخر 8 أيام (صفقات انفتحت قبل اليوم)
             deals = [d for d in (raw or []) if d.entry in (1, 3) and d.type in (0, 1)]
-            hist = [dict(t=d.ticket, sym=d.symbol, who=who(d.magic), lot=d.volume, pl=round(d.profit + d.commission + d.swap, 2),
-                         at=utc_iso(d.time)) for d in deals]
-            by_bot = {}
+            hist = [dict(t=d.ticket, sym=d.symbol, who=who(opener(d)), lot=d.volume, pl=round(d.profit + d.commission + d.swap, 2),
+                         at=utc_iso(d.time), hand=by_hand(d)) for d in deals]
+            by_bot, hand = {}, {}
             for h in hist:
                 by_bot[h["who"]] = round(by_bot.get(h["who"], 0.0) + h["pl"], 2)
+                if h["hand"]:
+                    hand[h["who"]] = round(hand.get(h["who"], 0.0) + h["pl"], 2)
             for p in pos:
                 by_bot.setdefault(p["who"], 0.0)
             mark("base")
@@ -993,7 +1018,7 @@ def main():
                         ping_ms=v_ping, ping_mt5=round((ti.ping_last or 0) / 1000, 1), api_ms=api_ms,
                         pos=pos, orders=ords, today=hist[-60:], today_pl=tpl,
                         today_n=len(hist), news=v_news, cmd=last_cmd, ea=v_ea[0], ea_ver=v_ea[1], guard=v_ea[2], cfg=v_cfg, cfg_at=cfg_at, syms=v_syms,
-                        by_bot=by_bot, week=v_week, risk=v_risk, deposits=v_dep, journal=v_jr, loop_ms=round((time.time() - t0) * 1000), prof=dict(PROF), hist_dbg=_HD[1])
+                        by_bot=by_bot, by_hand=hand, week=v_week, risk=v_risk, deposits=v_dep, journal=v_jr, loop_ms=round((time.time() - t0) * 1000), prof=dict(PROF), hist_dbg=_HD[1])
             wjson(LIVE, live)
             if time.time() - t0 > 5:
                 print(datetime.now().strftime("%H:%M:%S"), "🐢 دورة بطيئة", round(time.time() - t0, 1), "ث:", {k: v for k, v in PROF.items() if v >= 200}, flush=True)

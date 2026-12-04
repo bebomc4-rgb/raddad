@@ -379,7 +379,7 @@ function paintBots() {
   $('bots').innerHTML = Object.keys(BOT).map(k => {
     const on = bots[k] && !off, w = BOT[k].w, pl = by[w] ?? 0, n = pos.filter(p => p.who === w).length;
     return `<div class="bot ${on ? 'is-on' : ''}"><div class="row between"><h3>${BOT[k].n}</h3><button class="sw ${on ? 'is-on' : ''}" data-b="${k}" aria-label="تشغيل/إيقاف"></button></div>
-      <div class="pl ${cls(pl)}">${money(pl)}</div><div class="sub">اليوم • ${n} مفتوحة • ${on ? '🟢 شغّال' : '⏸ واقف'}</div>
+      <div class="pl ${cls(pl)}">${money(pl)}</div><div class="sub">اليوم • ${n} مفتوحة • ${on ? '🟢 شغّال' : '⏸ واقف'}</div>${(L.by_hand || {})[w] ? `<div class="sub">✋ منها ${money(L.by_hand[w])} سكّرتها إنت بإيدك</div>` : ''}
       <div class="sub" style="margin-top:6px">${info[k] || ''}</div></div>`;
   }).join('') + (() => { const dp = by['دونشيان'] ?? 0, dn = pos.filter(p => p.who === 'دونشيان').length, on = bots.A && !off;
       return `<div class="bot ${on ? 'is-on' : ''}"><h3>🚀 دونشيان</h3><div class="pl ${cls(dp)}">${money(dp)}</div><div class="sub">اليوم • ${dn} مفتوحة • ${on ? '🟢 شغّال (مع الكسر أ)' : '⏸ واقف (مع الكسر أ)'}</div>
