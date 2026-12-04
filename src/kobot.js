@@ -39,10 +39,10 @@ export function kobotStatus() {
     stage: read('stage.txt') || 'لسا ما بلّش التركيب',
     off: fs.existsSync(path.join(D, 'off')),
     login, alive: read('alive.txt'), memMB: memNow(), memAnonMB: memAnon(), memMaxMB: 2048, ram: ramInfo(),
-    copy: (() => { try { const c = JSON.parse(fs.readFileSync(path.join(D, 'copy1.json'), 'utf8')); return { login: c.login, server: c.server, on: c.on !== false }; } catch { return null; } })(),
+    copy: (() => { try { const c = JSON.parse(fs.readFileSync(path.join(D, 'copy1.json'), 'utf8')); return { login: c.login, server: c.server, on: c.on !== false, mode: c.mode || 'bots' }; } catch { return null; } })(),
     copyLive: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'copy_live.json'), 'utf8')); } catch { return null; } })(), copyJournal: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'copy_journal.json'), 'utf8')); } catch { return null; } })(), copyLog: tail('copy.log', 10),
     setup: tail('setup.log', 25), run: tail('run.log', 40), offWhy: read('off'),
-    strats: tail('strats.log', 12), b: tail('straddle_b.log', 8), hunter: (() => { try { return fs.readFileSync('/opt/kobot/bot/logs/hunter.log', 'utf8').split('\n').slice(-12).join('\n'); } catch { return tail('hunter.log', 12); } })(), lab: tail('lab_xau.log', 8),
+    strats: tail('strats.log', 12), b: tail('straddle_b.log', 8), acct2Logs: { strats: tail('acct2/strats.log', 12), b: tail('acct2/straddle_b.log', 8), hunter: (() => { try { return fs.readFileSync('/opt/kobot/bot2/logs/hunter.log', 'utf8').split('\n').slice(-12).join('\n'); } catch { return tail('acct2/hunter.log', 12); } })() }, hunter: (() => { try { return fs.readFileSync('/opt/kobot/bot/logs/hunter.log', 'utf8').split('\n').slice(-12).join('\n'); } catch { return tail('hunter.log', 12); } })(), lab: tail('lab_xau.log', 8),
   };
 }
 
@@ -76,8 +76,9 @@ router.post('/api/kobot/power', ctx => {
 router.get('/api/kobot/live', ctx => {
   sup(ctx);
   let live = null; try { live = JSON.parse(fs.readFileSync(path.join(D, 'live.json'), 'utf8')); } catch {}
+  let live2 = null; try { live2 = JSON.parse(fs.readFileSync(path.join(D, 'acct2', 'live.json'), 'utf8')); } catch {}   // الحساب التاني (بوتات مستقلة)
   let bots = {}; try { bots = JSON.parse(fs.readFileSync(path.join(D, 'bots.json'), 'utf8')); } catch {}
-  return { live, bots: { A: bots.A ?? 1, B: bots.B ?? 1, hunter: bots.hunter ?? 1 }, ...kobotStatus() };
+  return { live, live2, bots: { A: bots.A ?? 1, B: bots.B ?? 1, hunter: bots.hunter ?? 1 }, ...kobotStatus() };
 });
 
 // تشغيل/إيقاف كل بوت لحالو (الكسر أ، الكسر ب، الصياد) ← خلال ثواني، والبوت يلي بيوقف بتنلغى أوامرو المعلّقة
@@ -122,11 +123,13 @@ router.post('/api/kobot/cmd', async ctx => {
   const t = d === 'close_ticket' ? String(ctx.body.t || '') : '';
   need(d !== 'close_ticket' || /^\d{1,20}$/.test(t), 400, 'رقم الصفقة غلط');
   const id = Date.now() + '-' + Math.random().toString(36).slice(2, 8);
-  fs.writeFileSync(path.join(D, 'cmd.json'), JSON.stringify({ do: d, t: t ? Number(t) : undefined, at: Date.now(), id }));
+  const DD = Number(ctx.body.acct) === 2 ? path.join(D, 'acct2') : D;   // أوامر الحساب التاني لِلوحتو
+  fs.mkdirSync(DD, { recursive: true });
+  fs.writeFileSync(path.join(DD, 'cmd.json'), JSON.stringify({ do: d, t: t ? Number(t) : undefined, at: Date.now(), id }));
   // ننطر النتيجة من kobot_feed.py (بيشيّك كل 50ms) لحد 10 ثواني، فاللوحة بتعرف فوراً
   for (let i = 0; i < 200; i++) {
     await new Promise(r => setTimeout(r, 50));
-    try { const r = JSON.parse(fs.readFileSync(path.join(D, 'cmd_result.json'), 'utf8')); if (r.id === id) return { ok: true, result: r }; } catch {}
+    try { const r = JSON.parse(fs.readFileSync(path.join(DD, 'cmd_result.json'), 'utf8')); if (r.id === id) return { ok: true, result: r }; } catch {}
   }
   return { ok: true, result: null };
 });
@@ -227,7 +230,8 @@ router.post('/api/kobot/copy-login', ctx => {
   if (ctx.body.on === false || ctx.body.on === true) {
     if (!fs.existsSync(f)) need(false, 400, 'لسا ما حطيت حساب نسخ');
     const c = JSON.parse(fs.readFileSync(f, 'utf8')); c.on = !!ctx.body.on;
-    fs.writeFileSync(f, JSON.stringify(c), { mode: 0o600 }); return { ok: true, on: c.on };
+    if (ctx.body.mode === 'copy' || ctx.body.mode === 'bots') c.mode = ctx.body.mode;
+    fs.writeFileSync(f, JSON.stringify(c), { mode: 0o600 }); return { ok: true, on: c.on, mode: c.mode || 'bots' };
   }
   const login = String(ctx.body.login || '').trim(), server = String(ctx.body.server || '').trim(), password = String(ctx.body.password || '');
   need(/^\d{4,15}$/.test(login), 400, 'رقم الحساب لازم يكون أرقام بس');
@@ -235,7 +239,7 @@ router.post('/api/kobot/copy-login', ctx => {
   need(password.length >= 4 && password.length <= 100, 400, 'كلمة السر ناقصة');
   try { const m = JSON.parse(fs.readFileSync(path.join(D, 'login.json'), 'utf8')); need(String(m.login) !== login, 400, 'هاد نفس الحساب الأساسي — حط حساب تاني'); } catch (e) { if (e.status) throw e; }
   fs.mkdirSync(D, { recursive: true });
-  fs.writeFileSync(f, JSON.stringify({ login, server, password, on: true, at: new Date().toISOString() }), { mode: 0o600 });
+  fs.writeFileSync(f, JSON.stringify({ login, server, password, on: true, mode: ['copy', 'bots'].includes(ctx.body.mode) ? ctx.body.mode : 'bots', at: new Date().toISOString() }), { mode: 0o600 });
   try { fs.chmodSync(f, 0o600); } catch {}
   return { ok: true };
 });

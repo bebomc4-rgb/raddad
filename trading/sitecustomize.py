@@ -3,6 +3,7 @@
 # بيشتغل بس لما البوت يستورد MetaTrader5 (مو مع كل بايثون، حتى pip ما يعلق).
 import importlib.abc
 import json
+import os
 import sys
 
 # بايثون 3.12 بيسأل WMI عن نسخة الويندوز (platform)، وهالسؤال بيعلق جوّا Wine ← منلغيه (بيرجع للطريقة القديمة)
@@ -14,9 +15,12 @@ def _patch(m):
 
     def _init(*a, **k):
         if not a and not k:
-            k = dict(path=r"C:\Program Files\MetaTrader 5\terminal64.exe", timeout=90000)
+            two = os.environ.get("KO_ACCT") == "2"          # الحساب التاني: MT5 تبعو (C:\KO_Copy1، portable) وبياناتو من copy1.json
+            k = dict(path=r"C:\KO_Copy1\terminal64.exe" if two else r"C:\Program Files\MetaTrader 5\terminal64.exe", timeout=90000)
+            if two:
+                k["portable"] = True
             try:
-                with open(r"Z:\opt\raddad\data\kobot\login.json", encoding="utf-8") as f:
+                with open(r"Z:\opt\raddad\data\kobot\copy1.json" if two else r"Z:\opt\raddad\data\kobot\login.json", encoding="utf-8") as f:
                     c = json.load(f)
                 k.update(login=int(c["login"]), password=str(c["password"]), server=str(c["server"]))
             except Exception:

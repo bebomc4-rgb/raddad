@@ -67,6 +67,7 @@
 <body>
 <main>
   <h1>📈 بوت التداول <a href="/next/#/home">↩ رجوع لـ K FAST</a></h1>
+  <div class="row" id="acctSw" style="margin:6px 0"></div>
   <div class="sub" id="state">…</div>
   <div class="row" style="margin-top:8px">
     <span class="tag" id="conn">—</span><span class="tag" id="ea">—</span><span class="tag" id="ping">—</span><span class="tag" id="upd">—</span>
@@ -261,6 +262,7 @@
       <div class="row between"><div class="big">📋 حساب النسخ (نسخ الصفقات)</div><button class="sw" id="copySw" aria-label="تشغيل/إيقاف النسخ"></button></div>
       <div class="sub">كل صفقة وكل أمر وكل تحريك ستوب بالحساب الأساسي بيتكرّر هون بنفس اللوت، ولما تتسكّر هونيك بتتسكّر هون. بينسخ الصفقات الجديدة بس. ما بيشتغل على حساب حقيقي.</div>
       <div class="sub" id="copyState" style="margin-top:6px"></div>
+      <div class="row" style="margin-top:8px"><button id="mBots">🤖 بوتات مستقلة (نفس السرعة)</button><button id="mCopy">📋 نسخ من الأساسي</button></div>
       <label>رقم حساب النسخ (Login)</label><input id="clogin" class="ltr" inputmode="numeric" autocomplete="off">
       <label>السيرفر</label><input id="cserver" class="ltr" value="MetaQuotes-Demo" autocomplete="off">
       <label>كلمة السر</label><input id="cpassword" class="ltr" type="password" autocomplete="new-password">
@@ -285,6 +287,13 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const ORD = { 2: 'شراء Limit', 3: 'بيع Limit', 4: 'شراء Stop', 5: 'بيع Stop' };
 const BOT = { A: { n: '🎣 الكسر أ', w: 'الكسر أ' }, B: { n: '🎣 الكسر ب', w: 'الكسر ب' }, hunter: { n: '🎯 الصياد', w: 'الصياد' } };
 let S = null, bots = { A: 1, B: 1, hunter: 1 }, cfg = null, cfgDirty = false, fastN = 0;
+let ACC = 1; try { ACC = Number(localStorage.getItem('kobotAcct')) === 2 ? 2 : 1; } catch {}
+function paintAcct() {
+  const two = S?.copy && S.copy.mode !== 'copy' && S.copy.on;
+  if (!two && ACC === 2) ACC = 1;
+  $('acctSw').innerHTML = two ? `<button class="${ACC === 1 ? 'go' : ''}" data-acc="1">🅰️ الحساب الأساسي ${S.live1?.login || ''}</button><button class="${ACC === 2 ? 'go' : ''}" data-acc="2">🅱️ الحساب التاني ${S.live2?.login || S.copy.login}</button>` : '';
+  $('acctSw').querySelectorAll('[data-acc]').forEach(b => b.onclick = () => { ACC = Number(b.dataset.acc); try { localStorage.setItem('kobotAcct', ACC); } catch {} cfg = null; load(); });
+}
 
 // التبويبات
 function tab(t) {
@@ -303,7 +312,7 @@ function resTxt(C) {
 }
 function cmd(d, extra) {
   say('⏳ عم يتنفّذ...', true);
-  return api('/api/kobot/cmd', { do: d, ...(extra || {}) }).then(r => { say(resTxt(r.result), !r.result?.err); fastN = 6; load(); }).catch(e => say(e.message));
+  return api('/api/kobot/cmd', { do: d, acct: ACC, ...(extra || {}) }).then(r => { say(resTxt(r.result), !r.result?.err); fastN = 6; load(); }).catch(e => say(e.message));
 }
 document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => cmd(b.dataset.c));
 
@@ -348,7 +357,7 @@ function paint() {
   const s = S, L = s.live || {};
   const age = L.at ? (Date.now() - new Date(L.at)) / 1000 : 1e9;
   bots = s.bots;
-  $('state').textContent = (s.off ? '⏸ البوتات واقفة (MT5 واللوحة شغّالين)' : age < 30 ? '🟢 شغّال' : '🟡 ' + s.stage) + (L.login ? ' — حساب ' + L.login + ' على ' + L.server : '');
+  $('state').textContent = (ACC === 2 ? '🅱️ الحساب التاني — ' : '') + (s.off ? '⏸ البوتات واقفة (MT5 واللوحة شغّالين)' : age < 30 ? '🟢 شغّال' : '🟡 ' + (ACC === 2 ? 'لوحة الحساب التاني عم تشتغل...' : s.stage)) + (L.login ? ' — حساب ' + L.login + ' على ' + L.server : '');
   $('conn').textContent = L.connected ? '✅ متصل بالوسيط' : '❌ مو متصل'; $('conn').className = 'tag ' + (L.connected ? 'ok' : 'bad');
   $('ea').textContent = L.ea ? '⚡ EA ' + (L.ea_ver || '') + ' + حارس الربح 🔒' : '🐢 التسكير السريع مو شغّال'; $('ea').className = 'tag ' + (L.ea ? 'ok' : 'bad');
   $('ping').textContent = '⚡ ' + (L.ping_ms != null ? L.ping_ms + ' ms' : '—');
@@ -399,10 +408,20 @@ function paint() {
   $('copySw').classList.toggle('is-on', !!CP?.on);
   $('copyCard').classList.toggle('hide', !CP);
   if (CP) {
+    $('mBots').className = CP.mode !== 'copy' ? 'go' : ''; $('mCopy').className = CP.mode === 'copy' ? 'go' : '';
+    if (CP.mode !== 'copy') { const L2 = s.live2 || {}, a2 = L2.at ? (Date.now() - new Date(L2.at)) / 1000 : 1e9;
+      const st2 = !CP.on ? '⏸ واقف' : a2 < 30 ? '🟢 بوتات مستقلة شغّالة' : '🟡 عم يشتغل...';
+      $('copyState').textContent = 'الحساب: ' + CP.login + ' — ' + st2;
+      $('copyCard').querySelector('.big').textContent = '🅱️ الحساب التاني (بوتات مستقلة)';
+      $('copyKpi').innerHTML = `<div class="kpi"><span>الحالة</span><b style="font-size:14px;direction:rtl">${st2}</b></div><div class="kpi"><span>الرصيد</span><b>${usd(L2.balance)}</b></div><div class="kpi"><span>العائم</span><b class="${cls(L2.profit)}">${money(L2.profit)}</b></div><div class="kpi"><span>ربح اليوم</span><b class="${cls(L2.today_pl)}">${money(L2.today_pl)}</b></div><div class="kpi"><span>مفتوحة</span><b>${(L2.pos || []).length}</b></div>`;
+      $('copyCard').classList.toggle('hide', ACC === 2);
+    } else {
+    $('copyCard').querySelector('.big').textContent = '📋 حساب النسخ';
     const st = !CP.on ? '⏸ النسخ واقف' : CL.wait ? '🟡 ' + CL.wait : CL.err ? '⚠️ ' + CL.err : cage < 20 ? '🟢 شغّال — تأخير النسخ ' + (CL.lag_ms ?? '—') + ' ms' : '🟡 عم يشتغل (MT5 النسخ بياخد دقيقتين أول مرة)...';
     $('copyState').textContent = 'الحساب: ' + CP.login + ' على ' + CP.server + ' — ' + st;
     $('copyKpi').innerHTML = `<div class="kpi"><span>الحالة</span><b style="font-size:14px;direction:rtl">${esc(st)}</b></div><div class="kpi"><span>الرصيد</span><b>${usd(CL.balance)}</b></div><div class="kpi"><span>الإيكويتي</span><b>${usd(CL.equity)}</b></div><div class="kpi"><span>العائم</span><b class="${cls(CL.profit)}">${money(CL.profit)}</b></div><div class="kpi"><span>مفتوحة (منسوخة)</span><b>${CL.pos ?? '—'} (${CL.copied ?? '—'})</b></div>`;
     $('copyLog').textContent = s.copyLog || ''; $('copyLog').classList.toggle('hide', !s.copyLog);
+    }
   } else $('copyState').textContent = 'لسا ما في حساب نسخ.';
   // 🧠 الرام
   const RD = s.ram?.days || {}, today = Object.keys(RD).sort().pop();
@@ -479,9 +498,10 @@ $('saveProt').onclick = async () => {
 $('testAlert').onclick = async () => { say('⏳ عم ابعت...', true, 'msgProt'); try { const r = await api('/api/kobot/alert-test', {}); say(r.ok ? '✅ انبعتت، شوف الواتساب.' : '⚠️ ما انبعتت (واتساب المنصة مو متصل؟).', r.ok, 'msgProt'); } catch (e) { say(e.message, false, 'msgProt'); } };
 
 async function load() {
-  try { S = await api('/api/kobot/live'); }
+  try { S = await api('/api/kobot/live'); S.live1 = S.live;
+    if (ACC === 2 && S.copy?.mode !== 'copy') { S.live = S.live2 || {}; if (S.live1?.cfg && !S.live.cfg) S.live.cfg = S.live1.cfg; Object.assign(S, S.acct2Logs || {}); S.copyJournal = null; } }
   catch (e) { if (/401|سجّل/.test(e.message)) $('state').innerHTML = 'لازم تسجّل دخول أول: <a href="/#/login">اضغط هون لتسجيل الدخول</a>، وبعدين افتح «📈 بوت التداول» من القائمة.'; else $('state').textContent = e.message; return; }
-  paint();
+  paintAcct(); paint();
 }
 $('save').onclick = async () => {
   try { await api('/api/kobot/login', { login: $('login').value, server: $('server').value, password: $('password').value });
@@ -493,6 +513,8 @@ $('csave').onclick = async () => {
     $('cpassword').value = ''; say('✅ انحفظ. MT5 النسخ بيشتغل خلال 2–3 دقايق، وبعدها بيبلّش ينسخ الصفقات الجديدة.', true, 'msg3'); load(); }
   catch (e) { say(e.message, false, 'msg3'); }
 };
+const setMode = m => api('/api/kobot/copy-login', { on: true, mode: m }).then(() => { say(m === 'bots' ? '✅ الحساب التاني صار بوتاتو مستقلة. بيشتغلوا خلال دقيقة، وفوق بتختار أي حساب بدك تشوف.' : '✅ رجع نسخ من الأساسي.', true, 'msg3'); load(); }).catch(e => say(e.message, false, 'msg3'));
+$('mBots').onclick = () => setMode('bots'); $('mCopy').onclick = () => setMode('copy');
 $('copySw').onclick = async () => { try { const r = await api('/api/kobot/copy-login', { on: !S?.copy?.on }); say(r.on ? '✅ النسخ رجع يشتغل.' : '⏸ وقّفت النسخ (الصفقات المنسوخة المفتوحة بتضل بوقفها).', true, 'msg3'); load(); } catch (e) { say(e.message, false, 'msg3'); } };
 let tick = 0;
 load(); setInterval(() => { tick++; if (fastN > 0 || tick % 3 === 0) { fastN = Math.max(0, fastN - 1); if (!document.hidden) load(); } }, 1000);

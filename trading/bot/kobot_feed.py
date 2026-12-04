@@ -10,6 +10,10 @@ import MetaTrader5 as mt5
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 D = r"Z:\opt\raddad\data\kobot"
+ACCT2 = os.environ.get("KO_ACCT") == "2"     # نسخة اللوحة للحساب التاني: كل ملفاتها بـ data/kobot/acct2، وبلا EA (ملفات الـ EA مشتركة بين الـ MT5ين)
+if ACCT2:
+    D = os.path.join(D, "acct2")
+    os.makedirs(D, exist_ok=True)
 LIVE, CMD = os.path.join(D, "live.json"), os.path.join(D, "cmd.json")
 
 
@@ -64,6 +68,8 @@ COMMON = os.path.join(os.environ.get("APPDATA") or r"C:\users\raddad\AppData\Roa
 
 
 def ea_alive():
+    if ACCT2:
+        return False
     try:
         with open(os.path.join(COMMON, "ko_hb.txt")) as h:
             return time.time() - int((h.read().strip() or "0").split("|")[0]) < 5
