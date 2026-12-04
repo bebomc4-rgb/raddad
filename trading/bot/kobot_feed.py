@@ -796,6 +796,18 @@ def migrate():
         wj("allowed_symbols.json", al)
         with open(mk, "w") as h:
             h.write(datetime.now(timezone.utc).isoformat())
+    mk3 = os.path.join(D, "migr_newacct1.done")
+    if not os.path.exists(mk3):                    # الأساسي انبدّل 5059750008 ← 116679584 قبل ما ينحفظ رقم الحساب: سجل القديم بيروح لـ old/
+        arch = os.path.join(D, "old", "5059750008_20261204")
+        os.makedirs(arch, exist_ok=True)
+        for f in (JF, TRF, DAYF):
+            try:
+                os.replace(f, os.path.join(arch, os.path.basename(f)))
+            except Exception:
+                pass
+        _JR[0], _JR[1], _TR[0], WEEK[0], WEEK[1] = None, 0.0, None, 0.0, []
+        with open(mk3, "w") as h:
+            h.write(datetime.now(timezone.utc).isoformat())
     mk2 = os.path.join(D, "migr_donch2.done")
     if not os.path.exists(mk2):                    # «strats» بـ allowed_symbols هي قائمة الاستراتيجيات المسموحة ← لازم فيها دونشيان كمان
         al = rj("allowed_symbols.json", {})
@@ -845,6 +857,7 @@ def safe_guard(a, today_pl=None):
 
 
 PROF, _MK = {}, [0.0]
+_HD = [0.0, None]
 
 
 def mark(k):
@@ -898,9 +911,16 @@ def main():
             # «اليوم» = من نص الليل بتوقيت دمشق. أوقات MT5 بتوقيت سيرفر الوسيط ← منزيد فرقو (قبل كان يقطع آخر ساعتين!)
             off_ = srv_off()
             dam0 = (int(time.time()) + DAM) // 86400 * 86400 - DAM
-            deals = [d for d in (mt5.history_deals_get(datetime.fromtimestamp(dam0 + off_, timezone.utc),
-                                                       datetime.fromtimestamp(time.time() + off_ + 120, timezone.utc)) or [])
-                     if d.entry in (1, 3) and d.type in (0, 1)]
+            raw = mt5.history_deals_get(datetime.fromtimestamp(dam0 + off_, timezone.utc),
+                                        datetime.fromtimestamp(time.time() + off_ + 120, timezone.utc))
+            if raw is None or (not raw and time.time() - _HD[0] > 30):   # 🩺 التاريخ فاضي؟ منسجّل السبب
+                _HD[0] = time.time()
+                try:
+                    _HD[1] = dict(n=None if raw is None else len(raw), err=str(mt5.last_error()), all=mt5.history_deals_total(datetime(2015, 1, 1, tzinfo=timezone.utc), datetime.now(timezone.utc) + timedelta(days=2)),
+                                  orders=mt5.history_orders_total(datetime(2015, 1, 1, tzinfo=timezone.utc), datetime.now(timezone.utc) + timedelta(days=2)), at=datetime.now(timezone.utc).isoformat())
+                except Exception as e:
+                    _HD[1] = dict(err=repr(e)[:120])
+            deals = [d for d in (raw or []) if d.entry in (1, 3) and d.type in (0, 1)]
             hist = [dict(t=d.ticket, sym=d.symbol, who=who(d.magic), lot=d.volume, pl=round(d.profit + d.commission + d.swap, 2),
                          at=utc_iso(d.time)) for d in deals]
             by_bot = {}
@@ -927,7 +947,7 @@ def main():
                         ping_ms=v_ping, ping_mt5=round((ti.ping_last or 0) / 1000, 1), api_ms=api_ms,
                         pos=pos, orders=ords, today=hist[-60:], today_pl=round(sum(h["pl"] for h in hist), 2),
                         today_n=len(hist), news=v_news, cmd=last_cmd, ea=v_ea[0], ea_ver=v_ea[1], guard=v_ea[2], cfg=v_cfg, cfg_at=cfg_at, syms=v_syms,
-                        by_bot=by_bot, week=v_week, risk=v_risk, deposits=v_dep, journal=v_jr, loop_ms=round((time.time() - t0) * 1000), prof=dict(PROF))
+                        by_bot=by_bot, week=v_week, risk=v_risk, deposits=v_dep, journal=v_jr, loop_ms=round((time.time() - t0) * 1000), prof=dict(PROF), hist_dbg=_HD[1])
             wjson(LIVE, live)
             if time.time() - t0 > 5:
                 print(datetime.now().strftime("%H:%M:%S"), "🐢 دورة بطيئة", round(time.time() - t0, 1), "ث:", {k: v for k, v in PROF.items() if v >= 200}, flush=True)
