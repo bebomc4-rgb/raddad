@@ -404,7 +404,7 @@ function paint() {
   const ageF = lastFast[ACC] ? (Date.now() - lastFast[ACC]) / 1000 : 1e9;   // 📡 المباشر (fast.json كل ربع ثانية)
   const age = Math.min(L.at ? (Date.now() - new Date(L.at)) / 1000 : 1e9, ageF);
   bots = s.bots;
-  $('state').textContent = (ACC === 2 ? '🅱️ الحساب التاني — ' : '') + (s.off ? '⏸ البوتات واقفة (MT5 واللوحة شغّالين)' : age < 30 ? '🟢 شغّال' : '🟡 ' + (ACC === 2 ? 'لوحة الحساب التاني عم تشتغل...' : s.stage)) + (L.login ? ' — حساب ' + L.login + ' على ' + L.server : '');
+  $('state').textContent = (ACC === 2 ? '🅱️ الحساب التاني — ' : '') + (s.off ? '⏸ البوتات واقفة (MT5 واللوحة شغّالين)' : age < 30 ? '🟢 شغّال' : '🟡 ' + (ACC === 2 ? 'لوحة الحساب التاني عم تشتغل...' : s.stage)) + (L.login ? ' — حساب ' + L.login + ' على ' + L.server + (L.leverage ? ' • رافعة 1:' + L.leverage : '') + (L.demo === false ? ' • ⚠️ حقيقي' : L.demo ? ' • ديمو' : '') : '');
   $('conn').textContent = L.connected ? '✅ متصل بالوسيط' : '❌ مو متصل'; $('conn').className = 'tag ' + (L.connected ? 'ok' : 'bad');
   $('ea').textContent = L.ea ? '⚡ EA ' + (L.ea_ver || '') + ' + حارس الربح 🔒' : L.guard ? '🔒 حارس الربح شغّال (كل 50ms)' : '🐢 حارس الربح مو شغّال'; $('ea').className = 'tag ' + (L.ea || L.guard ? 'ok' : 'bad');
   $('ping').textContent = '⚡ ' + (L.ping_ms != null ? L.ping_ms + ' ms' : '—');

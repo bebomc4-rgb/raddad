@@ -941,7 +941,7 @@ def main():
             v_risk = safe_guard(a, round(sum(h['pl'] for h in hist), 2)); mark("risk")
             v_dep = deposits(); mark("dep")
             v_jr = safe_journal(mt5.positions_get() or []); mark("journal")
-            live = dict(at=datetime.now(timezone.utc).isoformat(), login=a.login, server=a.server,
+            live = dict(at=datetime.now(timezone.utc).isoformat(), login=a.login, server=a.server, leverage=a.leverage, demo=a.trade_mode == 0, currency=a.currency,
                         balance=a.balance, equity=a.equity, profit=round(a.profit, 2), margin=a.margin, free=a.margin_free,
                         connected=bool(ti.connected), trade_allowed=bool(ti.trade_allowed),
                         ping_ms=v_ping, ping_mt5=round((ti.ping_last or 0) / 1000, 1), api_ms=api_ms,
