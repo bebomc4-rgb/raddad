@@ -53,6 +53,21 @@ async function addImage(sock, m, downloadMediaMessage, silent) {
   return j;
 }
 
+// (5/12) صاحب المتجر: «المجموعة هي مجتمع أدوات رياضية حسان خلف». مجتمع المورّد: ما فيه يكتب «#جملة» بالإعلانات، فمنعرفها من اسمها
+// (اسم المجموعة أو اسم المجتمع الأب)، بلا ما نسجّل شي. الاسم بيتقارن بلا همزات ولا فراغات
+const NAME_RE = /حسان ?خلف|ادوات ?رياضيه/;
+const norm = (t) => String(t || '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/[ىي]/g, 'ي').replace(/\s+/g, ' ').trim();
+const meta = new Map();
+async function subjectOf(sock, jid) {
+  const c = meta.get(jid); if (c && Date.now() - c.at < 3600_000) return c;
+  let md = null; try { md = await sock.groupMetadata(jid); } catch {}
+  const v = { at: Date.now(), subject: md?.subject || '', parent: md?.linkedParent || '' }; meta.set(jid, v); return v;
+}
+async function byName(sock, jid) {
+  const a = await subjectOf(sock, jid); if (NAME_RE.test(norm(a.subject))) return true;
+  if (a.parent) { const p = await subjectOf(sock, a.parent); if (NAME_RE.test(norm(p.subject))) return true; }
+  return false;
+}
 export function onGroupMessage(sock, m, { downloadMediaMessage, silent, notifyOwner, selfOwner }) {
   const jid = m.key?.remoteJid || '';
   if (!/@g\.us$/.test(jid) || !m.message || seen.has(m.key?.id)) return;
@@ -70,7 +85,8 @@ export function onGroupMessage(sock, m, { downloadMediaMessage, silent, notifyOw
       await say(g.includes(jid) ? '✅ تمام، من هلق كل صورة بتنبعت هون بتنرفع لقسم الجملة بموقع KO SPORT: المكرر بيتخطّى، والجديد بينضاف وبتتعدّل صورتو وبينكتب الموديل والسعر والاسم.' : '⏸ وقّفت رفع صور هالمجموعة.').catch(() => {});
       return;
     }
-    if (!m.message.imageMessage || !groups().includes(jid) || !isActive()) return;
+    if (!m.message.imageMessage || !isActive()) return;
+    if (!groups().includes(jid) && !(await byName(sock, jid))) return;
     try {
       const j = await addImage(sock, m, downloadMediaMessage, silent);
       if (j.dup) { stats.dup++; console.log(`[ws-group] dup of ${String(j.name || j.id).slice(0, 60)}`); }
