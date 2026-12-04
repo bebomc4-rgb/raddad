@@ -965,6 +965,11 @@ def migrate():
         wj("allowed_symbols.json", al)
         with open(mk, "w") as h:
             h.write(datetime.now(timezone.utc).isoformat())
+    mk5 = os.path.join(D, "migr_target1.done")
+    if not os.path.exists(mk5):                    # صاحب البوت: الأساسي (3000$) نفس خطة التاني ← الكسر «عالهدف بس»
+        wjson(os.path.join(D, "override.json"), dict(mode="target", at=datetime.now(timezone.utc).isoformat()))
+        with open(mk5, "w") as h:
+            h.write(datetime.now(timezone.utc).isoformat())
     mk4 = os.path.join(D, "migr_cap_116679584.done")
     if not os.path.exists(mk4):                    # صاحب البوت: الحساب 116679584 مصرياتو 3000$ ← الربح/الخسارة منها
         try:
