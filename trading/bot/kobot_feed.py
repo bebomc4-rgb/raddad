@@ -380,7 +380,17 @@ def wj(name, obj):
     wjson(os.path.join(HERE, name), obj)
 
 
+_CN = [0.0, None]
+
+
 def cfg_now():
+    if time.time() - _CN[0] < 5 and _CN[1] is not None:
+        return _CN[1]
+    _CN[0], _CN[1] = time.time(), _cfg_now()
+    return _CN[1]
+
+
+def _cfg_now():
     sm, sc, al, mp = rj("straddle_mode.json", {}), rj("straddle_cfg.json", {}), rj("allowed_symbols.json", {}), rj("manual_pairs.json", {})
     a_syms = [x for x in ([sm.get("A")] + list(sm.get("A_more") or [])) if x]
     a_syms = [x for x in a_syms if x in (mp.get("straddle") or a_syms)]
@@ -407,7 +417,8 @@ def apply_cfg():
         os.remove(CFG_REQ)
     except Exception:
         return None
-    cur, known = cfg_now(), set(SYMS[1] or [])
+    cur, known = _cfg_now(), set(SYMS[1] or [])
+    _CN[0] = 0.0                                   # بعد التطبيق اللوحة بتقرا الجديد فوراً
     ok = lambda xs: [x for x in dict.fromkeys(str(y).upper() for y in xs or []) if not known or x in known]
     A, B, H = r.get("A") or {}, r.get("B") or {}, r.get("hunter") or {}
     a_syms = ok(A.get("syms", cur["A"]["syms"]))
@@ -614,7 +625,7 @@ def _extreme(sym, buy, t_open, t_close):
     """أعلى وأسوأ سعر بين الفتح والتسكير (تيكات لحد 3 ساعات، وإلا شموع M1). الأوقات بتوقيت السيرفر."""
     f, t = datetime.fromtimestamp(t_open, timezone.utc), datetime.fromtimestamp(t_close + 1, timezone.utc)
     try:
-        if t_close - t_open <= 3 * 3600:
+        if t_close - t_open <= 15 * 60:                # تيكات بس للصفقات القصيرة (الدهب 3 ساعات = عشرات آلاف التيكات وكانت تعلّق اللوحة)
             tk = mt5.copy_ticks_range(sym, f, t, mt5.COPY_TICKS_INFO)
             if tk is not None and len(tk):
                 px = tk["bid"] if buy else tk["ask"]
@@ -804,7 +815,11 @@ def mark(k):
     """⏱ قديش أخدت كل خطوة بالدورة (ms) ← live.json «prof» + سطر بالسجل إذا الدورة بطيئة"""
     t = time.time()
     PROF[k] = round((t - _MK[0]) * 1000)
-    _MK[0] = t
+    try:
+        fast_write()                               # 📡 المباشر ما بيستنى آخر الدورة (لو خطوة طوّلت)
+    except Exception:
+        pass
+    _MK[0] = time.time()
 
 
 def main():

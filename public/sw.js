@@ -1,5 +1,5 @@
 // Service worker: بيخلي التطبيق ينفتح بسرعة وينزل على الشاشة الرئيسية
-const CACHE = 'kfast-v28';
+const CACHE = 'kfast-v29';
 const SHELL = ['/', '/app.css', '/app.js', '/icon.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', e => {

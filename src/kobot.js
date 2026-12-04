@@ -31,13 +31,23 @@ const memNow = () => { try { return Math.round(Number(fs.readFileSync('/sys/fs/c
 // الرام الحقيقية (بلا كاش الملفات يلي الكرنل بيرجّعو لحالو)
 const memAnon = () => { try { const m = /^anon (\d+)/m.exec(fs.readFileSync('/sys/fs/cgroup/kobot.slice/memory.stat', 'utf8')); return m ? Math.round(Number(m[1]) / 1048576) : null; } catch { return null; } };
 
+// 🩺 المعالج: الحمل، وقديش انقطع البوت عن المعالج بسبب الحد (throttled)، والضغط (pressure)
+const cpuPrev = { t: 0, u: 0, th: 0 };
+function cpuInfo() {
+  const rd = f => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
+  const st = Object.fromEntries(rd('/sys/fs/cgroup/kobot.slice/cpu.stat').trim().split('\n').map(l => l.split(' ')).filter(x => x.length === 2).map(([k, v]) => [k, Number(v)]));
+  const now = Date.now(), dt = (now - cpuPrev.t) * 1000, out = { load: rd('/proc/loadavg').split(' ').slice(0, 3).join(' '), pressure: rd('/sys/fs/cgroup/kobot.slice/cpu.pressure').split('\n')[0], max: rd('/sys/fs/cgroup/kobot.slice/cpu.max').trim(), nproc: (rd('/proc/cpuinfo').match(/^processor/gm) || []).length };
+  if (cpuPrev.t && dt > 0) { out.usePct = Math.round((st.usage_usec - cpuPrev.u) / dt * 100); out.throttledPct = Math.round((st.throttled_usec - cpuPrev.th) / dt * 100); }
+  Object.assign(cpuPrev, { t: now, u: st.usage_usec || 0, th: st.throttled_usec || 0 });
+  return out;
+}
 // الرام لكل برنامج (لنعرف مين عم يكبر) + أعلى رقم باليوم (ram.json، من المراقب)
 function procs() {
   try {
-    return execSync("ps -eo rss=,args= | grep -E 'python.exe|terminal64|wineserver' | grep -v grep", { encoding: 'utf8', timeout: 3000 })
-      .trim().split('\n').filter(Boolean).map(l => { const m = /^\s*(\d+)\s+(.*)$/.exec(l); if (!m) return null;
+    return execSync("ps -eo rss=,pcpu=,etimes=,args= | grep -E 'python.exe|terminal64|wineserver' | grep -v grep", { encoding: 'utf8', timeout: 3000 })
+      .trim().split('\n').filter(Boolean).map(l => { const m = /^\s*(\d+)\s+([\d.]+)\s+(\d+)\s+(.*)$/.exec(l); if (!m) return null; const cpu = Number(m[2]), up = Number(m[3]); m[2] = m[4];
         const a = m[2], name = /copier/.test(a) ? '📋 النسخ' : /kobot_feed/.test(a) ? 'اللوحة' : /--b/.test(a) ? 'الكسر ب' : /strategies_bot/.test(a) ? 'الكسر أ' : /hunter_bot.py --learner/.test(a) ? '🧠 المتعلّم' : /hunter/.test(a) ? 'الصياد' : /smart_grid/.test(a) ? '🕸 الشبكة' : /KO_Copy1/.test(a) ? 'MT5 النسخ' : /terminal64/.test(a) ? 'MT5' : /wineserver/.test(a) ? 'wineserver' : a.slice(0, 40);
-        return { name, mb: Math.round(Number(m[1]) / 1024) }; }).filter(Boolean).sort((x, y) => y.mb - x.mb);
+        return { name, mb: Math.round(Number(m[1]) / 1024), cpu, up }; }).filter(Boolean).sort((x, y) => y.mb - x.mb);
   } catch { return []; }
 }
 function ramInfo() { const r = (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'ram.json'), 'utf8')); } catch { return {}; } })(); return { days: r.days || {}, procs: procs() }; }
@@ -47,7 +57,7 @@ export function kobotStatus() {
   return {
     stage: read('stage.txt') || 'لسا ما بلّش التركيب',
     off: fs.existsSync(path.join(D, 'off')),
-    login, alive: read('alive.txt'), memMB: memNow(), memAnonMB: memAnon(), memMaxMB: 2600, ram: ramInfo(),
+    login, alive: read('alive.txt'), memMB: memNow(), memAnonMB: memAnon(), memMaxMB: 2600, ram: ramInfo(), cpu: cpuInfo(),
     copy: (() => { try { const c = JSON.parse(fs.readFileSync(path.join(D, 'copy1.json'), 'utf8')); return { login: c.login, server: c.server, on: c.on !== false, mode: c.mode || 'bots' }; } catch { return null; } })(),
     copyLive: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'copy_live.json'), 'utf8')); } catch { return null; } })(), acct2Mode: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'acct2', 'override.json'), 'utf8')).mode; } catch { return 'same'; } })(), copyJournal: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'copy_journal.json'), 'utf8')); } catch { return null; } })(), copyLog: tail('copy.log', 10),
     setup: tail('setup.log', 25), run: tail('run.log', 40), offWhy: read('off'),
