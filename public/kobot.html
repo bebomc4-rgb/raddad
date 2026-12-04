@@ -78,6 +78,7 @@
     <button data-t="trades">📂 الصفقات <span id="nPosT"></span></button>
     <button data-t="jr">📒 سجل الصفقات</button>
     <button data-t="cmp">⚖️ مقارنة الحسابين</button>
+    <button data-t="cmp">⚖️ مقارنة الحسابين</button>
     <button data-t="news">📰 الأخبار</button>
     <button data-t="week">📊 الأرباح</button>
     <button data-t="cfg">⚙️ الإعدادات</button>
@@ -165,6 +166,19 @@
       </div>
     </div>
     <div class="card"><div class="scroll"><table id="cmpT"></table></div></div>
+  </section>
+
+  <!-- ===== مقارنة الحسابين صفقة بصفقة ===== -->
+  <section id="t-cmp" class="hide">
+    <div class="card">
+      <div class="big">⚖️ كل صفقة بالحسابين جنب بعض</div>
+      <div class="sub" id="cmpSum">…</div>
+      <div class="row" style="margin-top:8px">
+        <select id="cmpWho" style="width:auto"><option value="">كل البوتات</option><option>الكسر أ</option><option>الكسر ب</option><option>الصياد</option></select>
+        <label class="row" style="margin:0;color:var(--fg)"><input type="checkbox" id="cmpDiff" style="width:auto"> بس يلي نتيجتها مختلفة</label>
+      </div>
+    </div>
+    <div class="card scroll"><table id="cmpT"></table></div>
   </section>
 
   <!-- ===== الأخبار ===== -->
@@ -424,7 +438,7 @@ function paint() {
         used.map(c => `<td class="n ${cls(r[c])}">${r[c] != null ? money(r[c]) : '—'}</td>`).join('') + `<td class="n ${cls(t)}"><b>${money(t)}</b></td><td class="n">${r.n}</td></tr>`; }).join('') || '<tr><td colspan="7" class="mut">لسا ما في بيانات</td></tr>');
 
   for (const k of ['strats', 'b', 'hunter', 'run', 'setup']) $(k).textContent = s[k] || '—';
-  paintJr(); paintCmp();
+  paintJr(); paintCmp(); paintCmp();
   if (s.memMB != null) $('ram').textContent = 'هلق: ' + (s.memAnonMB ?? s.memMB) + ' / ' + s.memMaxMB + ' MB • أعلى اليوم: ' + ((s.ram?.days || {})[Object.keys(s.ram?.days || {}).sort().pop()] ?? '—') + ' MB • ⚡ سرعة الرد من MT5 ' + (L.api_ms ?? '—') + ' ms';
   if (s.login) $('acct').textContent = '✅ محفوظ: حساب ' + s.login.login + ' على ' + s.login.server + '. إذا بدك تغيّرو اكتب من جديد.';
   // 📋 النسخ
@@ -487,6 +501,31 @@ function paintJr() {
     </div>${j.why ? `<div class="why">⚠️ ${esc(j.why)}</div>` : ''}${j.comment ? `<div class="sub" style="margin-top:4px">ملاحظة الوسيط: ${esc(j.comment)}</div>` : ''}</div>`).join('') || '<div class="card mut">ما في شي</div>';
 }
 $('jrBad').onchange = paintJr; $('jrWho').onchange = paintJr;
+// ⚖️ مقارنة صفقة بصفقة: منربط صفقة 🅰️ بصفقة 🅱️ (نفس البوت والعملة والاتجاه، وفتحت بفرق أقل من 10 ث)
+function paintCmp() {
+  const A = (S?.live1?.journal || []).filter(x => !x.err), B = (S?.live2?.journal || []).filter(x => !x.err);
+  if (!S?.live2) { $('cmpSum').textContent = 'الحساب التاني مو شغّال ببوتات مستقلة.'; $('cmpT').innerHTML = ''; return; }
+  const used = new Set(), rows = [];
+  for (const a of A) {
+    const ta = new Date(a.open_t).getTime(); let best = null, bd = 1e9;
+    B.forEach((b, i) => { if (used.has(i) || b.who !== a.who || b.sym !== a.sym || b.side !== a.side) return; const d = Math.abs(new Date(b.open_t).getTime() - ta); if (d < 10000 && d < bd) { bd = d; best = i; } });
+    if (best != null) used.add(best);
+    rows.push({ a, b: best != null ? B[best] : null, t: ta });
+  }
+  B.forEach((b, i) => { if (!used.has(i)) rows.push({ a: null, b, t: new Date(b.open_t).getTime() }); });
+  const tFrom = Math.max(new Date(A[0]?.close_t || 0).getTime(), new Date(B[0]?.close_t || 0).getTime());   // من وقت ما في سجل للتنين
+  let R = rows.filter(r => r.t >= tFrom - 60000).sort((x, y) => y.t - x.t);
+  const pair = R.filter(r => r.a && r.b), sa = pair.reduce((t, r) => t + r.a.pl, 0), sb = pair.reduce((t, r) => t + r.b.pl, 0);
+  const wa = pair.filter(r => r.a.pl > r.b.pl + 0.01).length, wb = pair.filter(r => r.b.pl > r.a.pl + 0.01).length;
+  $('cmpSum').innerHTML = `${pair.length} صفقة بالحسابين: 🅰️ ${money(sa)} • 🅱️ ${money(sb)} • <b class="${cls(sa - sb)}">الفرق ${money(sa - sb)} لصالح ${Math.abs(sa - sb) < 0.01 ? 'ولا حدا' : sa > sb ? '🅰️' : '🅱️'}</b><br>🅰️ أحسن بـ ${wa} صفقة • 🅱️ أحسن بـ ${wb} • متساويين ${pair.length - wa - wb} • بس بـ 🅰️: ${R.filter(r => !r.b).length} • بس بـ 🅱️: ${R.filter(r => !r.a).length}`;
+  if ($('cmpWho').value) R = R.filter(r => (r.a || r.b).who === $('cmpWho').value);
+  if ($('cmpDiff').checked) R = R.filter(r => !r.a || !r.b || Math.abs(r.a.pl - r.b.pl) > 0.01);
+  const cell = x => x ? `<td class="n ${cls(x.pl)}"><b>${money(x.pl)}</b><br><span class="mut">${esc(x.by)} • ${sec(x.dur)}</span></td>` : '<td class="mut">ما انفتحت</td>';
+  $('cmpT').innerHTML = '<tr><th>الوقت</th><th>العملة</th><th>البوت</th><th>🅰️ تعليماتك</th><th>🅱️ ' + (S.acct2Mode === 'target' ? 'عالهدف' : 'التاني') + '</th><th>الفرق</th></tr>' +
+    (R.slice(0, 150).map(r => { const x = r.a || r.b, d = r.a && r.b ? r.a.pl - r.b.pl : null;
+      return `<tr><td>${tms(x.open_t)}</td><td>${esc(x.sym)} ${esc(x.side)}</td><td>${esc(x.who)}</td>${cell(r.a)}${cell(r.b)}<td class="n ${cls(d)}">${d == null ? '—' : (Math.abs(d) < 0.01 ? '=' : money(d) + (d > 0 ? ' 🅰️' : ' 🅱️'))}</td></tr>`; }).join('') || '<tr><td colspan="6" class="mut">لسا ما في صفقات بالتنين</td></tr>');
+}
+$('cmpWho').onchange = paintCmp; $('cmpDiff').onchange = paintCmp;
 
 // ⚖️ مقارنة الحسابين: منطابق كل صفقة بالأساسي مع نفسها بالتاني (نفس العملة والبوت والاتجاه، وفتحت بفرق أقل من 20 ثانية)
 function paintCmp() {
