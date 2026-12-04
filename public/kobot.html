@@ -567,7 +567,7 @@ function chUsd(dist) {   // تقدير الدولار (الدهب: 100 أونص�
 function chDraw() {
   const g = chGeom(), cv = $('ch'), x = cv.getContext('2d');
   x.setTransform(g.dpr, 0, 0, g.dpr, 0, 0); x.fillStyle = '#fff'; x.fillRect(0, 0, g.W, g.H);
-  x.font = '11px system-ui, sans-serif';
+  x.direction = 'ltr'; x.textAlign = 'left'; x.font = '11px system-ui, sans-serif';
   if (!g.ok) { x.fillStyle = '#6b7280'; x.fillText(CH.d?.err || 'عم يجيب الشموع...', 20, 30); $('chNow').textContent = ''; return; }
   const d = CH.d, plotW = g.W - g.AX, plotH = g.H - g.BOT;
   // شبكة + محور السعر
