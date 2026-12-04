@@ -78,8 +78,16 @@ def vol(sym, v):
 
 def main():
     c = rjson(os.path.join(D, "copy1.json"), {})
-    ok = mt5.initialize(path=TERM, portable=True, login=int(c.get("login") or 0), password=c.get("password", ""),
-                        server=c.get("server", ""), timeout=90000)
+    ok = False
+    for n in range(1, 7):                          # MT5 النسخ بياخد وقت أول ما يشتغل ← منعيد المحاولة بدل ما نوقع
+        ok = mt5.initialize(path=TERM, portable=True, login=int(c.get("login") or 0), password=c.get("password", ""),
+                            server=c.get("server", ""), timeout=90000)
+        if ok:
+            break
+        log("⏳ عم استنى MT5 النسخ (محاولة %d):" % n, mt5.last_error())
+        wjson(LIVE, dict(at=datetime.now(timezone.utc).isoformat(), wait="عم يتصل بـ MT5 النسخ (محاولة %d)..." % n))
+        mt5.shutdown()
+        time.sleep(15)
     if not ok:
         log("❌ ما قدرت اتصل بـ MT5 النسخ:", mt5.last_error())
         wjson(LIVE, dict(at=datetime.now(timezone.utc).isoformat(), err="ما قدر يتصل بـ MT5 النسخ: %s" % (mt5.last_error(),)))

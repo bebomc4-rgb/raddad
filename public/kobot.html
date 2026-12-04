@@ -395,7 +395,7 @@ function paint() {
   $('copySw').classList.toggle('is-on', !!CP?.on);
   $('copyCard').classList.toggle('hide', !CP);
   if (CP) {
-    const st = !CP.on ? '⏸ النسخ واقف' : CL.err ? '⚠️ ' + CL.err : cage < 20 ? '🟢 شغّال — تأخير النسخ ' + (CL.lag_ms ?? '—') + ' ms' : '🟡 عم يشتغل (MT5 النسخ بياخد دقيقتين أول مرة)...';
+    const st = !CP.on ? '⏸ النسخ واقف' : CL.wait ? '🟡 ' + CL.wait : CL.err ? '⚠️ ' + CL.err : cage < 20 ? '🟢 شغّال — تأخير النسخ ' + (CL.lag_ms ?? '—') + ' ms' : '🟡 عم يشتغل (MT5 النسخ بياخد دقيقتين أول مرة)...';
     $('copyState').textContent = 'الحساب: ' + CP.login + ' على ' + CP.server + ' — ' + st;
     $('copyKpi').innerHTML = `<div class="kpi"><span>الحالة</span><b style="font-size:14px;direction:rtl">${esc(st)}</b></div><div class="kpi"><span>الرصيد</span><b>${usd(CL.balance)}</b></div><div class="kpi"><span>الإيكويتي</span><b>${usd(CL.equity)}</b></div><div class="kpi"><span>العائم</span><b class="${cls(CL.profit)}">${money(CL.profit)}</b></div><div class="kpi"><span>مفتوحة (منسوخة)</span><b>${CL.pos ?? '—'} (${CL.copied ?? '—'})</b></div>`;
     $('copyLog').textContent = s.copyLog || ''; $('copyLog').classList.toggle('hide', !s.copyLog);
