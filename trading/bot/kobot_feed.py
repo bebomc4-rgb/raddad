@@ -336,7 +336,7 @@ def cfg_now():
                 B=dict(sym=sm.get("B") or "", lot=sc.get("lot_B", 0.17), max_loss=sc.get("max_loss_B", 40.0), lock_from=sc.get("lock_from_B", 1.0)),
                 keep=round((1 - float(sc.get("give_pct", 0.5))) * 100),
                 sessions_only=bool(sc.get("sessions_only", True)),
-                hunter=dict(syms=list(al.get("hunter_only") or [])))
+                hunter=dict(syms=list(al.get("hunter_only") or []), allday=not al.get("hunter_windows")))
 
 
 def num(v, lo, hi, d):
@@ -377,6 +377,12 @@ def apply_cfg():
     al.setdefault("only", {})["straddle"] = sorted(set(a_syms) | ({b_sym} if b_sym else set()))
     if "syms" in H:
         al["hunter_only"] = ok(H["syms"])
+    if "allday" in H:                              # الصياد 24 ساعة ← منخبّي ساعاتو (ومنرجّعها إذا رجع)
+        if H["allday"]:
+            if al.get("hunter_windows"):
+                al["hunter_windows_saved"] = al.pop("hunter_windows")
+        elif not al.get("hunter_windows"):
+            al["hunter_windows"] = al.get("hunter_windows_saved") or [[600, 840], [960, 1020]]
     wj("allowed_symbols.json", al)
     return datetime.now(timezone.utc).isoformat()
 

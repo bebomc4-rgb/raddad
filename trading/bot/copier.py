@@ -76,6 +76,31 @@ def vol(sym, v):
     return v
 
 
+CJ = os.path.join(D, "copy_journal.json")
+
+
+def copy_journal():
+    """صفقات حساب النسخ يلي تسكّرت (آخر يومين) ← {رقم الأساسي: نتيجتها هون} للمقارنة باللوحة."""
+    now = time.time()
+    ds = mt5.history_deals_get(datetime.fromtimestamp(now - 2 * 86400, timezone.utc), datetime.fromtimestamp(now + 86400, timezone.utc)) or []
+    by = {}
+    for d in ds:
+        if d.type in (0, 1):
+            by.setdefault(d.position_id, []).append(d)
+    out = {}
+    for pid, dl in by.items():
+        op = [d for d in dl if d.entry == 0]
+        cl = [d for d in dl if d.entry in (1, 3)]
+        if not op or not cl:
+            continue
+        k = tag_of(op[0].comment)
+        if not k:
+            continue
+        out[str(k)] = dict(pl=round(sum(d.profit + d.commission + d.swap for d in cl) + op[0].commission, 2),
+                           open_px=op[0].price, close_px=cl[-1].price, lot=op[0].volume, open_ms=op[0].time_msc, close_ms=cl[-1].time_msc)
+    wjson(CJ, out)
+
+
 def main():
     c = rjson(os.path.join(D, "copy1.json"), {})
     ok = False
@@ -221,6 +246,12 @@ def main():
                 done = {x for x in done if x in keep} | {x for x in done if x in spos}
                 st.update(done=sorted(done), saved=time.time())
                 wjson(STATE, st)
+            if time.time() - st.get("_cj", 0) > 20:
+                st["_cj"] = time.time()
+                try:
+                    copy_journal()
+                except Exception as e:
+                    log("سجل النسخ:", repr(e)[:120])
             if time.time() - last_live > 1:
                 last_live = time.time()
                 a = mt5.account_info()
