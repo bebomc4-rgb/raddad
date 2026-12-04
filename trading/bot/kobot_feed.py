@@ -801,6 +801,37 @@ def migrate():
             h.write(datetime.now(timezone.utc).isoformat())
 
 
+ACCTF = os.path.join(D, "acct_id.json")
+_AC = [None]
+
+
+def acct_switch(login):
+    """حساب جديد بنفس الـ MT5 ← سجل الصفقات وتتبّعها ورصيد أول اليوم للحساب القديم بينحفظوا بـ old/ وبنبلّش نضاف.
+    (المتعلّم ودروس الشبكة والحظر بيضلّوا: هني معرفة عن العملات مو عن الحساب)"""
+    if _AC[0] == login:
+        return
+    try:
+        with open(ACCTF, encoding="utf-8") as h:
+            old = json.load(h).get("login")
+    except Exception:
+        old = None
+    if old == login:
+        _AC[0] = login
+        return
+    if old is not None:
+        arch = os.path.join(D, "old", "%s_%s" % (old, datetime.now(timezone.utc).strftime("%Y%m%d_%H%M")))
+        os.makedirs(arch, exist_ok=True)
+        for f in (JF, TRF, DAYF):
+            try:
+                os.replace(f, os.path.join(arch, os.path.basename(f)))
+            except Exception:
+                pass
+        _JR[0], _JR[1], _TR[0], _NET[1], WEEK[0], WEEK[1] = None, 0.0, None, None, 0.0, []
+        print(datetime.now().strftime("%H:%M:%S"), f"🔁 حساب جديد {login} (كان {old}) — سجل القديم انحفظ بـ {arch}", flush=True)
+    wjson(ACCTF, dict(login=login, at=datetime.now(timezone.utc).isoformat()))
+    _AC[0] = login
+
+
 def safe_guard(a, today_pl=None):
     try:
         return day_guard(a, today_pl)
@@ -833,6 +864,11 @@ def main():
         try:
             a, ti = mt5.account_info(), mt5.terminal_info()
             mark("acct")
+            if a is not None:
+                try:
+                    acct_switch(a.login)
+                except Exception:
+                    pass
             if a is None or ti is None:
                 mt5.initialize()
                 time.sleep(3)
