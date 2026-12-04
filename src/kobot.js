@@ -41,7 +41,7 @@ export function kobotStatus() {
     login, alive: read('alive.txt'), memMB: memNow(), memAnonMB: memAnon(), memMaxMB: 2048, ram: ramInfo(),
     copy: (() => { try { const c = JSON.parse(fs.readFileSync(path.join(D, 'copy1.json'), 'utf8')); return { login: c.login, server: c.server, on: c.on !== false }; } catch { return null; } })(),
     copyLive: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'copy_live.json'), 'utf8')); } catch { return null; } })(), copyLog: tail('copy.log', 10),
-    setup: tail('setup.log', 25), run: tail('run.log', 8),
+    setup: tail('setup.log', 25), run: tail('run.log', 40), offWhy: read('off'),
     strats: tail('strats.log', 12), b: tail('straddle_b.log', 8), hunter: (() => { try { return fs.readFileSync('/opt/kobot/bot/logs/hunter.log', 'utf8').split('\n').slice(-12).join('\n'); } catch { return tail('hunter.log', 12); } })(), lab: tail('lab_xau.log', 8),
   };
 }
