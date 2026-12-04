@@ -38,7 +38,7 @@ export function kobotStatus() {
   return {
     stage: read('stage.txt') || 'لسا ما بلّش التركيب',
     off: fs.existsSync(path.join(D, 'off')),
-    login, alive: read('alive.txt'), memMB: memNow(), memAnonMB: memAnon(), memMaxMB: 2048, ram: ramInfo(),
+    login, alive: read('alive.txt'), memMB: memNow(), memAnonMB: memAnon(), memMaxMB: 2600, ram: ramInfo(),
     copy: (() => { try { const c = JSON.parse(fs.readFileSync(path.join(D, 'copy1.json'), 'utf8')); return { login: c.login, server: c.server, on: c.on !== false, mode: c.mode || 'bots' }; } catch { return null; } })(),
     copyLive: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'copy_live.json'), 'utf8')); } catch { return null; } })(), acct2Mode: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'acct2', 'override.json'), 'utf8')).mode; } catch { return 'same'; } })(), copyJournal: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'copy_journal.json'), 'utf8')); } catch { return null; } })(), copyLog: tail('copy.log', 10),
     setup: tail('setup.log', 25), run: tail('run.log', 40), offWhy: read('off'),
@@ -207,7 +207,7 @@ async function watch() {
     if (mb != null) {
       const f = path.join(D, 'ram.json'); let r = {}; try { r = JSON.parse(fs.readFileSync(f, 'utf8')); } catch {}
       r.days = r.days || {}; if (!r.days[dday] || mb > r.days[dday]) { r.days[dday] = mb; const ks = Object.keys(r.days).sort().slice(-14); r.days = Object.fromEntries(ks.map(k => [k, r.days[k]])); fs.writeFileSync(f, JSON.stringify(r)); }
-      if (mb > 1500) alert('ram', `⚠️ رام بوت التداول ${mb} MB من 2048. إذا ضلّت تطلع البوت رح يبطّأ. شوف تبويب السجلات.`, 60 * 60e3);
+      if (mb > 2200) alert('ram', `⚠️ رام بوت التداول ${mb} MB من 2600. إذا ضلّت تطلع البوت رح يبطّأ. شوف تبويب السجلات.`, 60 * 60e3);
     }
   } catch {}
   // 6) ملخص آخر اليوم (23:55 بتوقيت دمشق)
