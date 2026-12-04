@@ -507,7 +507,7 @@ def master_snap():
         return
     off = srv_off()
     wjson(MASTERF, dict(ts=time.time(),
-                        pos=[dict(t=p.ticket, sym=p.symbol, type=p.type, vol=p.volume, sl=p.sl, tp=p.tp, magic=p.magic, ts=p.time - off) for p in ps],
+                        pos=[dict(t=p.ticket, sym=p.symbol, type=p.type, vol=p.volume, sl=p.sl, tp=p.tp, magic=p.magic, ts=p.time - off, open=p.price_open) for p in ps],
                         ord=[dict(t=o.ticket, sym=o.symbol, type=o.type, vol=o.volume_current, price=o.price_open, sl=o.sl, tp=o.tp,
                                   magic=o.magic, ts=o.time_setup - off) for o in os_ if o.type in (2, 3, 4, 5)]))
 
@@ -682,6 +682,11 @@ def main():
                 continue
             if ti.connected:
                 ready = ready or time.time()
+            if ready and time.time() - ready > 15 and copy_on():
+                try:
+                    master_snap()
+                except Exception:
+                    pass
             if ready and time.time() - ready > 15:   # ننطر MT5 يتزامن مع الوسيط (وإلا orders_get بترجع فاضية والإلغاء بيضيع)
                 last_cmd = do_cmd() or last_cmd
                 cfg_at = apply_cfg() or cfg_at

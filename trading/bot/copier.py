@@ -149,7 +149,7 @@ def main():
                     send(dict(action=mt5.TRADE_ACTION_REMOVE, order=o.ticket))
                     log("🗑 لغيت أمر", o.symbol, k)
             for k, m in mord.items():
-                if k in sord or k in spos or not new(m):
+                if k in sord or k in spos:         # الأوامر المعلّقة كلها (حتى القديمة): لسا ما تفعّلت، فسعرها نفسو
                     continue
                 mt5.symbol_select(m["sym"], True)
                 ok_, rc, cm = send(dict(action=mt5.TRADE_ACTION_PENDING, symbol=m["sym"], volume=vol(m["sym"], m["vol"]), type=m["type"],
@@ -171,13 +171,17 @@ def main():
                     if abs(p.sl - m["sl"]) > pt or abs(p.tp - m["tp"]) > pt:   # الوقف/الهدف متل الأساسي
                         send(dict(action=mt5.TRADE_ACTION_SLTP, position=p.ticket, symbol=p.symbol, sl=m["sl"], tp=m["tp"]))
                     continue
-                if k in done or k in sord or not new(m):
-                    continue                       # انفتحت هون وتسكّرت (بوقفها) أو لسا معلّقة أو قديمة
+                if k in done or k in sord:
+                    continue                       # انفتحت هون وتسكّرت (بوقفها) أو لسا معلّقة
                 mt5.symbol_select(m["sym"], True)
                 tk = mt5.symbol_info_tick(m["sym"])
                 if not tk:
                     continue
                 buy = m["type"] == 0
+                if not new(m) and m.get("open"):   # صفقة قديمة: منفتحها بس إذا السعر هلق متل سعر فتحها أو أحسن (ما منفتح بسعر أسوأ)
+                    sp = tk.ask - tk.bid
+                    if (tk.ask > m["open"] + sp) if buy else (tk.bid < m["open"] - sp):
+                        continue
                 ok_, rc, cm = send(dict(action=mt5.TRADE_ACTION_DEAL, symbol=m["sym"], volume=vol(m["sym"], m["vol"]),
                                        type=mt5.ORDER_TYPE_BUY if buy else mt5.ORDER_TYPE_SELL, price=tk.ask if buy else tk.bid,
                                        sl=m["sl"], tp=m["tp"], magic=m["magic"], comment=TAG + str(k), deviation=30,
