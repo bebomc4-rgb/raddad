@@ -19,7 +19,7 @@ LIVE, CMD = os.path.join(D, "live.json"), os.path.join(D, "cmd.json")
 
 def is_ko(m):
     m = m - 1000000 if 1000000 <= m < 2000000 else m
-    return 76000 <= m <= 77299 or 78000 <= m <= 89999
+    return 76000 <= m <= 77299 or 78000 <= m <= 90299
 
 
 def who(m):
@@ -31,6 +31,8 @@ def who(m):
         return "الصياد"
     if 78000 <= m <= 89999:
         return "استراتيجية"
+    if 90000 <= m <= 90299:
+        return "الشبكة"
     return "يدوي"
 
 
@@ -150,6 +152,8 @@ def bot_of(m):
         return "hunter"
     if 78000 <= m <= 89999:
         return "A"
+    if 90000 <= m <= 90299:
+        return "grid"
     return None
 
 
