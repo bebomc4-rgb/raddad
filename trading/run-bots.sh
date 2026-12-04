@@ -55,7 +55,7 @@ alive() { local g="${PG[$1]:-}"; [ -n "$g" ] && kill -0 -- "-$g" 2>/dev/null; }
 stop() { local g="${PG[$1]:-}"; [ -n "$g" ] || return 0
   kill -TERM -- "-$g" 2>/dev/null; for _ in 1 2 3 4 5; do kill -0 -- "-$g" 2>/dev/null || break; sleep 1; done
   kill -KILL -- "-$g" 2>/dev/null; PG[$1]=""; echo "[$(date -Is)] ■ $1" >> "$L/run.log"
-  [ "${2:-}" = keep ] || case "$1" in feed|feed2|guard2|copier|master) ;;
+  [ "${2:-}" = keep ] || case "$1" in feed|feed2|guard2|copier|master|learner) ;;
     *2) printf '{"do":"cancel_orders","bot":"%s","by":"stop"}' "${1%2}" > "$L/acct2/cmd_stop_${1%2}.json";;
     *) printf '{"do":"cancel_orders","bot":"%s","by":"stop"}' "$1" > "$L/cmd_stop_$1.json";; esac; }   # أوامرو المعلّقة بتنلغى
 want() { [ -f "$L/off" ] && return 1; [ -f "$L/bots.json" ] || return 0; ! grep -Eq "\"$1\": *0" "$L/bots.json"; }
@@ -64,6 +64,7 @@ ARGS[A]="strategies_bot.py all";            LOGF[A]=strats.log
 bsym() { grep -o '"B": *"[A-Z0-9.]*"' /opt/kobot/bot/straddle_mode.json 2>/dev/null | grep -o '[A-Z0-9.]*"$' | tr -d '"'; }   # رمز الكسر ب من اللوحة
 BS=$(bsym); ARGS[B]="strategies_bot.py all ${BS:-XAUUSD} --b"; LOGF[B]=straddle_b.log
 ARGS[hunter]="hunter_bot.py";               LOGF[hunter]=hunter.log
+ARGS[learner]="hunter_bot.py --learner";    LOGF[learner]=learner.log   # 🧠 المتعلّم: بيعلّم الصياد أيا عملة بتربح (ما بيفتح صفقات). مع مفتاح الصياد، عالأساسي بس
 echo "[$(date -Is)] start" >> "$L/run.log"
 start feed feed.log kobot_feed.py
 for b in A B hunter; do want "$b" || printf '{"do":"cancel_orders","bot":"%s","by":"stop"}' "$b" > "$L/cmd_stop_$b.json"; done   # بوت واقف ← ما منخلّي أوامرو معلّقة
@@ -114,7 +115,7 @@ sync2() {   # كود وإعدادات الحساب التاني = متل الأ�
 CM=""
 n=0
 while sleep 2; do
-  pgrep -u "$(id -u)" -f 'MetaTrader 5.terminal64' >/dev/null || { echo "[$(date -Is)] MT5 وقف — إعادة تشغيل الكل" >> "$L/run.log"; for b in A B hunter feed copier master A2 B2 hunter2 feed2 guard2; do stop "$b"; done; copy_off; exit 1; }
+  pgrep -u "$(id -u)" -f 'MetaTrader 5.terminal64' >/dev/null || { echo "[$(date -Is)] MT5 وقف — إعادة تشغيل الكل" >> "$L/run.log"; for b in A B hunter learner feed copier master A2 B2 hunter2 feed2 guard2; do stop "$b"; done; copy_off; exit 1; }
   alive feed || { echo "[$(date -Is)] feed وقع — رجّعتو" >> "$L/run.log"; start feed feed.log kobot_feed.py; }
   now=$(date +%s)
   nb=$(bsym); if [ -n "$nb" ] && [ "$nb" != "$BS" ]; then   # تغيّر رمز ب من اللوحة ← منعيد تشغيل ب لحالو
@@ -143,6 +144,9 @@ while sleep 2; do
       fi
     fi
   elif [ -n "$CM" ] || cterm; then copy_off; CM=""; fi
+  if want hunter; then
+    if ! alive learner && [ $((now - ${LAST[learner]:-0})) -ge 60 ]; then LAST[learner]=$now; start learner learner.log ${ARGS[learner]}; fi
+  elif [ -n "${PG[learner]:-}" ]; then stop learner keep; fi
   for b in A B hunter; do
     if want "$b"; then
       if ! alive "$b" && [ $((now - ${LAST[$b]:-0})) -ge 20 ]; then
@@ -154,9 +158,9 @@ while sleep 2; do
   n=$((n + 1)); [ $((n % 15)) = 0 ] && date -Is > "$L/alive.txt"
   if [ $((n % 5)) = 3 ]; then nh=$(pyhash); if [ "$nh" != "$PH" ]; then   # تحديث سريع لكود البايثون ← منعيد تشغيل البرامج بس (MT5 والأوامر المعلّقة بيضلّوا)
     PH=$nh; echo "[$(date -Is)] كود البوت اتحدّث — إعادة تشغيل البرامج بلا MT5" >> "$L/run.log"
-    for b in A B hunter copier master A2 B2 hunter2 feed2 guard2; do [ -n "${PG[$b]:-}" ] && { stop "$b" keep; LAST[$b]=0; }; done
+    for b in A B hunter learner copier master A2 B2 hunter2 feed2 guard2; do [ -n "${PG[$b]:-}" ] && { stop "$b" keep; LAST[$b]=0; }; done
     [ -d "$B2" ] && sync2
     stop feed; start feed feed.log kobot_feed.py; fi; fi
   if [ $((n % 15)) = 7 ] && ! setdiff; then   # أرقام قفل الربح تغيّرت ← إعادة تشغيل MT5 (الـ set بينكتب من جديد بأول التشغيل)
-    echo "[$(date -Is)] قفل الربح تغيّر من اللوحة — إعادة تشغيل MT5 للـ EA" >> "$L/run.log"; for b in A B hunter feed copier master A2 B2 hunter2 feed2 guard2; do stop "$b"; done; copy_off; pkill -u "$(id -u)" -f 'MetaTrader 5.terminal64'; exit 1; fi
+    echo "[$(date -Is)] قفل الربح تغيّر من اللوحة — إعادة تشغيل MT5 للـ EA" >> "$L/run.log"; for b in A B hunter learner feed copier master A2 B2 hunter2 feed2 guard2; do stop "$b"; done; copy_off; pkill -u "$(id -u)" -f 'MetaTrader 5.terminal64'; exit 1; fi
 done

@@ -737,6 +737,27 @@ def fast_write():
                                 since=utc_iso(p.time)) for p in ps]))
 
 
+def migrate():
+    """تعديلات إعدادات لمرة وحدة (بلا ما نوقّف شي). كل وحدة إلها علامة ملف."""
+    if ACCT2:
+        return                                     # الحساب التاني بياخد إعداداتو من bot/ (sync2)
+    mk = os.path.join(D, "migr_donch.done")
+    if not os.path.exists(mk):                     # 📏 دونشيان (طلب صاحب البوت، كان رابح عالكمبيوتر): الدهب، USDCHF، EURJPY، AUDUSD بلوت 0.01
+        on = rj("strat_on.json", {"on": []})
+        if "donch" not in on.get("on", []):
+            on.setdefault("on", []).append("donch")
+            wj("strat_on.json", on)
+        mp = rj("manual_pairs.json", {})
+        mp["donch"] = ["XAUUSD", "USDCHF", "EURJPY", "AUDUSD"]
+        wj("manual_pairs.json", mp)
+        al = rj("allowed_symbols.json", {})
+        al.setdefault("fixed_lot", {})["donch"] = 0.01
+        (al.get("boost") or {}).pop("donch:XAUUSD", None)          # كان 0.05 عالدهب (خسارة الستوب لحد 50$) ← 0.01
+        wj("allowed_symbols.json", al)
+        with open(mk, "w") as h:
+            h.write(datetime.now(timezone.utc).isoformat())
+
+
 def safe_guard(a):
     try:
         return day_guard(a)
@@ -761,6 +782,10 @@ def main():
             if ready and time.time() - ready > 15:   # ننطر MT5 يتزامن مع الوسيط (وإلا orders_get بترجع فاضية والإلغاء بيضيع)
                 last_cmd = do_cmd() or last_cmd
                 cfg_at = apply_cfg() or cfg_at
+                try:
+                    migrate()
+                except Exception:
+                    pass
             pos = [dict(t=p.ticket, sym=p.symbol, who=who(p.magic), side="شراء" if p.type == 0 else "بيع", lot=p.volume,
                         open=p.price_open, cur=p.price_current, sl=p.sl, tp=p.tp, pl=round(p.profit + p.swap, 2),
                         since=utc_iso(p.time))
