@@ -46,11 +46,11 @@ import -display :99 -window root -resize 50% "$L/screen.png" 2>/dev/null   # ل�
 # بايثون ويندوز جوّا Wine بدو pipes للدخل والخرج (مو /dev/null ولا ملف). كل بوت بمجموعة عمليات لحالو (setsid) لنقدر نوقّفو لحالو.
 start() { local name="$1" log="$2"; shift 2
   setsid bash -c 'true | '"$PY"' "$@" 2>&1 | cat >> "'"$L/$log"'"' _ "$@" </dev/null &
-  PG[$name]=$!; echo "[$(date -Is)] ▶ $name (pg ${PG[$name]})" >> "$L/run.log"; }
+  PG[$name]=$!; ST[$name]=$(date +%s); echo "[$(date -Is)] ▶ $name (pg ${PG[$name]})" >> "$L/run.log"; }
 # الحساب التاني بوتاتو مستقلة: نفس البرامج من /opt/kobot/bot2 (ملفات حالة لحالها) مع KO_ACCT=2 (sitecustomize بيوصلها بـ MT5 التاني)
 start2() { local name="$1" log="$2"; shift 2
   setsid bash -c 'cd /opt/kobot/bot2 && true | KO_ACCT=2 '"$PY"' "$@" 2>&1 | cat >> "'"$L/acct2/$log"'"' _ "$@" </dev/null &
-  PG[$name]=$!; echo "[$(date -Is)] ▶ $name (pg ${PG[$name]})" >> "$L/run.log"; }
+  PG[$name]=$!; ST[$name]=$(date +%s); echo "[$(date -Is)] ▶ $name (pg ${PG[$name]})" >> "$L/run.log"; }
 alive() { local g="${PG[$1]:-}"; [ -n "$g" ] && kill -0 -- "-$g" 2>/dev/null; }
 stop() { local g="${PG[$1]:-}"; [ -n "$g" ] || return 0
   kill -TERM -- "-$g" 2>/dev/null; for _ in 1 2 3 4 5; do kill -0 -- "-$g" 2>/dev/null || break; sleep 1; done
@@ -59,7 +59,11 @@ stop() { local g="${PG[$1]:-}"; [ -n "$g" ] || return 0
     *2) printf '{"do":"cancel_orders","bot":"%s","by":"stop"}' "${1%2}" > "$L/acct2/cmd_stop_${1%2}.json";;
     *) printf '{"do":"cancel_orders","bot":"%s","by":"stop"}' "$1" > "$L/cmd_stop_$1.json";; esac; }   # أوامرو المعلّقة بتنلغى
 want() { [ -f "$L/off" ] && return 1; [ -f "$L/bots.json" ] || return 0; ! grep -Eq "\"$1\": *0" "$L/bots.json"; }
-declare -A PG=() ARGS=() LOGF=() LAST=() TWO=()
+declare -A PG=() ARGS=() LOGF=() LAST=() TWO=() ST=()
+# ⏱ بوت واحد بيبلّش كل دورة (2 ث): إذا كلهن بلّشوا سوا (بعد تحديث) الرام بتطلع فوق الحد وMT5 التاني بيعلق دقايق
+SN=0
+slot() { [ "$SN" -lt 1 ] || return 1; SN=$((SN + 1)); }
+slot2() { local x; for x in A B hunter grid $UX; do want "$x" && ! alive "$x" && [ $(($(date +%s) - ${LAST[$x]:-0})) -ge 20 ] && return 1; done; slot; }   # الحساب الأساسي أول
 # 🧩 بوتات إضافية من /opt/kobot/bot/units.py (بتنزل بالتحديث السريع): بوت جديد بلا إعادة تشغيل MT5
 UX=""
 loadu() { local nu="" name prog log two
@@ -128,6 +132,7 @@ sync2() {   # كود وإعدادات الحساب التاني = متل الأ�
 CM=""
 n=0
 while sleep 2; do
+  SN=0
   pgrep -u "$(id -u)" -f 'MetaTrader 5.terminal64' >/dev/null || { echo "[$(date -Is)] MT5 وقف — إعادة تشغيل الكل" >> "$L/run.log"; for b in A B hunter grid $UX learner feed copier master A2 B2 hunter2 grid2 $(ux2)feed2 guard2; do stop "$b"; done; copy_off; exit 1; }
   alive feed || { echo "[$(date -Is)] feed وقع — رجّعتو" >> "$L/run.log"; start feed feed.log kobot_feed.py; }
   now=$(date +%s)
@@ -151,18 +156,18 @@ while sleep 2; do
         alive feed2 || { [ -n "${PG[feed2]:-}" ] && echo "[$(date -Is)] لوحة الحساب التاني وقعت — رجّعتها" >> "$L/run.log"; sync2; start2 feed2 feed.log kobot_feed.py; }
         for b in A B hunter grid $UX; do
           if want "$b" && [ "${TWO[$b]:-1}" != 0 ]; then
-            if ! alive "${b}2" && [ $((now - ${LAST[${b}2]:-0})) -ge 20 ]; then LAST[${b}2]=$now; sync2; start2 "${b}2" "${LOGF[$b]}" ${ARGS[$b]}; fi
+            if ! alive "${b}2" && [ $((now - ${LAST[${b}2]:-0})) -ge 20 ] && slot2; then LAST[${b}2]=$now; sync2; start2 "${b}2" "${LOGF[$b]}" ${ARGS[$b]}; fi
           elif [ -n "${PG[${b}2]:-}" ]; then stop "${b}2"; fi
         done
       fi
     fi
   elif [ -n "$CM" ] || cterm; then copy_off; CM=""; fi
   if want hunter; then
-    if ! alive learner && [ $((now - ${LAST[learner]:-0})) -ge 60 ]; then LAST[learner]=$now; start learner learner.log ${ARGS[learner]}; fi
+    if ! alive learner && [ $((now - ${LAST[learner]:-0})) -ge 60 ] && slot2; then LAST[learner]=$now; start learner learner.log ${ARGS[learner]}; fi
   elif [ -n "${PG[learner]:-}" ]; then stop learner keep; fi
   for b in A B hunter grid $UX; do
     if want "$b"; then
-      if ! alive "$b" && [ $((now - ${LAST[$b]:-0})) -ge 20 ]; then
+      if ! alive "$b" && [ $((now - ${LAST[$b]:-0})) -ge 20 ] && slot; then
         [ -n "${PG[$b]:-}" ] && echo "[$(date -Is)] $b وقع — رجّعتو" >> "$L/run.log"
         LAST[$b]=$now; start "$b" "${LOGF[$b]}" ${ARGS[$b]}
       fi
@@ -170,6 +175,14 @@ while sleep 2; do
   done
   n=$((n + 1)); [ $((n % 15)) = 0 ] && date -Is > "$L/alive.txt"
   [ $((n % 5)) = 2 ] && loadu
+  if [ $((n % 15)) = 11 ]; then   # 🩺 اللوحة شغّالة بس ما عم تكتب (علقت بالاتصال بـ MT5) ← منوقّفها وبترجع لحالها بالدورة الجاية
+    for f in feed feed2; do
+      lj="$L/live.json"; [ "$f" = feed2 ] && lj="$L/acct2/live.json"
+      if [ -n "${PG[$f]:-}" ] && [ -f "$lj" ] && [ $((now - ${ST[$f]:-now})) -gt 180 ]; then
+        age=$((now - $(stat -c %Y "$lj"))); [ "$age" -gt 150 ] && { echo "[$(date -Is)] $f علقت (ما اتحدّثت من $age ث) — رجّعتها" >> "$L/run.log"; stop "$f"; }
+      fi
+    done
+  fi
   if [ $((n % 5)) = 3 ]; then nh=$(pyhash); if [ "$nh" != "$PH" ]; then   # تحديث سريع لكود البايثون ← منعيد تشغيل البرامج بس (MT5 والأوامر المعلّقة بيضلّوا)
     PH=$nh; echo "[$(date -Is)] كود البوت اتحدّث — إعادة تشغيل البرامج بلا MT5" >> "$L/run.log"
     for b in A B hunter grid $UX learner copier master A2 B2 hunter2 grid2 $(ux2)feed2 guard2; do [ -n "${PG[$b]:-}" ] && { stop "$b" keep; LAST[$b]=0; }; done
