@@ -11,7 +11,7 @@ const OWNERS = ['963938986875']; // صاحب المتجر
 const KEY = 'ko_ws_groups';
 const groups = () => { try { const v = JSON.parse(getSetting(KEY, '[]') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
 const textOf = (msg) => String(msg?.conversation || msg?.extendedTextMessage?.text || msg?.imageMessage?.caption || '').trim();
-const seen = new Set();
+const seen = new Set(), backfilled = new Map();
 let queue = Promise.resolve(), stats = { added: 0, dup: 0, bad: 0, at: 0 }, sumTimer = null;
 
 async function senderPhone(sock, m) {
@@ -84,6 +84,14 @@ export function onGroupMessage(sock, m, { downloadMediaMessage, silent, notifyOw
       const say = (t) => (selfOwner ? notifyOwner(OWNERS[0], t) : sock.sendMessage(jid, { text: t })); // على رقم صاحب المتجر نفسو ما منكتب بالمجموعة باسمو، منبعتلو خاص من رقم البوت
       await say(g.includes(jid) ? '✅ تمام، من هلق كل صورة بتنبعت هون بتنرفع لقسم الجملة بموقع KO SPORT: المكرر بيتخطّى، والجديد بينضاف وبتتعدّل صورتو وبينكتب الموديل والسعر والاسم.' : '⏸ وقّفت رفع صور هالمجموعة.').catch(() => {});
       return;
+    }
+    // (5/12) «وين صور الواتساب؟»: الرقم انربط بلا سحب محادثات قديمة، فأول رسالة (أي نوع) بتوصل من المجتمع منستعملها مرساة ومنطلب من واتساب آخر 50 رسالة قبلها
+    // (بتوصل عبر messaging-history.set، وهونيك صور آخر 7 أيام بتمرق من نفس الطريق). مرة لكل مجموعة كل 6 ساعات
+    if (isActive() && (groups().includes(jid) || await byName(sock, jid))) {
+      const k = 'bf:' + jid, last = backfilled.get(k) || 0;
+      if (Date.now() - last > 6 * 3600_000 && sock.fetchMessageHistory) { backfilled.set(k, Date.now());
+        try { const ts = Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0); await sock.fetchMessageHistory(50, m.key, ts); console.log(`[ws-group] asked WhatsApp for the last 50 messages of «${String((meta.get(jid) || {}).subject || jid).slice(0, 40)}»`); }
+        catch (e) { console.error('[ws-group] backfill', e.message); } }
     }
     if (!m.message.imageMessage || !isActive()) return;
     if (!groups().includes(jid) && !(await byName(sock, jid))) { const md = meta.get(jid); if (md && !md.logged) { md.logged = 1; console.log(`[ws-group] skip photos of «${String(md.subject).slice(0, 40)}» (not the wholesale community)`); } return; }
