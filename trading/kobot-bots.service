@@ -11,7 +11,7 @@ ExecStart=/bin/bash /opt/raddad/trading/run-bots.sh
 KillMode=control-group
 Restart=always
 RestartSec=30
-Nice=10
+Nice=15
 
 [Install]
 WantedBy=multi-user.target

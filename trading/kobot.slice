@@ -5,6 +5,8 @@ Description=KO_Bot trading (trial) — capped so the WhatsApp bot is not affecte
 MemoryHigh=2700M
 MemoryMax=3000M
 MemorySwapMax=300M
-CPUQuota=190%
-CPUWeight=20
-IOWeight=20
+# (7/12/2026) صاحب المتجر وافق «خفّفو»: كان آكل معظم المعالج (حمل 4.5 على نواتين) والواتساب عم ينقطع ويتأخر برموز الدخول.
+# هلق أكتر شي نواة وحدة، ووقت الزحمة المجيب بياخد أضعاف حصّتو (CPUWeight 5 مقابل 100)
+CPUQuota=100%
+CPUWeight=5
+IOWeight=10
