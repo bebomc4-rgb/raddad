@@ -200,6 +200,10 @@ export async function platform(view) {
       <label class="check"><input type="checkbox" name="registration_open" ${s.registration_open ? 'checked' : ''}><span><b>التسجيل مفتوح</b><br><span class="small muted">إذا سكّرتو، ما حدا جديد بيقدر يعمل حساب</span></span></label>
       <div class="grid g2"><div class="field"><label>اسم المنصة</label><input class="input" name="brand_name" value="${s.brand.name}"></div><div class="field"><label>اللون</label><input class="input" type="color" name="brand_color" value="${s.brand.color}" style="padding:4px;min-height:46px"></div></div>
       <div class="field"><label>الشعار النصي</label><input class="input" name="brand_tagline" value="${s.brand.tagline}"></div></div>
+    <div class="card pad-lg stack"><h3>${ic('bell')} مراقبة السيرفر (Hetzner CX33)</h3>
+      <p class="muted">المجيب بيسأل Hetzner كل ساعة إذا سيرفر CX33 (4 نوى، 8 غيغا) صار متوفّر بهلسنكي، وإذا آه بيبعتلك واتساب (مرة باليوم بالأكتر). بدو مفتاح <b>قراءة بس</b> (Read) من Hetzner Console ← Security ← API tokens.</p>
+      <div class="field"><label>مفتاح Hetzner (قراءة بس)</label><input class="input" type="password" name="hetzner_token" autocomplete="off" dir="ltr" placeholder="${s.hetzner_token_set ? '•••••••• محطوط (اكتب جديد لتبدّلو)' : 'الصق المفتاح هون'}">
+        <span class="hint">${s.hetzner_watch && s.hetzner_watch.at ? (s.hetzner_watch.ok ? `آخر فحص: ${new Date(s.hetzner_watch.at).toLocaleString('ar-SY')} — CX33 بهلسنكي: ${s.hetzner_watch.home && s.hetzner_watch.home.rescale ? '✅ متوفّر للتكبير' : '❌ مش متوفّر'}` : `آخر فحص فشل: ${s.hetzner_watch.err || ''}`) : (s.hetzner_token_set ? 'لسا ما صار فحص' : 'ما في مفتاح لهلق')}</span></div></div>
     <div class="row end"><button class="btn btn-primary btn-lg" type="submit">حفظ</button></div></form>`);
   view.on('change', '[data-qr]', async (e, inp) => {
     const file = inp.files?.[0]; if (!file) return;
@@ -210,8 +214,8 @@ export async function platform(view) {
     await busy(f.querySelector('[type=submit]'), async () => {
       try {
         await api('/api/admin/settings', { method: 'PUT', body: { shamcash_number: f.shamcash_number.value, shamcash_name: f.shamcash_name.value, cash_address: f.cash_address.value, shamcash_qr: f.shamcash_qr.value, payment_instructions: f.payment_instructions.value, registration_open: f.registration_open.checked,
-          trial: { value: Number(f.trial_value.value), unit: f.trial_unit.value }, brand: { name: f.brand_name.value, color: f.brand_color.value, tagline: f.brand_tagline.value } } });
-        toast('انحفظ ✓');
+          trial: { value: Number(f.trial_value.value), unit: f.trial_unit.value }, brand: { name: f.brand_name.value, color: f.brand_color.value, tagline: f.brand_tagline.value }, ...(f.hetzner_token.value.trim() ? { hetzner_token: f.hetzner_token.value.trim() } : {}) } });
+        toast('انحفظ ✓'); if (f.hetzner_token.value.trim()) { f.hetzner_token.value = ''; platform(view); }
       } catch (err) { fail(err); }
     });
   });

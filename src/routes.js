@@ -981,10 +981,12 @@ r.get('/api/admin/settings', ctx => {
     shamcash_number: getSetting('shamcash_number', ''),
     shamcash_name: getSetting('shamcash_name', ''), shamcash_qr: getSetting('shamcash_qr', ''), cash_address: getSetting('cash_address', 'دمشق - قدسيا - خلف البلدية'),
     trial: getSetting('trial', { value: 3, unit: 'days' }),
+    // (7/12/2026) مراقبة CX33 بـ Hetzner: المفتاح ما بيرجع أبداً، بس إذا محطوط وآخر فحص
+    hetzner_token_set: !!String(getSetting('hetzner_token', '') || '').trim(), hetzner_watch: (({ at, ok, err, home, others, notifiedAt } = {}) => ({ at, ok, err, home, others, notifiedAt }))(getSetting('hetzner_watch', null) || {}),
   };
 });
 
-r.put('/api/admin/settings', ctx => {
+r.put('/api/admin/settings', async ctx => {
   sup(ctx);
   const { brand: b, registration_open, payment_instructions, shamcash_number, shamcash_name, shamcash_qr, cash_address, trial } = ctx.body;
   if (b) setSetting('brand', { name: clamp(b.name || 'ردّاد', 40), tagline: clamp(b.tagline || '', 120), color: /^#[0-9a-f]{6}$/i.test(b.color) ? b.color : '#0E7A5A' });
@@ -998,6 +1000,13 @@ r.put('/api/admin/settings', ctx => {
   if (shamcash_name !== undefined) setSetting('shamcash_name', clamp(shamcash_name, 80));
   if (shamcash_qr !== undefined) { need(!shamcash_qr || /^\/uploads\/[\w.-]+$/.test(shamcash_qr), 400, 'صورة الباركود غلط'); setSetting('shamcash_qr', shamcash_qr); }
   if (cash_address !== undefined) setSetting('cash_address', clamp(cash_address, 200));
+  // (7/12/2026) مفتاح قراءة Hetzner (لمراقبة CX33). فاضي = شيلو. بعد الحفظ منفحص فوراً
+  if (typeof ctx.body.hetzner_token === 'string') {
+    const tk = ctx.body.hetzner_token.trim();
+    need(!tk || /^[A-Za-z0-9]{20,128}$/.test(tk), 400, 'مفتاح Hetzner شكلو غلط');
+    setSetting('hetzner_token', tk);
+    if (tk) { const { hzCheckNow } = await import('./hetzner-watch.js'); const w = await hzCheckNow(true).catch(() => null); return { ok: true, hetzner_watch: w && { at: w.at, ok: w.ok, err: w.err, home: w.home, others: w.others } }; }
+  }
   return { ok: true };
 });
 

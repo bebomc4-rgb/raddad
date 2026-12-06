@@ -18,6 +18,7 @@ import { router } from './src/routes.js';
 import './src/routes-v2.js'; // نقاط الواجهة الجديدة (/next)
 import { kobotStatus } from './src/kobot.js'; // بوت التداول (تجربة): /kobot.html
 import './src/ko-wholesale.js'; // (2/12/2026) شغل صور الجملة بالخلفية (قراءة + تعديل) حتى لو اللوحة مسكّرة
+import './src/hetzner-watch.js'; // (7/12/2026) بيسأل Hetzner كل ساعة إذا CX33 توفّر، وبيبعت لصاحب المتجر واتساب
 import './src/ko-stock.js'; // (6/12/2026) طابور رسائل «خبّرني لما يرجع» (بيبعت على مهل، ومحفوظ بملف)
 import { HttpError, readBody, json, parseCookies, serveFile, fileVersion } from './src/http.js';
 import { userFromToken } from './src/security.js';
