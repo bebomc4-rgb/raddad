@@ -5,6 +5,9 @@
 import crypto from 'node:crypto';
 import { getSetting, setSetting } from './db.js';
 import { isActive } from './failover.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DATA_DIR } from './config.js';
 
 const SITE = 'https://ko-sport.pages.dev';
 const OWNERS = ['963938986875']; // صاحب المتجر
@@ -40,10 +43,33 @@ function summarySoon(notifyOwner) {
   sumTimer.unref?.();
 }
 
+// (6/12) صاحب المتجر: «بدي يشوف الصورة الأصلية كاملة، إذا موجودة لا ينقلها». منجيب روابط الصور الأصلية لكل منتجات الجملة،
+// ومنحسب بصمة كل وحدة بنفس الطريقة يلي منحسب فيها صورة الواتساب (نفس المكتبة، فالبصمتين بيتقارنو صح). البصمات بتنحفظ بملف
+const ORIG_FILE = path.join(DATA_DIR, 'ws-orig-hash.json');
+let origList = [], origAt = 0; const origHash = new Map();
+try { for (const [u, h] of Object.entries(JSON.parse(fs.readFileSync(ORIG_FILE, 'utf8')))) origHash.set(u, h); } catch {}
+const ham = (a, b) => { let n = 0; for (let i = 0; i < 16; i++) { let v = parseInt(a[i], 16) ^ parseInt(b[i], 16); while (v) { n += v & 1; v >>= 1; } } return n; };
+async function refreshOrigs(sharp) {
+  if (Date.now() - origAt < 10 * 60_000 && origList.length) return;
+  const { botSignWsList } = await import('./otp.js'); const q = botSignWsList();
+  const r = await fetch(`${SITE}/api/wholesale/origs?ts=${q.ts}&sig=${encodeURIComponent(q.sig)}`, { signal: AbortSignal.timeout(30_000) });
+  if (!r.ok) throw new Error('origs ' + r.status);
+  origList = await r.json(); origAt = Date.now();
+  const miss = origList.filter((o) => !origHash.has(o.u)); let done = 0;
+  for (let i = 0; i < miss.length; i += 6) {
+    await Promise.all(miss.slice(i, i + 6).map(async (o) => { try {
+      const b = Buffer.from(await (await fetch(SITE + o.u, { signal: AbortSignal.timeout(30_000) })).arrayBuffer());
+      origHash.set(o.u, await dhash(sharp, b)); done++; } catch { origHash.set(o.u, ''); } }));
+  }
+  if (miss.length) { fs.writeFileSync(ORIG_FILE, JSON.stringify(Object.fromEntries(origHash))); console.log(`[ws-group] fingerprinted ${done}/${miss.length} wholesale originals`); }
+}
 async function addImage(sock, m, downloadMediaMessage, silent) {
   const { default: sharp } = await import('sharp');
   const raw = await downloadMediaMessage(m, 'buffer', {}, { logger: silent, reuploadRequest: sock.updateMediaMessage });
   const ph = await dhash(sharp, raw);
+  try { await refreshOrigs(sharp); } catch (e) { console.error('[ws-group] origs', e.message); }
+  const near = origList.map((o) => [o, origHash.get(o.u)]).filter(([, h]) => h && h.length === 16).map(([o, h]) => [o, ham(h, ph)]).sort((a, b) => a[1] - b[1])[0];
+  if (near && near[1] <= 10) return { ok: true, dup: true, local: true, name: (near[0].name || 'منتج') + (near[0].model ? ' #' + near[0].model : ''), d: near[1] };
   const jpg = await sharp(raw).rotate().resize(2048, 2048, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer();
   const { botSignWsAdd } = await import('./otp.js');
   const hx = crypto.createHash('sha256').update(jpg).digest('hex');
@@ -97,7 +123,7 @@ export function onGroupMessage(sock, m, { downloadMediaMessage, silent, notifyOw
     if (!groups().includes(jid) && !(await byName(sock, jid))) { const md = meta.get(jid); if (md && !md.logged) { md.logged = 1; console.log(`[ws-group] skip photos of «${String(md.subject).slice(0, 40)}» (not the wholesale community)`); } return; }
     try {
       const j = await addImage(sock, m, downloadMediaMessage, silent);
-      if (j.dup) { stats.dup++; console.log(`[ws-group] dup of ${String(j.name || j.id).slice(0, 60)}`); }
+      if (j.dup) { stats.dup++; console.log(`[ws-group] dup of ${String(j.name || j.id).slice(0, 60)}${j.local ? ` (same original photo, diff ${j.d})` : ''}`); }
       else { stats.added++; console.log(`[ws-group] added ${j.id}`); }
     } catch (e) { stats.bad++; console.error('[ws-group]', e.message); }
     summarySoon(notifyOwner);

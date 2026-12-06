@@ -63,6 +63,10 @@ export function botSignWork() {
   return { ts, sig: crypto.sign('sha256', Buffer.from(`wswork|${ts}`), { key: botPriv, dsaEncoding: 'ieee-p1363' }).toString('base64url') };
 }
 // (5/12/2026) صورة من مجموعة الجملة للموقع: التوقيع على بصمة الصورة نفسها (sha256) والـ dHash
+export function botSignWsList() {
+  const ts = Date.now();
+  return { ts, sig: crypto.sign('sha256', Buffer.from(`wsorigs|${ts}`), { key: botPriv, dsaEncoding: 'ieee-p1363' }).toString('base64url') };
+}
 export function botSignWsAdd(hx, ph) {
   const ts = Date.now();
   return { ts, sig: crypto.sign('sha256', Buffer.from(`wsadd|${ts}|${hx}|${ph}`), { key: botPriv, dsaEncoding: 'ieee-p1363' }).toString('base64url') };
