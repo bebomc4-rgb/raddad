@@ -634,6 +634,11 @@ class Runner:
         have = {o.type: o for o in mine}
         tk2 = mt5.symbol_info_tick(s) or tick                     # سعر جديد (القديم بيعمل 10015 Invalid price)
         minD = ((getattr(info, "trade_stops_level", 0) or 0) + 5) * info.point
+        # (7/12/2026) صاحب البوت: «خليه يوقف لحد ما يفتح السوق». كان يعيد Buy/Sell Stop كل لفّة (~0.6 ث) والسوق مسكّر (10018/10021/10017)
+        # وياكل معالج السيرفر عالفاضي. هلق أول رفض «سوق مسكّر» ← ما منبعت أوامر لهالرمز دقيقة، ومنجرّب مرة كل دقيقة لحد ما يفتح
+        mc_ = self.__dict__.setdefault("mkt_closed", {})
+        if time.time() - mc_.get(s, 0) < 60:
+            return
         for typ, px in want.items():
             d = 1 if typ == mt5.ORDER_TYPE_BUY_STOP else -1
             px = max(px, tk2.ask + minD) if d > 0 else min(px, tk2.bid - minD)
@@ -649,10 +654,15 @@ class Runner:
                                           sl=round(px - d * sl_d, dg), tp=round(px + d * sl_d * _scfg()["tp_mult"], dg), magic=self.magic[s], comment="KO straddle",
                                           type_time=mt5.ORDER_TIME_GTC, type_filling=mt5.ORDER_FILLING_RETURN))
                 ok = res is not None and res.retcode == mt5.TRADE_RETCODE_DONE
+                closed_ = res is not None and res.retcode in (10018, 10021, 10017)   # Market closed / No prices / Trade disabled
+                if closed_:
+                    mc_[s] = time.time()
                 if time.time() - self.st_said.get(s, 0) > (120 if ok else 900):   # الفشل (سوق مسكّر/رمز مقفول) ما بيعبّي السجل
                     self.st_said[s] = time.time()
                     self.say(f"{'🎣' if ok else '⚠️'} {s}: {'Buy Stop' if d > 0 else 'Sell Stop'} {vol} على {round(px, dg)} | وقف {round(px - d * sl_d, dg)} (≈-{abs(mt5.order_calc_profit(mt5.ORDER_TYPE_BUY, s, vol, px, px - sl_d) or 0):.1f}$)"
                              + ("" if ok else f" — {getattr(res, 'retcode', None)} {getattr(res, 'comment', '')}"))
+                if closed_:
+                    break                                            # السوق مسكّر: ما منجرّب الأمر التاني هاللفّة كمان
             elif abs(mt5.order_calc_profit(mt5.ORDER_TYPE_BUY, s, o.volume_current, px, px - sl_d) or 0.0) > _scfg()["max_loss"] * 1.05:
                 mt5.order_send(dict(action=mt5.TRADE_ACTION_REMOVE, order=o.ticket))   # الـATR كبر والخسارة صارت فوق الحد ← منشيلو وبينحط من جديد بلوت أصغر
             elif (px - o.price_open) * d > a * 0.3:                    # بيلحق السعر بس لما يبعد عنو (إذا السعر جايي لعندو منتركو يتفعّل)
