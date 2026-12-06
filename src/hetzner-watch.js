@@ -22,20 +22,15 @@ export async function hzCheckNow(force = false) {
   const st = getSetting('hetzner_watch', null) || {};
   if (!token) return st;
   if (busy) return st;
-  if (!force && Date.now() - (st.at || 0) < EVERY - 60_000) return st;
+  if (!force && Date.now() - (st.at || 0) < (st.ok === false ? 3600_000 : EVERY - 60_000)) return st; // فشل آخر مرة: منعيد بعد ساعة
   busy = true;
   try {
+    // (7/12/2026) Hetzner شال /v1/datacenters (بيرجّع 410 من 1/10/2026)؛ التوفّر صار بـ server_types[].locations[].available
     const t = await hz(token, '/server_types?name=' + WANT);
-    const id = t?.server_types?.[0]?.id;
-    if (!id) throw new Error('ما لقينا ' + WANT);
-    const d = await hz(token, '/datacenters');
+    const st0 = t?.server_types?.[0];
+    if (!st0) throw new Error('ما لقينا ' + WANT);
     const where = {};
-    for (const dc of d?.datacenters || []) {
-      const loc = dc?.location?.name || dc?.name, s = dc?.server_types || {};
-      const rescale = (s.available_for_migration || []).includes(id), fresh = (s.available || []).includes(id);
-      if (!where[loc]) where[loc] = { rescale: false, fresh: false };
-      where[loc].rescale ||= rescale; where[loc].fresh ||= fresh;
-    }
+    for (const l of st0.locations || []) { const loc = l?.name || ''; if (loc) where[loc] = { rescale: !!l.available, fresh: !!l.available }; }
     const home = where[HOME] || { rescale: false, fresh: false };
     const others = Object.entries(where).filter(([l, v]) => l !== HOME && v.fresh).map(([l]) => l);
     const out = { ...st, at: Date.now(), ok: true, err: '', home, others };
@@ -60,5 +55,5 @@ export async function hzCheckNow(force = false) {
   } finally { busy = false; }
 }
 
-setTimeout(() => { if (isActive()) hzCheckNow().catch(() => {}); }, 3 * 60_000).unref?.();
+setTimeout(() => { if (isActive()) hzCheckNow((getSetting('hetzner_watch', null) || {}).ok === false).catch(() => {}); }, 3 * 60_000).unref?.(); // بعد التشغيل: إذا آخر فحص فشل منعيد فوراً
 setInterval(() => { if (isActive()) hzCheckNow().catch(() => {}); }, 10 * 60_000).unref?.();
