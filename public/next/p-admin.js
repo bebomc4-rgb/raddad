@@ -201,7 +201,7 @@ export async function platform(view) {
       <div class="grid g2"><div class="field"><label>اسم المنصة</label><input class="input" name="brand_name" value="${s.brand.name}"></div><div class="field"><label>اللون</label><input class="input" type="color" name="brand_color" value="${s.brand.color}" style="padding:4px;min-height:46px"></div></div>
       <div class="field"><label>الشعار النصي</label><input class="input" name="brand_tagline" value="${s.brand.tagline}"></div></div>
     <div class="card pad-lg stack"><h3>${ic('bell')} مراقبة السيرفر (Hetzner CX33)</h3>
-      <p class="muted">المجيب بيسأل Hetzner كل ساعة إذا سيرفر CX33 (4 نوى، 8 غيغا) صار متوفّر بهلسنكي، وإذا آه بيبعتلك واتساب (مرة باليوم بالأكتر). بدو مفتاح <b>قراءة بس</b> (Read) من Hetzner Console ← Security ← API tokens.</p>
+      <p class="muted">المجيب بيسأل Hetzner مرة وحدة باليوم إذا سيرفر CX33 (4 نوى، 8 غيغا) صار متوفّر بهلسنكي، وإذا آه بيبعتلك واتساب. بدو مفتاح <b>قراءة بس</b> (Read) من Hetzner Console ← Security ← API tokens.</p>
       <div class="field"><label>مفتاح Hetzner (قراءة بس)</label><input class="input" type="password" name="hetzner_token" autocomplete="off" dir="ltr" placeholder="${s.hetzner_token_set ? '•••••••• محطوط (اكتب جديد لتبدّلو)' : 'الصق المفتاح هون'}">
         <span class="hint">${s.hetzner_watch && s.hetzner_watch.at ? (s.hetzner_watch.ok ? `آخر فحص: ${new Date(s.hetzner_watch.at).toLocaleString('ar-SY')} — CX33 بهلسنكي: ${s.hetzner_watch.home && s.hetzner_watch.home.rescale ? '✅ متوفّر للتكبير' : '❌ مش متوفّر'}` : `آخر فحص فشل: ${s.hetzner_watch.err || ''}`) : (s.hetzner_token_set ? 'لسا ما صار فحص' : 'ما في مفتاح لهلق')}</span></div></div>
     <div class="row end"><button class="btn btn-primary btn-lg" type="submit">حفظ</button></div></form>`);
