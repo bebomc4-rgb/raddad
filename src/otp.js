@@ -125,6 +125,22 @@ export async function koWelcome(body) {
   console.log(`[ko-welcome] account confirmed message to ${n}: ${ok ? 'sent' : 'NOT sent'}`);
   return { ok };
 }
+// (6/12/2026) «خبّرني لما يرجع» بموقع KO SPORT: الموقع بيبعت نص الرسالة موقّع لرقم زبون كبس الزر على منتج خالص، ولما رجع توفّر.
+// كل الروابط بالنص لازم تكون لموقع KO SPORT. الرسالة بتنحط بطابور (ko-stock.js) بيبعت على مهل، فالرد هون فوري
+export async function koStock(body) {
+  const { to, text, ts, nonce, sig } = body || {};
+  const n = intl(to || '');
+  need(n.length >= 9 && typeof text === 'string' && text.length > 0 && text.length < 2000, 400, 'ناقص'); fresh(ts, nonce);
+  need(await verify(`stock|${n}|${text}|${ts}|${nonce}`, sig), 403, 'توقيع غلط');
+  seen.set(nonce, Date.now());
+  const links = text.match(/https?:\/\/\S+/g) || [];
+  need(links.length > 0 && links.every((u) => /^https:\/\/(ko-sport\.online|ko-sport\.pages\.dev)\//.test(u)), 400, 'رابط مو مسموح');
+  const { enqueueStock } = await import('./ko-stock.js');
+  const r = enqueueStock(n, text);
+  console.log(`[ko-stock] ${n}: ${r}`);
+  need(r !== 'error' && r !== 'full', 503, 'الطابور مليان');
+  return { ok: true, r };
+}
 // ملف PDF برنامج التمرين («اعمل برنامجك» بموقع KO SPORT، 23/11/2026): الموقع بيبعت رقم الزبون (من حسابو المتأكد) ورابط الملف موقّعين،
 // والمجيب بيبعت الملف كملف PDF عالواتساب. الرابط لازم يكون من موقع KO SPORT نفسو (/api/exlib/pdf/…).
 export async function koPdf(body) {
