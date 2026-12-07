@@ -92,8 +92,8 @@ def blocked(bot, sym, ts=None):
     rec = (p.get("strikes") or {}).get(k)
     if rec and rec.get("until", 0) > ts:
         return True
-    if not ACCT2 and p.get("allow") is not None and k not in p["allow"]:   # 🎯 وضع الـ65% بـ A: بس التركيبات يلي ثبتت
-        return True
+    if not ACCT2 and k in (p.get("deny") or {}):           # 🎯 وضع الـ65% بـ A: التركيبة يلي ثبتت (≥10 صفقات) إنها تحت 65% أو خسرانة ← لأ
+        return True                                       # (يلي لسا ما إلها داتا بيفوت فيها عادي — كان A واقف كلياً ناطر الداتا)
     return False
 
 

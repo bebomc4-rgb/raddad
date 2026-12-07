@@ -179,12 +179,14 @@ def decide(rows):
     active = sorted(k for k, v in S.items() if v.get("until", 0) > now)
     # 3) 🎯 وضع الـ65% (طلب صاحب البوت 7/12): A بيفوت بس بالتركيبة (بوت×عملة×فريم×ساعة) يلي ثبتت بالحسابين:
     #    ≥ 10 صفقات آخر 14 يوم، نجاح ≥ 65%، والمجموع رابح (لكل 0.01 لوت). التلميذ برّا (إلو قاعدتو).
-    allow = {}
+    allow, deny = {}, {}
     for k, xs in group([x for x in r14 if x["b"] != "mimic"], skey).items():
         n, w = len(xs), sum(1 for x in xs if x["pl"] > 0)
         net = sum(norm(x) for x in xs)
         if n >= 10 and w / n >= 0.65 and net > 0:
             allow[k] = dict(n=n, wr=round(w / n, 2), net=round(net, 2))
+        elif n >= 10:                                   # ثبت إنها تحت 65% أو خسرانة ← A ما بيفوت فيها
+            deny[k] = dict(n=n, wr=round(w / n, 2), net=round(net, 2))
     old_allow = P.get("allow") or {}
     for k in set(allow) - set(old_allow):
         log.append([int(now), f"🎯 ثبتت ({allow[k]['wr'] * 100:.0f}% من {allow[k]['n']}): {_say_key(k)} ← A صار يفوت فيها"])
@@ -202,7 +204,7 @@ def decide(rows):
             b, h = bh.split("|")
             plan[bh] = m
             hist.append([int(now), b, m, int(h)])
-    out = dict(at=int(now), tf=tf_now, tf_hist=hist[-400:], strikes=S, active=active, log=log[-80:], allow=allow, a_plan=plan,
+    out = dict(at=int(now), tf=tf_now, tf_hist=hist[-400:], strikes=S, active=active, log=log[-80:], allow=allow, deny=deny, a_plan=plan,
                lab_tf={f"{b}|{m}": v for (b, m), v in by_tf.items()},
                lab_var={f"{b}|{vv}": st(xs) for (b, vv), xs in group([x for x in lab if x.get("v") is not None], lambda x: (x["b"], x["v"])).items()},
                lab_best=sorted(([f"{b}|{x0}|{m}|{vv}", st(xs)] for (b, x0, m, vv), xs in
