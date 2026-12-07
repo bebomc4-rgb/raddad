@@ -26,6 +26,7 @@ ACCT2 = os.environ.get("KO_ACCT") == "2"
 DK = r"Z:\opt\raddad\data\kobot"
 SRC = [os.path.join(DK, "manual_learn.json"), os.path.join(DK, "acct2", "manual_learn.json")]
 OWN = os.path.join(DK, "acct2" if ACCT2 else "", "mimic_learn.json")
+OWN_ALL = [os.path.join(DK, "mimic_learn.json"), os.path.join(DK, "acct2", "mimic_learn.json")]   # أغلاطو بالحسابين
 MAGIC0 = 90400
 DEMO_ONLY = True
 FILLS = (mt5.ORDER_FILLING_FOK, mt5.ORDER_FILLING_IOC, mt5.ORDER_FILLING_RETURN)
@@ -105,6 +106,9 @@ def model(sym):
     S = []
     for p in SRC:
         S += [dict(x, src="إنت") for x in rj(p, {}).get("t", []) if x.get("f")]
+    O = []                                                               # 🧑‍🎓 صفقاتو هوي (الحسابين): من أغلاطو كمان
+    for p in OWN_ALL:
+        O += [x for x in rj(p, {}).get("t", []) if x.get("f") and x.get("lot")]
     out = {}
     for s in {x["sym"] for x in S}:
         A = [x for x in S if x["sym"] == s]
@@ -128,16 +132,20 @@ def model(sym):
             b["n"] += 1
             b["w"] += x["pl"] > 0
             b["net"] += mv(x["pl"], x)                                    # بالسعر (مشان اللوتات المختلفة)
-            if x["src"] == "أنا":
-                b["own"] += 1
-                b["own_net"] += mv(x["pl"], x)
+        for x in O:                                                       # أغلاطو وصحّو هوي بنفس الحالة
+            if x.get("sym") != s:
+                continue
+            b = B.setdefault(key(x["buy"], x["f"]), dict(n=0, w=0, net=0.0, own=0, own_net=0.0))
+            b["own"] += 1
+            b["own_l"] = b.get("own_l", 0) + (x["pl"] < 0)
+            b["own_net"] += mv(x["pl"], x)
         good, bad = set(), set()
         for k, b in B.items():
-            wr, avg = b["w"] / b["n"], b["net"] / b["n"]
-            if b["n"] >= 4 and (wr < 0.5 or avg < 0):
-                bad.add(k)
+            wr, avg = (b["w"] / b["n"], b["net"] / b["n"]) if b["n"] else (0.0, 0.0)
+            if (b["n"] >= 4 and (wr < 0.5 or avg < 0)) or (b.get("own_l", 0) >= 3 and b["own_net"] < 0):
+                bad.add(k)                                             # ⛔ غلطك، أو غلطتو هوي 3 مرات ومجموعها خسران
             elif b["n"] >= 4 and wr >= 0.65 and avg > 0:
-                good.add(k)
+                good.add(k)                                            # ✅ بس يلي صح عندك وما غلط فيه هوي
         out[s] = dict(tp=tp, sl=max(sl, tp * 1.2), T=T, good=good, bad=bad, B=B, n=len(A))
     _M["m"] = out
     return out.get(sym)

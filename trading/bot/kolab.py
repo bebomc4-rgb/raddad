@@ -66,6 +66,8 @@ def tf(bot, ts=None, acct2=None):
 
 def blocked(bot, sym, ts=None):
     """⛔ بالحسابين: الحالة (بوت × عملة × فريم × ساعة دمشق) غلطت 3 مرات ← ممنوعة لحد ما يخلص وقت المنع (promote.py)."""
+    if bot == "mimic":                                    # التلميذ: الغلطة = الحالة يلي فات فيها (mimic_bot.model)، مو الساعة
+        return False
     p = promote()
     ts = time.time() if ts is None else ts
     h = int(((ts + 3 * 3600) % 86400) // 3600)

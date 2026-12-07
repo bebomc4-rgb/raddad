@@ -115,6 +115,8 @@ def _say_key(k):
 def strikes(rows, old, now, log):
     """⛔ الحالات يلي غلطت 3 مرات ← ممنوعة بالحسابين. old/new = {مفتاح: {n, until, since, nl, nw, at}}."""
     out = {}
+    rows = [x for x in rows if x["b"] != "mimic"]           # التلميذ بيتعلّم من غلطاتو بالحالة (mimic_bot)، مو بالساعة
+    old = {k: v for k, v in old.items() if not k.startswith("mimic|")}
     g = group(rows, skey)
     for k in set(g) | set(old):
         xs = sorted(g.get(k, []), key=lambda x: x["ct"])
