@@ -31,15 +31,38 @@ LAB2_T0 = 1796616000
 LAB_AT_ONCE = 4                                        # 🔬 المختبر: 8 استراتيجيات بنفس الوقت بالدور كل 3 ساعات (35 سوا كانو تقال عالسيرفر)
 
 
+def lab_level():
+    """🧯 درجة تخفيف المختبر (اللوحة بتكتبها من ذاكرة/حمل السيرفر): 0 عادي … 3 المختبر واقف. بتأثّر على B بس."""
+    if not ACCT2:
+        return 0
+    if time.time() - _LV[0] > 20:
+        _LV[0] = time.time()
+        try:
+            _LV[1] = int(_j(os.path.join(DK, "lab_level.json"), {}).get("level") or 0)
+        except Exception:
+            pass
+    return _LV[1]
+
+
+_LV = [0.0, 0]
+
+
+def lab_syms():
+    return LAB_SYMS[: {0: 6, 1: 3, 2: 1}.get(lab_level(), 0)]
+
+
 def lab_on(keys, ts=None):
     """الاستراتيجيات الشغّالة بالمختبر هلق: الكسر ودونشيان دايماً + 8 بالدور (كل 3 ساعات المجموعة يلي بعدها)."""
     ts = time.time() if ts is None else ts
+    per = {0: LAB_AT_ONCE, 1: 2, 2: 1}.get(lab_level(), 0)
+    if per == 0:                                          # 🧯 درجة 3: المختبر واقف، بس الكسر ودونشيان
+        return [k for k in keys if k in ("straddle", "donch")]
     ks = sorted(k for k in keys if k not in ("straddle", "donch"))
     if not ks:
         return [k for k in keys if k in ("straddle", "donch")]
-    n = max(1, (len(ks) + LAB_AT_ONCE - 1) // LAB_AT_ONCE)
+    n = max(1, (len(ks) + per - 1) // per)
     i = int(ts // VSLOT) % n
-    return [k for k in keys if k in ("straddle", "donch")] + ks[i * LAB_AT_ONCE:(i + 1) * LAB_AT_ONCE]                                   # 7/12/2026 04:00 UTC: بداية النسخ (قبلها كلشي «الأصلي»)
+    return [k for k in keys if k in ("straddle", "donch")] + ks[i * per:(i + 1) * per]                                   # 7/12/2026 04:00 UTC: بداية النسخ (قبلها كلشي «الأصلي»)
 
 
 def variant(bot, ts=None, acct2=None):
@@ -98,6 +121,8 @@ def tf(bot, ts=None, acct2=None):
 
 def blocked(bot, sym, ts=None):
     """⛔ بالحسابين: الحالة (بوت × عملة × فريم × ساعة دمشق) غلطت 3 مرات ← ممنوعة لحد ما يخلص وقت المنع (promote.py)."""
+    if ACCT2 and bot in ("hunter", "news", "mimic") and lab_level() >= 3:   # 🧯 السيرفر تعبان: بوتات B الزيادة ما بتفتح جديد (A ما بينلمس)
+        return True
     if bot == "mimic":                                    # التلميذ: الغلطة = الحالة يلي فات فيها (mimic_bot.model)، مو الساعة
         return False
     p = promote()

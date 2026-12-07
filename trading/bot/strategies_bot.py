@@ -167,7 +167,7 @@ def get_mode():
 
 def allowed_symbols(key, syms, mode=None, res=None, ad=None):
     if LAB2:                                                          # 🔬 المختبر: كل استراتيجية على أشهر الرموز
-        return set(syms) & set(kolab.LAB_SYMS), "all"
+        return set(syms) & set(kolab.lab_syms()) | ({"XAUUSD"} & set(syms) if key in ("straddle", "donch") else set()), "all"
     if SB_B:                                                          # نسخة ب: بس الكسر على الرمز يلي انعطى
         return (set(syms) if key == "straddle" else set()), "all"
     al, m = _allowed(key, syms, mode, res, ad)

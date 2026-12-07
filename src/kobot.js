@@ -70,7 +70,7 @@ export function kobotStatus() {
     stage: read('stage.txt') || 'لسا ما بلّش التركيب',
     off: fs.existsSync(path.join(D, 'off')),
     ...diagCached(),
-    login, alive: read('alive.txt'), memMB: memNow(), memAnonMB: memAnon(), memMaxMB: 3000, memHighMB: 2700, ram: ramInfo(), cpu: cpuInfo(), sysMem: (() => { try { const t = fs.readFileSync('/proc/meminfo', 'utf8'); const g = k => Math.round(Number((new RegExp('^' + k + ':\\s+(\\d+)', 'm').exec(t) || [])[1] || 0) / 1024); return { total: g('MemTotal'), avail: g('MemAvailable'), swap: g('SwapTotal'), swapFree: g('SwapFree') }; } catch { return null; } })(),
+    login, alive: read('alive.txt'), memMB: memNow(), memAnonMB: memAnon(), memMaxMB: 3000, memHighMB: 2700, ram: ramInfo(), cpu: cpuInfo(), labLevel: (() => { try { return JSON.parse(fs.readFileSync(LABLV, 'utf8')); } catch { return null; } })(), sysMem: (() => { try { const t = fs.readFileSync('/proc/meminfo', 'utf8'); const g = k => Math.round(Number((new RegExp('^' + k + ':\\s+(\\d+)', 'm').exec(t) || [])[1] || 0) / 1024); return { total: g('MemTotal'), avail: g('MemAvailable'), swap: g('SwapTotal'), swapFree: g('SwapFree') }; } catch { return null; } })(),
     copy: (() => { try { const c = JSON.parse(fs.readFileSync(path.join(D, 'copy1.json'), 'utf8')); return { login: c.login, server: c.server, on: c.on !== false, mode: c.mode || 'bots' }; } catch { return null; } })(),
     copyLive: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'copy_live.json'), 'utf8')); } catch { return null; } })(), acct2Mode: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'acct2', 'override.json'), 'utf8')).mode; } catch { return 'same'; } })(), copyJournal: (() => { try { return JSON.parse(fs.readFileSync(path.join(D, 'copy_journal.json'), 'utf8')); } catch { return null; } })(), copyLog: tail('copy.log', 10),
     setup: tail('setup.log', 25), run: tail('run.log', 40), offWhy: read('off'),
@@ -284,6 +284,28 @@ async function watch() {
   }
 }
 if (fs.existsSync(D)) setInterval(() => { watch().catch(e => console.error('[kobot-alert]', e.message)); }, 20e3).unref?.();
+
+// 🧯 تخفيف المختبر (B) لحالو إذا السيرفر قرّب يوقع أو يعلق — حساب A ما بينلمس أبداً (طلب صاحب البوت 7/12/2026).
+// lab_level.json: 0 عادي (4 استراتيجيات × 6 رموز) | 1 (2 × 3) | 2 (1 × الدهب) | 3 المختبر واقف + بوتات B الزيادة ما بتفتح جديد.
+// بيطلع درجة فوراً إذا الذاكرة المتاحة < 450 ميغا أو الحمل (5 د) > 3 × عدد المعالجات، وبينزل درجة إذا ضل مرتاح (> 1200 ميغا وحمل < 2×) 15 دقيقة.
+const LABLV = path.join(D, 'lab_level.json');
+let labOk = 0;
+function labThrottle() {
+  try {
+    const t = fs.readFileSync('/proc/meminfo', 'utf8');
+    const avail = Math.round(Number((/^MemAvailable:\s+(\d+)/m.exec(t) || [])[1] || 0) / 1024);
+    const load5 = Number(fs.readFileSync('/proc/loadavg', 'utf8').split(' ')[1]) || 0;
+    const ncpu = require('os').cpus().length || 1;
+    let cur = { level: 0, log: [] }; try { cur = JSON.parse(fs.readFileSync(LABLV, 'utf8')); } catch {}
+    let lv = cur.level || 0, why = '';
+    if (avail && (avail < 450 || load5 > 3 * ncpu)) { labOk = 0; if (lv < 3) { lv++; why = `⬆️ خففت المختبر لدرجة ${lv} (الذاكرة ${avail} ميغا، الحمل ${load5})`; } }
+    else if (avail > 1200 && load5 < 2 * ncpu) { labOk += 1; if (lv > 0 && labOk >= 30) { lv--; labOk = 0; why = `⬇️ السيرفر مرتاح ← المختبر رجع لدرجة ${lv}`; } }
+    else labOk = 0;
+    const log = (cur.log || []).slice(-30); if (why) log.push([Math.floor(Date.now() / 1000), why]);
+    fs.writeFileSync(LABLV, JSON.stringify({ level: lv, avail, load5, at: Math.floor(Date.now() / 1000), log }));
+  } catch (e) { console.error('[kobot-lab]', e.message); }
+}
+if (fs.existsSync(D)) setInterval(labThrottle, 30e3).unref?.();
 
 
 // 📋 حساب النسخ: بيتخزّن عالسيرفر بس (مو بالريبو). on:false ← بيوقف النسخ وMT5 تبعو
