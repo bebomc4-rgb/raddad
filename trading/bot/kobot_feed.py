@@ -1347,6 +1347,8 @@ def guard_profit(ps):
                         continue
         except Exception as e:
             print("cut:", repr(e)[:120], flush=True)
+        if who(p.magic) == "اختراعك":                            # اختراعك بيدير ربحو لحالو (تعادل من 30% من الهدف) — التعادل من أول سبريد كان يسكّرو عالسنتات
+            continue
         want = None
         if pk >= max(sp, 8 * info.point, PG_BE * r0):
             want = p.price_open + d * max(2 * info.point, 0.2 * sp)   # 🛡 أول ما تربح (حركة ≥ سبريد): الستوب فوق الدخول بشعرة ← ما بتتسكّر سالب

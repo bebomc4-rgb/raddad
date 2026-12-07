@@ -25,7 +25,9 @@ ACCT2 = os.environ.get("KO_ACCT") == "2"
 MAGIC0 = 90500
 DEMO_ONLY = True
 N = 20                    # شمعات المتوسط
-TP_FRAC = 0.6             # الهدف = 60% من عرض القناة
+TP_FRAC = 0.9             # الهدف قرب الخط التاني (7/12: كان 60% والقفل السريع خلّا الربح سنتات والخسارة دولارين)
+DIP = 0.25                # الأمر أبعد من الخط بـ 0.25×ATR: بيتفعّل بس عالنزلة/الطلعة الحقيقية وبسعر أحسن
+SL_ATR = 1.2              # الستوب ورا الأمر بـ 1.2×ATR (كان 0.6 ← الضجيج كان يضربو)
 MAX_AGE = 15 * 60         # أطول مدة للصفقة
 LOOP = 0.25
 REFRESH = 2.0             # كل قديش منلحّق الأوامر بالخطين
@@ -76,7 +78,9 @@ def levels(s):
     e = ema(c, 50)
     slope = (e[-1] - e[-6]) / max(atr, 1e-9)                 # ميل EMA50 بآخر 5 شمعات، بوحدات ATR
     trend = 1 if slope > 0.6 else -1 if slope < -0.6 else 0
-    return dict(mh=mh, ml=ml, atr=atr, trend=trend, slope=round(slope, 2))
+    push = (float(c[-1]) - float(c[-4])) / max(atr, 1e-9)         # دفعة آخر 3 شمعات (بوحدات ATR)
+    return dict(mh=mh, ml=ml, atr=atr, trend=trend, slope=round(slope, 2), push=round(push, 2),
+                below=float(c[-1]) < ml, above=float(c[-1]) > mh)
 
 
 def fill_send(req):
@@ -115,7 +119,7 @@ def close_pos(p, why):
     return r is not None and r.retcode == mt5.TRADE_RETCODE_DONE
 
 
-def manage(p, info, tk, st):
+def manage(p, info, tk, st, tp_d=None):
     """حماية سريعة (كل ربع ثانية): تعادل من أول ربح، بعدها قفل نص أعلى ربح، والمدة."""
     d = 1 if p.type == 0 else -1
     px = tk.bid if d > 0 else tk.ask
@@ -129,10 +133,11 @@ def manage(p, info, tk, st):
             log(f"⏱ {p.symbol}: طوّلت 15 د — سكّرت {p.profit:+.2f}$")
         return
     want = None
-    if pk >= max(sp, 5 * info.point):
-        want = p.price_open + d * max(2 * info.point, 0.2 * sp)       # 🛡 ما بتتسكّر سالب
-    if pk >= 3 * sp:
-        want = p.price_open + d * max(2 * info.point, 0.5 * pk)       # 🪜 نص أعلى ربح
+    tp_d = tp_d or abs((p.tp or p.price_open) - p.price_open) or 10 * sp
+    if pk >= max(0.3 * tp_d, 2 * sp):
+        want = p.price_open + d * max(2 * info.point, 0.3 * sp)       # 🛡 من 30% من الهدف: ما بتتسكّر سالب (كان من أول سبريد ← سكّر عالسنتات)
+    if pk >= 0.6 * tp_d:
+        want = p.price_open + d * max(2 * info.point, 0.5 * pk)       # 🪜 من 60% من الهدف: نص أعلى ربح
     if want is None:
         return
     gap = max((getattr(info, "trade_stops_level", 0) or 0) * info.point, 3 * info.point)
@@ -211,13 +216,15 @@ def main():
                         said["w" + s] = time.time()
                         log(f"⏸ {s}: {why} — ما حطيت أوامر")
                     continue
-                sl_d = max(0.6 * atr, 2 * sp)
+                sl_d = max(SL_ATR * atr, 3 * sp)
                 minD = ((getattr(info, "trade_stops_level", 0) or 0) + 3) * info.point
                 plan = {}
-                if L["trend"] >= 0 and tk.ask > ml + minD:
-                    plan[mt5.ORDER_TYPE_BUY_LIMIT] = (ml, 1)
-                if L["trend"] <= 0 and tk.bid < mh - minD:
-                    plan[mt5.ORDER_TYPE_SELL_LIMIT] = (mh, -1)
+                bl, sl_lvl = ml - DIP * atr, mh + DIP * atr
+                # ذكي: ما منشتري والسعر عم يكسر لتحت بقوة (مسكّر تحت الخط أو دفعة > 1 ATR لتحت)، والعكس للبيع
+                if L["trend"] >= 0 and not L["below"] and L["push"] > -1.0 and tk.ask > bl + minD:
+                    plan[mt5.ORDER_TYPE_BUY_LIMIT] = (bl, 1)
+                if L["trend"] <= 0 and not L["above"] and L["push"] < 1.0 and tk.bid < sl_lvl - minD:
+                    plan[mt5.ORDER_TYPE_SELL_LIMIT] = (sl_lvl, -1)
                 have = {o.type: o for o in orders}
                 for o in orders:
                     if o.type not in plan:
@@ -225,7 +232,7 @@ def main():
                 for typ, (px, d) in plan.items():
                     px_ = round(px, info.digits)
                     sl_ = round(px - d * sl_d, info.digits)
-                    tp_ = round(px + d * TP_FRAC * width, info.digits)
+                    tp_ = round((ml + (1 - TP_FRAC) * width) if d < 0 else (mh - (1 - TP_FRAC) * width), info.digits)
                     o = have.get(typ)
                     if o is None:
                         vol = lot_for(s, px, sl_d, c)
