@@ -1304,7 +1304,7 @@ _FAST = [0.0]
 # عالدخول + سبريد (ما بتتسكّر سالب). من 40% من الستوب ← بيقفل 50% من أعلى حركة، من 80% ← 65%، من 150% ← 75%.
 # بس بيطلّع الستوب لقدّام (ما بيرجّعو)، وبيشتغل فوق إدارة كل بوت (يلي أحسن بيمشي).
 _PG = {}
-PG_BE, PG_LOCKS = 0.20, ((1.5, 0.75), (0.8, 0.65), (0.4, 0.50))
+PG_BE, PG_LOCKS = 0.08, ((1.5, 0.75), (0.8, 0.65), (0.4, 0.50))   # 7/12: التعادل من حركة قد السبريد (كان 3× سبريد أو 20% من الستوب ← صفقة +2.34$ رجعت ‎-13.86$)
 
 
 def guard_profit(ps):
@@ -1348,15 +1348,15 @@ def guard_profit(ps):
         except Exception as e:
             print("cut:", repr(e)[:120], flush=True)
         want = None
-        if pk >= max(3 * sp, PG_BE * r0):
-            want = p.price_open + d * sp                         # 🛡 تعادل + سبريد
+        if pk >= max(sp, 8 * info.point, PG_BE * r0):
+            want = p.price_open + d * max(2 * info.point, 0.2 * sp)   # 🛡 أول ما تربح (حركة ≥ سبريد): الستوب فوق الدخول بشعرة ← ما بتتسكّر سالب
         for x, k in PG_LOCKS:
             if pk >= x * r0:
                 want = p.price_open + d * max(sp, k * pk)        # 🪜 قفل جزء من أعلى حركة
                 break
         if want is None:
             continue
-        gap = max((getattr(info, "trade_stops_level", 0) or 0) * info.point, sp)
+        gap = max((getattr(info, "trade_stops_level", 0) or 0) * info.point, 3 * info.point)   # أقرب مسافة بيقبلها الوسيط (كانت سبريد كامل)
         if (px - want) * d < gap:
             want = px - d * gap
         want = round(want, info.digits)
