@@ -69,7 +69,7 @@ export function kobotStatus() {
   try { const c = JSON.parse(fs.readFileSync(path.join(D, 'login.json'), 'utf8')); login = { login: c.login, server: c.server }; } catch {}
   return {
     stage: read('stage.txt') || 'لسا ما بلّش التركيب',
-    off: fs.existsSync(path.join(D, 'off')),
+    off: fs.existsSync(path.join(D, 'off')), off2: fs.existsSync(path.join(D, 'acct2', 'off')),
     ...diagCached(),
     login, alive: read('alive.txt'), memMB: memNow(), memAnonMB: memAnon(), memMaxMB: 3000, memHighMB: 2700, ram: ramInfo(), cpu: cpuInfo(), labLevel: (() => { try { return JSON.parse(fs.readFileSync(LABLV, 'utf8')); } catch { return null; } })(), sysMem: (() => { try { const t = fs.readFileSync('/proc/meminfo', 'utf8'); const g = k => Math.round(Number((new RegExp('^' + k + ':\\s+(\\d+)', 'm').exec(t) || [])[1] || 0) / 1024); return { total: g('MemTotal'), avail: g('MemAvailable'), swap: g('SwapTotal'), swapFree: g('SwapFree') }; } catch { return null; } })(),
     copy: (() => { try { const c = JSON.parse(fs.readFileSync(path.join(D, 'copy1.json'), 'utf8')); return { login: c.login, server: c.server, on: c.on !== false, mode: c.mode || 'bots' }; } catch { return null; } })(),
@@ -107,8 +107,9 @@ router.post('/api/kobot/restart-mt5', ctx => {
 router.post('/api/kobot/power', ctx => {
   sup(ctx);
   const on = !!ctx.body.on;
-  fs.mkdirSync(D, { recursive: true });
-  if (on) { try { fs.unlinkSync(path.join(D, 'off')); } catch {} } else fs.writeFileSync(path.join(D, 'off'), String(Date.now()));
+  const DD = Number(ctx.body.acct) === 2 ? path.join(D, 'acct2') : D;   // 8/12: كل حساب لحالو
+  fs.mkdirSync(DD, { recursive: true });
+  if (on) { try { fs.unlinkSync(path.join(DD, 'off')); } catch {} } else fs.writeFileSync(path.join(DD, 'off'), String(Date.now()));
   // ما في kick: run-bots.sh بيقرا off كل ثانيتين وبيوقّف/بيشغّل البوتات بلا ما يعيد تشغيل MT5
   return { ok: true, on };
 });

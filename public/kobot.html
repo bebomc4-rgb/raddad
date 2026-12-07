@@ -422,8 +422,8 @@ async function setBots(nb) {
   try { const r = await api('/api/kobot/bots', { ...nb, acct: ACC }); bots = r.bots; paintBots(); say('✅ انحفظ. بيتطبّق خلال ثواني.', true); fastN = 6; }
   catch (e) { say(e.message); }
 }
-$('allOn').onclick = () => api('/api/kobot/power', { on: true }).then(() => setBots(Object.fromEntries(Object.keys(BOT).map(k => [k, 1])))).catch(e => say(e.message));
-$('allOff').onclick = () => api('/api/kobot/power', { on: false }).then(() => { say('⏸ وقّفت البوتات وعم الغي أوامرهن المعلّقة.', true); fastN = 6; load(); }).catch(e => say(e.message));
+$('allOn').onclick = () => api('/api/kobot/power', { on: true, acct: ACC }).then(() => setBots(Object.fromEntries(Object.keys(BOT).map(k => [k, 1])))).catch(e => say(e.message));
+$('allOff').onclick = () => api('/api/kobot/power', { on: false, acct: ACC }).then(() => { say(`⏸ وقّفت بوتات ${ACC === 2 ? 'الحساب التاني' : 'الحساب الأساسي'} بس، وعم الغي أوامرهن المعلّقة.`, true); fastN = 6; load(); }).catch(e => say(e.message));
 
 // 🧪 المختبر: B بيجرّب كل بوت على كل الفريمات، وA بياخد الأحسن وبيتجنّب الخسران (promote.py ← live.lab)
 const TFN = { 1: 'دقيقة', 5: '5 د', 15: 'ربع ساعة', 30: 'نص ساعة', 60: 'ساعة' };
@@ -456,7 +456,7 @@ function tfCard(k, w) {                     // الفريم هلق لهالبو�
 }
 
 function paintBots() {
-  const L = S?.live || {}, by = L.by_bot || {}, c = L.cfg || {}, pos = L.pos || [], off = S?.off;
+  const L = S?.live || {}, by = L.by_bot || {}, c = L.cfg || {}, pos = L.pos || [], off = ACC === 2 ? S?.off2 : S?.off;
   const info = {
     A: c.A ? `${(c.A.syms || []).join('، ') || 'ولا عملة'}<br>لوت ${c.A.lot} • أقصى خسارة ${c.A.max_loss}$` : '',
     B: c.B ? `${c.B.sym || 'ولا عملة'}<br>لوت ${c.B.lot} • أقصى خسارة ${c.B.max_loss}$` : '',
@@ -474,7 +474,7 @@ function paintBots() {
       <div class="sub" style="margin-top:6px">⏱ الفريم: <b>${tfCard('donch', 'دونشيان')}</b><br>XAUUSD، USDCHF، EURJPY، AUDUSD<br>لوت 0.01 • أقصى خسارة 40$ (الدهب)</div></div>`; })() + (manual != null ? `<div class="bot"><h3>✋ يدوي (إنت)</h3><div class="pl ${cls(manual)}">${money(manual)}</div><div class="sub">اليوم • ${pos.filter(p => p.who === 'يدوي').length} مفتوحة</div><div class="sub" style="margin-top:6px">⏱ الفريم: <b>${tfOf('يدوي')}</b></div></div>` : '');
   $('bots').querySelectorAll('[data-b]').forEach(b => b.onclick = () => {
     const k = b.dataset.b;
-    if (S?.off) return api('/api/kobot/power', { on: true }).then(() => setBots({ ...Object.fromEntries(Object.keys(BOT).map(x => [x, 0])), [k]: 1 }));
+    if (ACC === 2 ? S?.off2 : S?.off) return api('/api/kobot/power', { on: true, acct: ACC }).then(() => setBots({ ...Object.fromEntries(Object.keys(BOT).map(x => [x, 0])), [k]: 1 }));
     setBots({ ...bots, [k]: bots[k] ? 0 : 1 });
   });
 }
@@ -492,7 +492,7 @@ function paint() {
   const ageF = lastFast[ACC] ? (Date.now() - lastFast[ACC]) / 1000 : 1e9;   // 📡 المباشر (fast.json كل ربع ثانية)
   const age = Math.min(L.at ? (Date.now() - new Date(L.at)) / 1000 : 1e9, ageF);
   bots = ACC === 2 ? (s.bots2 || s.bots) : s.bots;                   // 🧪 كل حساب مفاتيحو لحالو
-  $('state').textContent = (ACC === 2 ? '🅱️ الحساب التاني — ' : '') + (s.off ? '⏸ البوتات واقفة (MT5 واللوحة شغّالين)' : age < 30 ? '🟢 شغّال' : '🟡 ' + (ACC === 2 ? 'لوحة الحساب التاني عم تشتغل...' : s.stage)) + (L.login ? ' — حساب ' + L.login + ' على ' + L.server + (L.leverage ? ' • رافعة 1:' + L.leverage : '') + (L.demo === false ? ' • ⚠️ حقيقي' : L.demo ? ' • ديمو' : '') : '');
+  $('state').textContent = (ACC === 2 ? '🅱️ الحساب التاني — ' : '') + ((ACC === 2 ? s.off2 : s.off) ? '⏸ البوتات واقفة (MT5 واللوحة شغّالين)' : age < 30 ? '🟢 شغّال' : '🟡 ' + (ACC === 2 ? 'لوحة الحساب التاني عم تشتغل...' : s.stage)) + (L.login ? ' — حساب ' + L.login + ' على ' + L.server + (L.leverage ? ' • رافعة 1:' + L.leverage : '') + (L.demo === false ? ' • ⚠️ حقيقي' : L.demo ? ' • ديمو' : '') : '');
   $('conn').textContent = L.connected ? '✅ متصل بالوسيط' : '❌ مو متصل'; $('conn').className = 'tag ' + (L.connected ? 'ok' : 'bad');
   $('ea').textContent = L.ea ? '⚡ EA ' + (L.ea_ver || '') + ' + حارس الربح 🔒' : L.guard ? '🔒 حارس الربح شغّال (كل 50ms)' : '🐢 حارس الربح مو شغّال'; $('ea').className = 'tag ' + (L.ea || L.guard ? 'ok' : 'bad');
   $('ping').textContent = '⚡ ' + (L.ping_ms != null ? L.ping_ms + ' ms' : '—');

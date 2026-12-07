@@ -63,7 +63,8 @@ stop() { local g="${PG[$1]:-}"; [ -n "$g" ] || return 0
     *) printf '{"do":"cancel_orders","bot":"%s","by":"stop"}' "$1" > "$L/cmd_stop_$1.json";; esac; }   # أوامرو المعلّقة بتنلغى
 want() { [ -f "$L/off" ] && return 1; [ -f "$L/bots.json" ] || return 0; ! grep -Eq "\"$1\": *0" "$L/bots.json"; }
 # 🧪 الحساب التاني (المختبر) إلو مفاتيحو لحالو: acct2/bots.json (إذا مو موجود: متل الأساسي)
-want2() { [ -f "$L/off" ] && return 1; local f="$L/acct2/bots.json"; [ -f "$f" ] || f="$L/bots.json"; [ -f "$f" ] || return 0; ! grep -Eq "\"$1\": *0" "$f"; }
+# 8/12: كل حساب إلو «شغّل/وقّف الكل» لحالو: الأساسي $L/off، التاني $L/acct2/off (كان واحد للتنين ← شغّل A اشتغل B ووقع السيرفر)
+want2() { [ -f "$L/acct2/off" ] && return 1; local f="$L/acct2/bots.json"; [ -f "$f" ] || f="$L/bots.json"; [ -f "$f" ] || return 0; ! grep -Eq "\"$1\": *0" "$f"; }
 declare -A PG=() ARGS=() LOGF=() LAST=() TWO=() ST=()
 # ⏱ بوت واحد بيبلّش كل دورة (2 ث): إذا كلهن بلّشوا سوا (بعد تحديث) الرام بتطلع فوق الحد وMT5 التاني بيعلق دقايق
 SN=0
