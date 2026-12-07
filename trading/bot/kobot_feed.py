@@ -665,8 +665,10 @@ def week():
             if d.entry not in (1, 3) or d.type not in (0, 1):
                 continue
             k = datetime.fromtimestamp(d.time - srv_off() + DAM, timezone.utc).strftime("%Y-%m-%d")   # وقت السيرفر ← UTC ← دمشق
-            row = days.setdefault(k, {})
             w = who(opener(d))
+            if w == "يدوي":                              # 🙈 اليدوي منسي من الأرقام (طلب صاحب البوت 7/12/2026)
+                continue
+            row = days.setdefault(k, {})
             row[w] = round(row.get(w, 0.0) + d.profit + d.commission + d.swap, 2)
             row["n"] = row.get("n", 0) + 1
         WEEK[1] = [dict(day=k, **v) for k, v in sorted(days.items(), reverse=True)[:7]]
@@ -675,7 +677,8 @@ def week():
             if d.entry not in (1, 3) or d.type not in (0, 1):
                 continue
             pl = d.profit + d.commission + d.swap
-            sym_add(sy, d.symbol, who(opener(d)), pl)
+            if who(opener(d)) != "يدوي":
+                sym_add(sy, d.symbol, who(opener(d)), pl)
         SYMW[1] = sym_fin(sy)
     except Exception:
         pass
@@ -1212,7 +1215,7 @@ def fast_write():
     ps = mt5.positions_get()
     if a is None or ps is None:
         return
-    wjson(FASTF, dict(at=datetime.now(timezone.utc).isoformat(), balance=a.balance, equity=a.equity, profit=round(a.profit, 2),
+    wjson(FASTF, dict(at=datetime.now(timezone.utc).isoformat(), balance=a.balance, equity=a.equity, profit=round(sum(p.profit + p.swap for p in ps if who(p.magic) != "يدوي"), 2), profit_all=round(a.profit, 2),
                       margin=a.margin, free=a.margin_free,
                       pos=[dict(t=p.ticket, sym=p.symbol, who=who(p.magic), side="شراء" if p.type == 0 else "بيع", lot=p.volume,
                                 open=p.price_open, cur=p.price_current, sl=p.sl, tp=p.tp, pl=round(p.profit + p.swap, 2),
@@ -1432,12 +1435,15 @@ def pnl_sums():
     now = time.time()
     rows = []                                      # (وقت UTC، ربح)
     if no_history():
-        rows = [(datetime.fromisoformat(x["close_t"]).timestamp(), x["pl"]) for x in (_SH["list"] or [])]
+        rows = [(datetime.fromisoformat(x["close_t"]).timestamp(), x["pl"]) for x in (_SH["list"] or []) if x.get("who") != "يدوي"]
     else:
         try:
             off = srv_off()
             ds = mt5.history_deals_get(datetime.fromtimestamp(now - 31 * 86400, timezone.utc), datetime.fromtimestamp(now + off + 120, timezone.utc)) or []
-            rows = [(d.time - off, d.profit + d.commission + d.swap) for d in ds if d.entry in (1, 3) and d.type in (0, 1)]
+            for d in ds:
+                if d.entry == 0:
+                    _PM[d.position_id] = d.magic
+            rows = [(d.time - off, d.profit + d.commission + d.swap) for d in ds if d.entry in (1, 3) and d.type in (0, 1) and who(opener(d)) != "يدوي"]
         except Exception:
             rows = []
     dam0 = (int(now) + DAM) // 86400 * 86400 - DAM
@@ -1582,6 +1588,8 @@ def main():
             if SH_:                                      # 👥 الأسبوع وكل عملة من سجل الظل
                 days, sy = {}, {}
                 for x in shadow_since(time.time() - 8 * 86400):
+                    if x.get("who") == "يدوي":
+                        continue
                     k = datetime.fromtimestamp(datetime.fromisoformat(x["close_t"]).timestamp() + DAM, timezone.utc).strftime("%Y-%m-%d")
                     row = days.setdefault(k, {})
                     row[x["who"]] = round(row.get(x["who"], 0.0) + x["pl"], 2)
@@ -1595,17 +1603,26 @@ def main():
                 if cap_ is not None and first_day(a.login):
                     tpl = round(a.balance - cap_, 2)
             v_risk = safe_guard(a, tpl); mark("risk")
+            # 🙈 اليدوي منسي من كل الأرقام (طلب صاحب البوت 7/12/2026): اليوم والأسبوع والسجل والعائم للبوتات بس.
+            # الصفقات اليدوية المفتوحة بتضل بقائمة «المفتوحة» لتقدر تسكّرها، والتلميذ بيضل يتعلّم منها (manual_learn.json).
+            # حارس حد اليوم (safe_guard فوق) بيضل على الحساب كلو، للأمان.
+            tpl_all = tpl
+            hist = [h for h in hist if h["who"] != "يدوي"]
+            by_bot.pop("يدوي", None)
+            tpl = round(sum(h["pl"] for h in hist), 2)
+            fl_bots = round(sum(p["pl"] for p in pos if p.get("who") != "يدوي"), 2)
             v_dep = deposits(); mark("dep")
             v_jr = safe_journal(mt5.positions_get() or []); mark("journal")
             if SH_ and not [j for j in v_jr if not j.get("err")]:
                 v_jr = [dict(x) for x in (_SH["list"] or [])[-80:]]       # 👥 سجل الظل للمقارنة
+            v_jr = [j for j in v_jr if j.get("who") != "يدوي"]
             live = dict(at=datetime.now(timezone.utc).isoformat(), login=a.login, server=a.server, leverage=a.leverage, demo=a.trade_mode == 0, currency=a.currency,
-                        balance=a.balance, equity=a.equity, profit=round(a.profit, 2), margin=a.margin, free=a.margin_free,
+                        balance=a.balance, equity=a.equity, profit=fl_bots, profit_all=round(a.profit, 2), today_pl_all=tpl_all, margin=a.margin, free=a.margin_free,
                         connected=bool(ti.connected), trade_allowed=bool(ti.trade_allowed),
                         ping_ms=v_ping, ping_mt5=round((ti.ping_last or 0) / 1000, 1), api_ms=api_ms,
                         pos=pos, orders=ords, today=hist[-60:], today_pl=tpl,
                         today_n=len(hist), news=v_news, cmd=last_cmd, ea=v_ea[0], ea_ver=v_ea[1], guard=v_ea[2], cfg=v_cfg, cfg_at=cfg_at, syms=v_syms,
-                        by_bot=by_bot, by_hand=hand, hand_rules=hand_rules_now(), man=_ML[2], basket=_BK.get("last"), sym_stats=SYMW[1], shadow=bool(SH_), sums=pnl_sums(), week_net=young_net(a), week=v_week, risk=v_risk, deposits=v_dep, journal=v_jr, loop_ms=round((time.time() - t0) * 1000), prof=dict(PROF), hist_dbg=_HD[1])
+                        by_bot=by_bot, by_hand=hand, hand_rules=hand_rules_now(), man=_ML[2], basket=_BK.get("last"), sym_stats=SYMW[1], shadow=bool(SH_), sums=pnl_sums(), week_net=None, week=v_week, risk=v_risk, deposits=v_dep, journal=v_jr, loop_ms=round((time.time() - t0) * 1000), prof=dict(PROF), hist_dbg=_HD[1])
             wjson(LIVE, live)
             try:
                 deadline_check()

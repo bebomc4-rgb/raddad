@@ -486,7 +486,7 @@ function paint() {
 
   paintNews(L, now);
 
-  const W = L.week || [], cols = ['الكسر أ', 'الكسر ب', 'الصياد', 'دونشيان', ...(S.units || []).map(u => u.who), 'يدوي', 'استراتيجية'];
+  const W = L.week || [], cols = ['الكسر أ', 'الكسر ب', 'الصياد', 'دونشيان', ...(S.units || []).map(u => u.who), 'استراتيجية'];
   const used = cols.filter(c => W.some(r => r[c] != null));
   $('week').innerHTML = '<tr><th>اليوم</th>' + used.map(c => `<th>${c}</th>`).join('') + '<th>المجموع</th><th>صفقات</th></tr>' +
     (W.map(r => { const t = used.reduce((a, c) => a + (r[c] || 0), 0);
