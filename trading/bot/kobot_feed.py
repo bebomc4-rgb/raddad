@@ -716,6 +716,21 @@ def day_guard(a, today_pl=None):
         pct = 0.0
     if today_pl is not None:                       # نتيجة اليوم = المسكّر من نص ليل دمشق + العائم (رصيد أول اليوم = الرصيد − المسكّر اليوم)
         st["start"] = round(a.balance - today_pl, 2)
+    e = epoch(a)                                   # 🔄 بداية العدّ اليوم ← الحد بينحسب من رصيدها، وأي وقف قبلها بينلغى
+    dam0 = (int(time.time()) + DAM) // 86400 * 86400 - DAM
+    if e and float(e.get("t", 0)) >= dam0 and e.get("balance") is not None:
+        st["start"] = float(e["balance"])
+        h0 = _iso_ts((st.get("hit") or {}).get("at"))
+        if h0 is not None and h0 < float(e["t"]):
+            st["hit"] = None
+            wjson(DAYF, st)
+            try:
+                with open(OFF, encoding="utf-8") as h:
+                    lim_off = h.read().startswith("limit:")
+                if lim_off:
+                    os.remove(OFF)
+            except Exception:
+                pass
     pl = round(a.equity - st["start"], 2)
     lim = round(st["start"] * pct / 100, 2) if pct > 0 else None
     if lim and pl <= -lim and not st.get("hit"):
