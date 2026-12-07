@@ -641,6 +641,19 @@ def sym_fin(sy):
         r["net"], r["win"], r["loss"] = round(r["net"], 2), round(r["win"], 2), round(r["loss"], 2)
         r["by"] = {k: round(v, 2) for k, v in r["by"].items()}
     return sy
+_PT = {}                           # 📐 رقم الصفقة (position) ← وقت فتحها UTC (لفريم الصفقة)
+
+
+def tf_of(w, ts):
+    """📐 فريم الصفقة (بالدقايق) حسب البوت يلي فتحها ووقت الفتح (kolab: B بالدور، A من المختبر). None = يدوي أو مو معروف."""
+    try:
+        import kolab
+        b = kolab.NAME.get(w)
+        return kolab.tf(b, ts) if b and ts else None
+    except Exception:
+        return None
+
+
 _PM = {}                           # رقم الصفقة (position) ← magic يلي فتحها (إذا سكّرتها إنت بإيدك، الربح بينحسب للبوت يلي فتحها)
 
 
@@ -672,6 +685,7 @@ def week():
         for d in ds:
             if d.entry == 0:
                 _PM[d.position_id] = d.magic
+                _PT[d.position_id] = d.time - srv_off()
         for d in ds:
             if d.entry not in (1, 3) or d.type not in (0, 1):
                 continue
@@ -1245,6 +1259,15 @@ def _iso_ts(s):
         return None
 
 
+def _tf_now():
+    """📐 الفريم يلي كل بوت شغّال عليه هلق بهالحساب (للكروت باللوحة)."""
+    try:
+        import kolab
+        return {b: kolab.tf(b) for b in kolab.DEFAULT}
+    except Exception:
+        return None
+
+
 def epoch(a=None):
     """🔄 بداية العدّ (طلب صاحب البوت 7/12/2026: «صفّر الأرباح وبلّش من الرصيد الحالي، بلا حذف الصفقات القديمة»).
     epoch.json = {t: وقت UTC، balance}. كل الأرقام (اليوم، 7 أيام، السجل، من أول ما انفتح) من هالوقت. إذا مو موجود بينعمل هلق."""
@@ -1289,7 +1312,7 @@ def fast_write():
                       margin=a.margin, free=a.margin_free,
                       pos=[dict(t=p.ticket, sym=p.symbol, who=who(p.magic), side="شراء" if p.type == 0 else "بيع", lot=p.volume,
                                 open=p.price_open, cur=p.price_current, sl=p.sl, tp=p.tp, pl=round(p.profit + p.swap, 2),
-                                since=utc_iso(p.time)) for p in ps]))
+                                since=utc_iso(p.time), tf=tf_of(who(p.magic), p.time - srv_off())) for p in ps]))
 
 
 def migrate():
@@ -1601,9 +1624,10 @@ def main():
             mark("cmd")
             pos = [dict(t=p.ticket, sym=p.symbol, who=who(p.magic), side="شراء" if p.type == 0 else "بيع", lot=p.volume,
                         open=p.price_open, cur=p.price_current, sl=p.sl, tp=p.tp, pl=round(p.profit + p.swap, 2),
-                        since=utc_iso(p.time))
+                        since=utc_iso(p.time), tf=tf_of(who(p.magic), p.time - srv_off()))
                    for p in mt5.positions_get() or []]
-            ords = [dict(t=o.ticket, sym=o.symbol, who=who(o.magic), type=o.type, lot=o.volume_current, price=o.price_open)
+            ords = [dict(t=o.ticket, sym=o.symbol, who=who(o.magic), type=o.type, lot=o.volume_current, price=o.price_open,
+                         tf=tf_of(who(o.magic), o.time_setup - srv_off()))
                     for o in mt5.orders_get() or []]
             mark("pos")
             try:
@@ -1630,12 +1654,13 @@ def main():
             for d in raw or []:
                 if d.entry == 0:
                     _PM[d.position_id] = d.magic
+                    _PT[d.position_id] = d.time - off_
             if not _PM:
                 week()                                   # الخريطة من آخر 8 أيام (صفقات انفتحت قبل اليوم)
             deals = [d for d in (raw or []) if d.entry in (1, 3) and d.type in (0, 1)]
             SH_ = no_history() and not raw
             hist = [dict(t=d.ticket, sym=d.symbol, who=who(opener(d)), lot=d.volume, pl=round(d.profit + d.commission + d.swap, 2),
-                         at=utc_iso(d.time), hand=by_hand(d)) for d in deals]
+                         at=utc_iso(d.time), hand=by_hand(d), tf=tf_of(who(opener(d)), _PT.get(d.position_id, d.time - off_))) for d in deals]
             if SH_:                                      # 👥 من سجل الظل
                 hist = [dict(t=x["pos"], sym=x["sym"], who=x["who"], lot=x["lot"], pl=x["pl"], at=x["close_t"], hand=False) for x in shadow_since(dam0)]
             by_bot, hand = {}, {}
@@ -1693,7 +1718,8 @@ def main():
             v_jr = safe_journal(mt5.positions_get() or []); mark("journal")
             if SH_ and not [j for j in v_jr if not j.get("err")]:
                 v_jr = [dict(x) for x in (_SH["list"] or [])[-80:]]       # 👥 سجل الظل للمقارنة
-            v_jr = [j for j in v_jr if j.get("who") != "يدوي" and (lambda t: t is None or t >= _e0)(_iso_ts(j.get("close_t")))]
+            v_jr = [dict(j, tf=tf_of(j.get("who"), _iso_ts(j.get("open_t")))) for j in v_jr
+                    if j.get("who") != "يدوي" and (lambda t: t is None or t >= _e0)(_iso_ts(j.get("close_t")))]
             v_lab = None
             if not ACCT2:
                 try:
@@ -1707,7 +1733,7 @@ def main():
                         ping_ms=v_ping, ping_mt5=round((ti.ping_last or 0) / 1000, 1), api_ms=api_ms,
                         pos=pos, orders=ords, today=hist[-60:], today_pl=tpl,
                         today_n=len(hist), news=v_news, cmd=last_cmd, ea=v_ea[0], ea_ver=v_ea[1], guard=v_ea[2], cfg=v_cfg, cfg_at=cfg_at, syms=v_syms,
-                        by_bot=by_bot, by_hand=hand, hand_rules=hand_rules_now(), man=_ML[2], basket=_BK.get("last"), sym_stats=SYMW[1], shadow=bool(SH_), sums=pnl_sums(), week_net=None, epoch=epoch(a), lab=v_lab, week=v_week, risk=v_risk, deposits=v_dep, journal=v_jr, loop_ms=round((time.time() - t0) * 1000), prof=dict(PROF), hist_dbg=_HD[1])
+                        by_bot=by_bot, by_hand=hand, hand_rules=hand_rules_now(), man=_ML[2], basket=_BK.get("last"), sym_stats=SYMW[1], shadow=bool(SH_), sums=pnl_sums(), week_net=None, epoch=epoch(a), lab=v_lab, tf_now=_tf_now(), week=v_week, risk=v_risk, deposits=v_dep, journal=v_jr, loop_ms=round((time.time() - t0) * 1000), prof=dict(PROF), hist_dbg=_HD[1])
             wjson(LIVE, live)
             try:
                 deadline_check()
