@@ -360,6 +360,10 @@ const hm = s => s ? new Date(s).toLocaleString('ar-SY', { timeZone: 'Asia/Damasc
 const say = (t, ok, el = 'msg') => { $(el).textContent = t; $(el).className = ok ? 'ok' : 'bad'; };
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ORD = { 2: 'شراء Limit', 3: 'بيع Limit', 4: 'شراء Stop', 5: 'بيع Stop' };
+// ⏱ الفريم يلي بيشتغل عليه كل بوت (من الكود: strategies_bot / hunter_bot / news_trader / mimic_bot)
+const TF = { 'الكسر أ': 'دقيقة M1 (الستوب من حركة 5 د M5)', 'الكسر ب': 'دقيقة M1 (الستوب من حركة 5 د M5)', 'الصياد': 'دقيقة M1 (+ إغلاق اليوم D1)',
+  'دونشيان': 'نص ساعة M30', 'الأخبار': 'دقيقة M1', 'التلميذ': 'دقيقة M1 (مدى آخر 15 شمعة)', 'الشبكة': 'ربع ساعة M15 وساعة H1 للترند، دقيقة M1 للدخول', 'يدوي': 'إنت (بلا فريم ثابت)' };
+const tfOf = w => TF[w] || '—';
 const BOT = { A: { n: '🎣 الكسر أ', w: 'الكسر أ' }, B: { n: '🎣 الكسر ب', w: 'الكسر ب' }, hunter: { n: '🎯 الصياد', w: 'الصياد' } };
 let S = null, bots = { A: 1, B: 1, hunter: 1 }, cfg = null, cfgDirty = false, fastN = 0;
 let ACC = 1; try { ACC = Number(localStorage.getItem('kobotAcct')) === 2 ? 2 : 1; } catch {}
@@ -413,10 +417,10 @@ function paintBots() {
     const on = bots[k] && !off, w = BOT[k].w, pl = by[w] ?? 0, n = pos.filter(p => p.who === w).length;
     return `<div class="bot ${on ? 'is-on' : ''}"><div class="row between"><h3>${BOT[k].n}</h3><button class="sw ${on ? 'is-on' : ''}" data-b="${k}" aria-label="تشغيل/إيقاف"></button></div>
       <div class="pl ${cls(pl)}">${money(pl)}</div><div class="sub">اليوم • ${n} مفتوحة • ${on ? '🟢 شغّال' : '⏸ واقف'}</div>${(L.by_hand || {})[w] ? `<div class="sub">✋ منها ${money(L.by_hand[w])} سكّرتها إنت بإيدك</div>` : ''}${(() => { const hr = (L.hand_rules || {})[k]; if (!hr || !hr.n) return ''; return `<div class="sub">🧠 ${hr.tpR ? `تعلّم منك: بيسكّر عند +${hr.tpR}R (من ${hr.n_good} تسكيرة إلك طلعت صح)` : `عم يتعلّم منك: ${hr.n} تسكيرة (انفحص ${hr.n_judged}، صح ${hr.n_good}) — بدو 3 صح`}</div>`; })()}
-      <div class="sub" style="margin-top:6px">${info[k] || ''}</div></div>`;
+      <div class="sub" style="margin-top:6px">⏱ الفريم: <b>${tfOf(w)}</b>${info[k] ? '<br>' + info[k] : ''}</div></div>`;
   }).join('') + (() => { const dp = by['دونشيان'] ?? 0, dn = pos.filter(p => p.who === 'دونشيان').length, on = bots.A && !off;
       return `<div class="bot ${on ? 'is-on' : ''}"><h3>🚀 دونشيان</h3><div class="pl ${cls(dp)}">${money(dp)}</div><div class="sub">اليوم • ${dn} مفتوحة • ${on ? '🟢 شغّال (مع الكسر أ)' : '⏸ واقف (مع الكسر أ)'}</div>
-      <div class="sub" style="margin-top:6px">XAUUSD، USDCHF، EURJPY، AUDUSD • فريم نص ساعة<br>لوت 0.01 • أقصى خسارة 40$ (الدهب)</div></div>`; })() + (manual != null ? `<div class="bot"><h3>✋ يدوي (إنت)</h3><div class="pl ${cls(manual)}">${money(manual)}</div><div class="sub">اليوم • ${pos.filter(p => p.who === 'يدوي').length} مفتوحة</div></div>` : '');
+      <div class="sub" style="margin-top:6px">⏱ الفريم: <b>${tfOf('دونشيان')}</b><br>XAUUSD، USDCHF، EURJPY، AUDUSD<br>لوت 0.01 • أقصى خسارة 40$ (الدهب)</div></div>`; })() + (manual != null ? `<div class="bot"><h3>✋ يدوي (إنت)</h3><div class="pl ${cls(manual)}">${money(manual)}</div><div class="sub">اليوم • ${pos.filter(p => p.who === 'يدوي').length} مفتوحة</div><div class="sub" style="margin-top:6px">⏱ الفريم: <b>${tfOf('يدوي')}</b></div></div>` : '');
   $('bots').querySelectorAll('[data-b]').forEach(b => b.onclick = () => {
     const k = b.dataset.b;
     if (S?.off) return api('/api/kobot/power', { on: true }).then(() => setBots({ ...Object.fromEntries(Object.keys(BOT).map(x => [x, 0])), [k]: 1 }));
@@ -717,6 +721,7 @@ function paintJr() {
       <div><span>🛡 الستوب</span>${j.sl_open != null ? 'بالأول ' + j.sl_open + '<br>آخر شي ' + j.sl_close + ' • تحرّك ' + j.sl_moves + ' مرة' : '—'}</div>
       <div><span>✋ أمر التسكير</span>${esc(j.by)}${j.cmd_t ? '<br>' + tms(j.cmd_t) : ''}${j.cmd_ms != null ? ' • نفّذ بـ ' + j.cmd_ms + ' ms' : ''}</div>
       <div><span>🔴 تسكّرت فعلياً</span>${tms(j.close_t)}<br>بسعر <b class="n">${j.close_px}</b>${j.slip != null ? ' • انزلاق ' + money(j.slip) : ''}</div>
+      <div><span>📐 الفريم</span>${esc(tfOf(j.who))}</div>
       <div><span>⏱ المدة</span>${sec(j.dur)}</div>${CJ[j.pos] ? `<div><span>📋 بالحساب التاني</span><b class="n ${cls(CJ[j.pos].pl)}">${money(CJ[j.pos].pl)}</b> • لوت ${CJ[j.pos].lot}<br>فتح ${CJ[j.pos].open_px} • سكّر ${CJ[j.pos].close_px}</div>` : ''}
     </div>${j.why ? `<div class="why">⚠️ ${esc(j.why)}</div>` : ''}${j.comment ? `<div class="sub" style="margin-top:4px">ملاحظة الوسيط: ${esc(j.comment)}</div>` : ''}</div>`).join('') || '<div class="card mut">ما في شي</div>';
 }
