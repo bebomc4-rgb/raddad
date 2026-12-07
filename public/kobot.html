@@ -422,11 +422,13 @@ function paintLab() {
   const best = {};
   for (const [k, v] of Object.entries(P.lab_tf || {})) { const [b, m] = k.split('|'); (best[b] = best[b] || []).push({ m: +m, ...v }); }
   const rows = Object.entries(best).map(([b, L]) => `<tr><td>${LABN[b] || b}</td>` + [1, 5, 15, 30, 60].map(m => { const x = L.find(y => y.m === m); return `<td class="n ${x ? (x.pf >= 1 ? 'ok' : 'bad') : ''}">${x ? x.pf + ' <span class="mut">(' + x.n + ')</span>' : '—'}</td>`; }).join('') + '</tr>').join('');
-  const blk = Object.keys(P.block || {});
+  const SK = P.strikes || {}, now_ = Date.now() / 1000;
+  const act = Object.entries(SK).filter(([, v]) => v.until > now_).sort((a, b) => b[1].at - a[1].at);
+  const kTxt = k => { const [b, s, m, h] = k.split('|'); return `${LABN[b] || b} ${s} ${TFS_[m] || m + 'د'} الساعة ${h.slice(1)}`; };
   el.innerHTML = `<h3>🧪 المختبر: B بيجرّب، A بياخد الأحسن</h3>
     <div class="sub">${E ? '🔄 العدّ من ' + tm(new Date(E.t * 1000).toISOString()) + ' برصيد ' + Number(E.balance).toFixed(2) + '$' + ' • ' : ''}الفريم بـ A: ${tfA}</div>
     ${rows ? `<div class="sub" style="margin-top:6px">عامل الربح بالمختبر لكل فريم (فوق 1 = رابح، وبين القوسين عدد الصفقات):</div><table><tr><th>البوت</th>${[1, 5, 15, 30, 60].map(m => `<th>${TFN[m]}</th>`).join('')}</tr>${rows}</table>` : '<div class="sub">لسا ما في صفقات بالمختبر من بداية العدّ.</div>'}
-    <div class="sub" style="margin-top:6px">⛔ A ما بيفوت (${blk.length}): ${blk.length ? blk.map(esc).join('، ') : 'ولا شي لسا'}${(P.auto_off || []).length ? ' • ⏸ مطفي تلقائياً: ' + P.auto_off.join('، ') : ''}</div>
+    <div class="sub" style="margin-top:6px">⛔ ممنوع بالحسابين (غلط 3 مرات) — ${act.length}: ${act.length ? act.slice(0, 12).map(([k, v]) => esc(kTxt(k)) + ' <span class="mut">(لـ ' + Math.ceil((v.until - now_) / 3600) + ' س' + (v.n > 1 ? '، المرة ' + v.n : '') + ')</span>').join('، ') + (act.length > 12 ? ' …' : '') : 'ولا شي لسا'}<br>ما في حد خسارة يومي: البوتات بتضل تفتح لتتعلّم.</div>
     ${(P.log || []).slice(-5).reverse().map(([t, m]) => `<div class="sub">${tm(new Date(t * 1000).toISOString())} ${esc(m)}</div>`).join('')}`;
 }
 

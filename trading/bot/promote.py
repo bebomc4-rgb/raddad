@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
-"""🧪➡️🅰️ النقل من المختبر (B) للحساب الأساسي (A). بيشتغل من لوحة الحساب A (kobot_feed) كل 10 دقايق.
+"""🧪➡️🅰️ المختبر والتعلّم من الأخطاء. بيشتغل من لوحة الحساب A (kobot_feed) كل دقيقتين.
   1) بيجمّع صفقات البوتات المسكّرة من الحسابين (journal.json، بلا اليدوي) بـ lab_rows.json (30 يوم، ما بينمسح شي من السجل).
-  2) لكل صفقة: الفريم يلي كانت عليه (kolab.tf بوقت الفتح)، وساعة الفتح بتوقيت دمشق.
-  3) القرارات (بنسب، مو بالدولار، لأن الحسابين حجمهن مختلف):
-     • أحسن فريم لكل بوت لـ A: من صفقات B بآخر 14 يوم، فريم فيه ≥ 15 صفقة وعامل الربح ≥ 1.2 وأحسن من الافتراضي.
-     • حظر بـ A: (بوت×عملة) أو (بوت×ساعة) بالحسابين سوا آخر 14 يوم: ≥ 8 صفقات وعامل الربح < 0.8.
-     • بوت شغّال على A وآخر 7 أيام (الحسابين) ≥ 20 صفقة وعامل الربح < 0.7 ← بيطفى على A (auto_off).
-       بوت طفّاه النقل وصار بـ B آخر 7 أيام ≥ 20 صفقة وعامل الربح ≥ 1.3 ← بيرجع يشتغل على A.
-  4) بيكتب promote.json (القرارات + السجل) وبيرجّع ملخّص للوحة."""
+     لكل صفقة: البوت، العملة، الفريم يلي كانت عليه (kolab.tf بوقت الفتح)، ساعة الفتح بتوقيت دمشق، النتيجة واللوت.
+  2) ⛔ «3 غلطات» (طلب صاحب البوت 7/12/2026: «أي شي خطأ 3 مرات ما بينعاد، بالحسابين بيتجنّبوه»):
+     الحالة = بوت × عملة × فريم × ساعة. إذا خسرت 3 مرات (والمجموع خسران، محسوب لكل لوت لأن الحسابين حجمهن مختلف)
+     ← ممنوعة بالحسابين 24 ساعة. بعدها بتنجرّب من جديد: أول خسارة ← ممنوعة ضعف المدة (48 س، 4 أيام… لحد 7 أيام)،
+     وإذا ربحت (صفقتين والمجموع رابح) ← بتنمسح من القائمة.
+  3) ✅ أحسن فريم لكل بوت لـ A: من صفقات B بآخر 14 يوم، فريم فيه ≥ 15 صفقة وعامل الربح ≥ 1.2 وأحسن من الافتراضي.
+  4) ما في حد خسارة يومي ولا إطفاء بوتات: البوتات بتضل تفتح صفقات لتتعلّم، والممنوع بس الحالات يلي غلطت 3 مرات.
+  بيكتب promote.json (القرارات + السجل) وبيرجّع ملخّص للوحة."""
 import json
 import os
 import time
@@ -18,9 +19,10 @@ import kolab
 DK = kolab.DK
 ROWS = os.path.join(DK, "lab_rows.json")
 J1, J2 = os.path.join(DK, "journal.json"), os.path.join(DK, "acct2", "journal.json")
-BOTS1 = os.path.join(DK, "bots.json")
 KEEP_S = 30 * 86400
-EVERY = 600
+EVERY = 120
+STRIKES = 3                       # كم غلطة لحتى تنمنع
+BASE_S, MAX_S = 86400, 7 * 86400  # مدة المنع: 24 س، وبتتضاعف كل ما ترجع تغلط، لحد 7 أيام
 _T = [0.0, None]
 
 
@@ -49,24 +51,34 @@ def _ts(s):
 def collect():
     d = _j(ROWS, {"rows": {}})
     R = d.get("rows", {})
+    ch = False
     for acct, p in ((1, J1), (2, J2)):
         for x in _j(p, []):
             if x.get("err") or x.get("who") in (None, "يدوي"):
                 continue
             k = f"{acct}:{x.get('pos')}"
             if k in R:
+                if not R[k].get("lot") and x.get("lot"):
+                    R[k]["lot"] = float(x["lot"])
+                    ch = True
                 continue
             ot, ct = _ts(x.get("open_t")), _ts(x.get("close_t"))
             if ot is None or ct is None:
                 continue
             b = kolab.NAME.get(x["who"], x["who"])
             R[k] = dict(a=acct, b=b, sym=x.get("sym"), ot=int(ot), ct=int(ct), pl=float(x.get("pl") or 0.0),
-                        tf=kolab.tf(b, ot, acct2=(acct == 2)), h=int(((ot + 3 * 3600) % 86400) // 3600))
+                        lot=float(x.get("lot") or 0.0) or None, h=int(((ot + 3 * 3600) % 86400) // 3600))
+            ch = True
     for v in R.values():                               # الفريم بينحسب من جديد (قواعد kolab/tf_hist بتتحدّث)
-        v["tf"] = kolab.tf(v["b"], v["ot"], acct2=(v["a"] == 2))
+        tf = kolab.tf(v["b"], v["ot"], acct2=(v["a"] == 2))
+        if v.get("tf") != tf:
+            v["tf"] = tf
+            ch = True
     cut = time.time() - KEEP_S
+    n0 = len(R)
     d["rows"] = {k: v for k, v in R.items() if v["ct"] >= cut}
-    _w(ROWS, d)
+    if ch or len(d["rows"]) != n0:
+        _w(ROWS, d)
     return list(d["rows"].values())
 
 
@@ -82,19 +94,60 @@ def group(xs, key):
     g = {}
     for x in xs:
         g.setdefault(key(x), []).append(x)
-    return {k: st(v) for k, v in g.items()}
+    return g
+
+
+def norm(x):
+    """النتيجة لكل 0.01 لوت (الحسابين حجمهن مختلف)."""
+    lot = x.get("lot") or 0.0
+    return x["pl"] / (lot / 0.01) if lot > 0 else x["pl"]
+
+
+def skey(x):
+    return f"{x['b']}|{x['sym']}|{x['tf']}|h{x['h']}"
+
+
+def _say_key(k):
+    b, s, tf, h = k.split("|")
+    return f"{kolab.NAME_AR.get(b, b)} {s} فريم {kolab.TF_AR.get(int(tf), tf + ' د')} الساعة {h[1:]}"
+
+
+def strikes(rows, old, now, log):
+    """⛔ الحالات يلي غلطت 3 مرات ← ممنوعة بالحسابين. old/new = {مفتاح: {n, until, since, nl, nw, at}}."""
+    out = {}
+    g = group(rows, skey)
+    for k in set(g) | set(old):
+        xs = sorted(g.get(k, []), key=lambda x: x["ct"])
+        rec = dict(old.get(k) or {"n": 0, "since": 0, "until": 0})
+        if rec.get("until", 0) > now:                      # لسا ممنوعة
+            out[k] = rec
+            continue
+        new = [x for x in xs if x["ct"] > rec.get("since", 0)]
+        loss = [x for x in new if x["pl"] < 0]
+        net = sum(norm(x) for x in new)
+        need = STRIKES if not rec.get("n") else 1          # بعد أول منع: غلطة وحدة بترجّع المنع (ضعف المدة)
+        if len(loss) >= need and net < 0:
+            n = int(rec.get("n") or 0) + 1
+            dur = min(MAX_S, BASE_S * 2 ** (n - 1))
+            out[k] = dict(n=n, until=int(now + dur), since=int(now + dur), nl=len(loss), nw=len(new) - len(loss), at=int(now))
+            log.append([int(now), (f"⛔ {_say_key(k)}: غلط {len(loss)} مرات ← ممنوع بالحسابين {dur // 3600:.0f} ساعة" if n == 1 else
+                                   f"⛔ {_say_key(k)}: رجع انجرّب وغلط ← ممنوع بالحسابين {dur // 3600:.0f} ساعة (المرة {n})")])
+        elif rec.get("n") and len(new) >= 2 and net >= 0:   # رجعت انجرّبت وربحت ← انمسحت
+            log.append([int(now), f"✅ {_say_key(k)}: رجعت انجرّبت وربحت ← ما عادت ممنوعة"])
+        elif rec.get("n"):
+            out[k] = rec                                   # خلص المنع، عم تنجرّب من جديد
+    return out
 
 
 def decide(rows):
     now = time.time()
     P = _j(kolab.PROMOTE, {})
-    log = P.get("log", [])[-60:]
+    log = P.get("log", [])[-80:]
     hist = P.get("tf_hist", [])
     r14 = [x for x in rows if x["ct"] >= now - 14 * 86400]
-    r7 = [x for x in rows if x["ct"] >= now - 7 * 86400]
     lab = [x for x in r14 if x["a"] == 2]
-    # 1) أحسن فريم لكل بوت
-    by_tf = group(lab, lambda x: (x["b"], x["tf"]))
+    # 1) أحسن فريم لكل بوت لـ A
+    by_tf = {k: st(v) for k, v in group(lab, lambda x: (x["b"], x["tf"])).items()}
     tf_now = {}
     for bot in kolab.ROT:
         cur = kolab.tf(bot)
@@ -105,40 +158,14 @@ def decide(rows):
             best = kolab.DEFAULT[bot]
         if best != cur:
             hist.append([int(now), bot, best])
-            log.append([int(now), f"⏱ {bot}: الفريم بـ A صار {best} د (من المختبر)"])
+            log.append([int(now), f"⏱ {kolab.NAME_AR.get(bot, bot)}: الفريم بـ A صار {kolab.TF_AR.get(best, best)} (من المختبر)"])
         tf_now[bot] = best
-    # 2) الحظر
-    block = {}
-    for (b, s), v in group(r14, lambda x: (x["b"], x["sym"])).items():
-        if v["n"] >= 8 and v["pf"] < 0.8:
-            block[f"{b}|{s}"] = v
-    for (b, h), v in group(r14, lambda x: (x["b"], x["h"])).items():
-        if v["n"] >= 8 and v["pf"] < 0.8:
-            block[f"{b}|h{h}"] = v
-    for k in set(block) - set(P.get("block", {})):
-        log.append([int(now), f"⛔ A ما عاد يفوت: {k} (عامل الربح {block[k]['pf']}، {block[k]['n']} صفقة)"])
-    for k in set(P.get("block", {})) - set(block):
-        log.append([int(now), f"✅ رجع مسموح بـ A: {k}"])
-    # 3) تشغيل/إطفاء البوتات على A
-    bots = _j(BOTS1, {})
-    auto_off = set(P.get("auto_off", []))
-    key = {"A": "A", "B": "B", "hunter": "hunter", "news": "news", "mimic": "mimic"}
-    b7 = group(r7, lambda x: x["b"])
-    lab7 = group([x for x in r7 if x["a"] == 2], lambda x: x["b"])
-    changed = False
-    for b, k in key.items():
-        v, l2 = b7.get(b), lab7.get(b)
-        if bots.get(k, 1) and v and v["n"] >= 20 and v["pf"] < 0.7:
-            bots[k] = 0; auto_off.add(k); changed = True
-            log.append([int(now), f"⏸ طفّيت {b} على A (آخر 7 أيام: عامل الربح {v['pf']}، {v['n']} صفقة)"])
-        elif not bots.get(k, 1) and k in auto_off and l2 and l2["n"] >= 20 and l2["pf"] >= 1.3:
-            bots[k] = 1; auto_off.discard(k); changed = True
-            log.append([int(now), f"▶ رجّعت {b} على A (المختبر آخر 7 أيام: عامل الربح {l2['pf']}، {l2['n']} صفقة)"])
-    if changed:
-        _w(BOTS1, bots)
-    out = dict(at=int(now), tf=tf_now, tf_hist=hist[-200:], block=block, auto_off=sorted(auto_off), log=log[-60:],
+    # 2) ⛔ 3 غلطات ← ممنوع بالحسابين
+    S = strikes(rows, P.get("strikes", {}), now, log)
+    active = sorted(k for k, v in S.items() if v.get("until", 0) > now)
+    out = dict(at=int(now), tf=tf_now, tf_hist=hist[-200:], strikes=S, active=active, log=log[-80:],
                lab_tf={f"{b}|{m}": v for (b, m), v in by_tf.items()},
-               lab_hour={f"{b}|h{h}": v for (b, h), v in group(lab, lambda x: (x["b"], x["h"])).items()},
+               lab_hour={f"{b}|h{h}": st(v) for (b, h), v in group(lab, lambda x: (x["b"], x["h"])).items()},
                n=dict(all=len(rows), lab14=len(lab)))
     _w(kolab.PROMOTE, out)
     return out
