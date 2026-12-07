@@ -1299,6 +1299,59 @@ FASTF = os.path.join(D, "fast.json")
 _FAST = [0.0]
 
 
+# ===== 🛡 حارس الربح (طلب صاحب البوت 7/12/2026: «الصفقة يلي ربحت ما بدي تتسكّر بالسالب، ارفع الستوب معها») =====
+# لكل صفقة بوت (مو اليدوي) بالحسابين: أول ما الحركة لصالحها توصل max(3×السبريد، 20% من مسافة الستوب الأولى) ← الستوب
+# عالدخول + سبريد (ما بتتسكّر سالب). من 40% من الستوب ← بيقفل 50% من أعلى حركة، من 80% ← 65%، من 150% ← 75%.
+# بس بيطلّع الستوب لقدّام (ما بيرجّعو)، وبيشتغل فوق إدارة كل بوت (يلي أحسن بيمشي).
+_PG = {}
+PG_BE, PG_LOCKS = 0.20, ((1.5, 0.75), (0.8, 0.65), (0.4, 0.50))
+
+
+def guard_profit(ps):
+    now = time.time()
+    live = set()
+    for p in ps or []:
+        live.add(p.ticket)
+        if who(p.magic) == "يدوي":
+            continue
+        g = _PG.setdefault(p.ticket, {"pk": 0.0, "r0": None, "t": 0.0})
+        if now - g["t"] < 1.0:
+            continue
+        info, tk = mt5.symbol_info(p.symbol), mt5.symbol_info_tick(p.symbol)
+        if info is None or tk is None:
+            continue
+        d = 1 if p.type == 0 else -1
+        px = tk.bid if d > 0 else tk.ask
+        sp = max(tk.ask - tk.bid, info.point)
+        if g["r0"] is None:
+            g["r0"] = abs(p.price_open - p.sl) if p.sl and (p.price_open - p.sl) * d > 0 else 6 * sp
+        mv = (px - p.price_open) * d
+        g["pk"] = pk = max(g["pk"], mv)
+        r0 = g["r0"]
+        want = None
+        if pk >= max(3 * sp, PG_BE * r0):
+            want = p.price_open + d * sp                         # 🛡 تعادل + سبريد
+        for x, k in PG_LOCKS:
+            if pk >= x * r0:
+                want = p.price_open + d * max(sp, k * pk)        # 🪜 قفل جزء من أعلى حركة
+                break
+        if want is None:
+            continue
+        gap = max((getattr(info, "trade_stops_level", 0) or 0) * info.point, sp)
+        if (px - want) * d < gap:
+            want = px - d * gap
+        want = round(want, info.digits)
+        if (want - p.price_open) * d < 0 or (p.sl and (want - p.sl) * d <= info.point):
+            continue
+        g["t"] = now
+        r = mt5.order_send(dict(action=mt5.TRADE_ACTION_SLTP, symbol=p.symbol, position=p.ticket, sl=want, tp=p.tp, magic=p.magic))
+        if r is not None and r.retcode == mt5.TRADE_RETCODE_DONE:
+            print(f"[{datetime.now(timezone.utc).isoformat()}] 🛡 {who(p.magic)} {p.symbol} #{p.ticket}: الستوب {p.sl} ← {want} (أعلى حركة {pk:.2f})", flush=True)
+    for t in list(_PG):
+        if t not in live:
+            _PG.pop(t, None)
+
+
 def fast_write():
     """📡 مباشر: الرصيد والعائم والصفقات المفتوحة كل ربع ثانية (اللوحة بتقراها كل ثانية). خفيف: حسابين بس ما في تاريخ."""
     if time.time() - _FAST[0] < 0.5:
@@ -1306,6 +1359,10 @@ def fast_write():
     _FAST[0] = time.time()
     a = mt5.account_info()
     ps = mt5.positions_get()
+    try:
+        guard_profit(ps)
+    except Exception as e:
+        print("guard_profit:", repr(e)[:160], flush=True)
     if a is None or ps is None:
         return
     wjson(FASTF, dict(at=datetime.now(timezone.utc).isoformat(), balance=a.balance, equity=a.equity, profit=round(sum(p.profit + p.swap for p in ps if who(p.magic) != "يدوي"), 2), profit_all=round(a.profit, 2),
