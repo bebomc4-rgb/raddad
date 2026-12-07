@@ -759,7 +759,7 @@ class Runner:
         _lc = self.__dict__.setdefault("_lab_chk", {})
         for s in loop_syms:
             if LAB2 and not any(p.symbol == s for p in mine):      # 🔬 المختبر: 35 استراتيجية × 11 رمز ← فحص كل 3 ث للرمز يلي ما عليه صفقة (أخف عالسيرفر)
-                if time.time() - _lc.get(s, 0) < 3:
+                if time.time() - _lc.get(s, 0) < 5:
                     continue
                 _lc[s] = time.time()
             info, tick = mt5.symbol_info(s), mt5.symbol_info_tick(s)
@@ -950,7 +950,7 @@ def main():
                     on = [k for k in _j(ON_FILE, {}).get("on", []) if k in S.SYSTEMS]
                     ok_ = _j(os.path.join(HERE, "allowed_symbols.json"), {}).get("strats")   # بس الرابحة بالسجل
                     if LAB2:                                                  # 🔬 المختبر: كل الاستراتيجيات
-                        on, ok_ = list(S.SYSTEMS), None
+                        on, ok_ = kolab.lab_on(list(S.SYSTEMS)), None
                     if ok_ and not _ONA:
                         on = [k for k in on if k in ok_]
                     if on != on_prev:

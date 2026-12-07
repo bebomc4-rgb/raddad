@@ -27,7 +27,19 @@ VARIANTS = [("الأصلي", None, None, False), ("وقف 1× هدف 1×", 1.0, 
             ("وقف 2× هدف 3×", 2.0, 3.0, False), ("هدف صغير (وقف 2× هدف 0.5×)", 2.0, 0.5, False), ("بالمقلوب", None, None, True)]
 VSLOT = 3 * 3600
 A_FIXED_T0 = 1796637000                                # من هون وطالع: A على فريماتو الأصلية (الكسر M1، دونشيان M30، الصياد M1)
-LAB2_T0 = 1796616000                                   # 7/12/2026 04:00 UTC: بداية النسخ (قبلها كلشي «الأصلي»)
+LAB2_T0 = 1796616000
+LAB_AT_ONCE = 8                                        # 🔬 المختبر: 8 استراتيجيات بنفس الوقت بالدور كل 3 ساعات (35 سوا كانو تقال عالسيرفر)
+
+
+def lab_on(keys, ts=None):
+    """الاستراتيجيات الشغّالة بالمختبر هلق: الكسر ودونشيان دايماً + 8 بالدور (كل 3 ساعات المجموعة يلي بعدها)."""
+    ts = time.time() if ts is None else ts
+    ks = sorted(k for k in keys if k not in ("straddle", "donch"))
+    if not ks:
+        return [k for k in keys if k in ("straddle", "donch")]
+    n = max(1, (len(ks) + LAB_AT_ONCE - 1) // LAB_AT_ONCE)
+    i = int(ts // VSLOT) % n
+    return [k for k in keys if k in ("straddle", "donch")] + ks[i * LAB_AT_ONCE:(i + 1) * LAB_AT_ONCE]                                   # 7/12/2026 04:00 UTC: بداية النسخ (قبلها كلشي «الأصلي»)
 
 
 def variant(bot, ts=None, acct2=None):
