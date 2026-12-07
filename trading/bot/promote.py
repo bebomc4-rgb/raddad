@@ -156,9 +156,18 @@ def strikes(rows, old, now, log):
     return out
 
 
+A_BOTS = {"A": 1, "B": 1, "hunter": 1, "news": 0, "mimic": 0}   # طلب صاحب البوت: A رجع على الكسر أ وب ودونشيان والصياد (كانو عم يربحو)
+
+
 def decide(rows):
     now = time.time()
     P = _j(kolab.PROMOTE, {})
+    if not P.get("a_restored_1"):                           # مرة وحدة: مفاتيح A (اللوحة بتضل تقدر تغيّرها بعدين)
+        try:
+            _w(os.path.join(DK, "bots.json"), A_BOTS)
+            P.setdefault("log", []).append([int(now), "▶ A رجع على الكسر أ والكسر ب ودونشيان والصياد (الأخبار والتلميذ على B بس)"])
+        except Exception:
+            pass
     log = P.get("log", [])[-80:]
     hist = P.get("tf_hist", [])
     r14 = [x for x in rows if x["ct"] >= now - 14 * 86400]
@@ -204,7 +213,7 @@ def decide(rows):
             b, h = bh.split("|")
             plan[bh] = m
             hist.append([int(now), b, m, int(h)])
-    out = dict(at=int(now), tf=tf_now, tf_hist=hist[-400:], strikes=S, active=active, log=log[-80:], allow=allow, deny=deny, a_plan=plan,
+    out = dict(at=int(now), tf=tf_now, tf_hist=hist[-400:], strikes=S, active=active, log=log[-80:], allow=allow, deny=deny, a_plan=plan, a_restored_1=1,
                lab_tf={f"{b}|{m}": v for (b, m), v in by_tf.items()},
                lab_var={f"{b}|{vv}": st(xs) for (b, vv), xs in group([x for x in lab if x.get("v") is not None], lambda x: (x["b"], x["v"])).items()},
                lab_best=sorted(([f"{b}|{x0}|{m}|{vv}", st(xs)] for (b, x0, m, vv), xs in

@@ -26,6 +26,7 @@ LAB_SYMS = ["XAUUSD", "XAGUSD", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD"
 VARIANTS = [("الأصلي", None, None, False), ("وقف 1× هدف 1×", 1.0, 1.0, False), ("وقف 1.5× هدف 2×", 1.5, 2.0, False),
             ("وقف 2× هدف 3×", 2.0, 3.0, False), ("هدف صغير (وقف 2× هدف 0.5×)", 2.0, 0.5, False), ("بالمقلوب", None, None, True)]
 VSLOT = 3 * 3600
+A_FIXED_T0 = 1796637000                                # من هون وطالع: A على فريماتو الأصلية (الكسر M1، دونشيان M30، الصياد M1)
 LAB2_T0 = 1796616000                                   # 7/12/2026 04:00 UTC: بداية النسخ (قبلها كلشي «الأصلي»)
 
 
@@ -72,6 +73,8 @@ def tf(bot, ts=None, acct2=None):
     a2 = ACCT2 if acct2 is None else acct2
     if a2:
         return rot_tf(bot, ts) if ts >= LAB_T0 else DEFAULT.get(bot, 1)
+    if ts >= A_FIXED_T0:                                  # طلب صاحب البوت: A رجع متل ما كان يربح ← فريماتو الأصلية دايماً
+        return DEFAULT.get(bot, 1)
     hist = promote().get("tf_hist", [])                   # [[وقت، بوت، فريم]] أو [[وقت، بوت، فريم، ساعة]] ← نعرف فريم صفقة قديمة كمان
     h = int(((ts + 3 * 3600) % 86400) // 3600)
     cur = DEFAULT.get(bot, 1)
