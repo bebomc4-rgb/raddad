@@ -12,6 +12,7 @@ ACCT2 = os.environ.get("KO_ACCT") == "2"
 DK = r"Z:\opt\raddad\data\kobot"
 PROMOTE = os.path.join(DK, "promote.json")
 SIZE = os.path.join(DK, "acct2" if ACCT2 else "", "size.json")
+EPOCH = os.path.join(DK, "acct2" if ACCT2 else "", "epoch.json")
 
 TFS = [1, 5, 15, 30, 60]                               # دقيقة، 5، ربع ساعة، نص ساعة، ساعة
 DEFAULT = {"A": 1, "B": 1, "donch": 30, "news": 1, "hunter": 1, "mimic": 1}
@@ -69,6 +70,20 @@ def blocked(bot, sym, ts=None):
     h = int(((ts + 3 * 3600) % 86400) // 3600)
     blk = p.get("block", {})
     return f"{bot}|{sym}" in blk or f"{bot}|h{h}" in blk
+
+
+_E = {"t": 0.0, "e": 0.0}
+
+
+def ep_t():
+    """🔄 بداية العدّ لهالحساب (epoch.json من اللوحة). البوتات بتصفّر عدّادات ربح/خسارة اليوم لما يتغيّر."""
+    if time.time() - _E["t"] > 30:
+        _E["t"] = time.time()
+        try:
+            _E["e"] = float(_j(EPOCH, {}).get("t") or 0.0)
+        except Exception:
+            pass
+    return _E["e"]
 
 
 _B = {"t": 0.0, "b": None}

@@ -271,9 +271,19 @@ class Runner:
         self.last_bar, self.day_state, self.known, self.meta = {}, {}, {}, {}
         self.st_said = {}
         self.day_tot = {"day": None, "pnl": 0.0}
+        self.ep = None                                                # 🔄 بداية العدّ يلي العدّادات تابعة إلها
+
+    def ep_check(self):
+        """🔄 بداية عدّ جديدة (صاحب البوت صفّر الأرباح) ← ربح/خسارة اليوم وعدد الصفقات بيرجعو صفر."""
+        e = kolab.ep_t()
+        if e and e != self.ep:
+            self.ep = e
+            self.day_tot.update(pnl=0.0)
+            for v in self.day_state.values():
+                v.update(trades=0, pnl=0.0)
 
     def dump(self):
-        return dict(day_tot=self.day_tot, day_state=self.day_state, known={str(k): v for k, v in self.known.items()},
+        return dict(ep=self.ep, day_tot=self.day_tot, day_state=self.day_state, known={str(k): v for k, v in self.known.items()},
                     meta={str(k): v for k, v in self.meta.items()})
 
     def load(self, d):
@@ -281,6 +291,8 @@ class Runner:
             return
         self.day_tot.update(d.get("day_tot", {}))
         self.day_state.update(d.get("day_state", {}))
+        self.ep = d.get("ep")
+        self.ep_check()
         self.known.update({int(k): v for k, v in d.get("known", {}).items()})
         self.meta.update({int(k): v for k, v in d.get("meta", {}).items()})
 
@@ -735,6 +747,7 @@ class Runner:
 
     def tick(self, positions):
         key, name, tf, maxb = self.key, self.name, self.tf, self.maxb
+        self.ep_check()
         if self.kb in kolab.ROT:                                     # 🧪 B: فريم بالدور، A: أحسن فريم من المختبر
             tf = kolab.tf(self.kb)
         mine = [p for p in positions if p.magic in self.mset]

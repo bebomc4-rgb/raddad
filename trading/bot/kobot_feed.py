@@ -311,6 +311,17 @@ def _run_cmd(c):
     if c.get("at") and time.time() * 1000 - c["at"] > 10 * 60 * 1000:
         res["skipped"] = "قديم"          # أمر انبعت من أكتر من 10 دقايق (كان كلشي واقف) ← ما منفّذو
         return res
+    if what == "reset_pl":                    # 🔄 «صفّر الأرباح» من اللوحة: بداية عدّ جديدة من هلق (الصفقات القديمة بتضل بالسجل)
+        a = mt5.account_info()
+        if a is None:
+            res["err"] = ("mt5", "MT5 مو جاهز")
+            return res
+        e = dict(t=time.time(), balance=round(a.balance, 2), login=a.login, at=datetime.now(timezone.utc).isoformat())
+        wjson(EPF, e)
+        _EP[0], _EP[1] = time.time(), e
+        _PS[0], WEEK[0] = 0.0, 0.0                 # الأرقام بتنحسب من جديد بالدورة الجاية
+        res["reset"] = e
+        return res
     if what == "place":                       # ✋ أمر يدوي من اللوحة: شراء/بيع بسعر محدّد (Limit/Stop لحالو) أو فوري، مع هدف وستوب
         return place_manual(c, res)
     if what == "cancel_order":                # إلغاء أمر معلّق بالرقم
@@ -1668,7 +1679,14 @@ def main():
             tpl_all = tpl
             _e0 = ep_t()
             hist = [h for h in hist if h["who"] != "يدوي" and datetime.fromisoformat(h["at"]).timestamp() >= _e0]
-            by_bot.pop("يدوي", None)
+            by_bot, hand = {}, {}                        # 🔄 ربح كل بوت وتسكيراتك من بداية العدّ بس
+            for h in hist:
+                by_bot[h["who"]] = round(by_bot.get(h["who"], 0.0) + h["pl"], 2)
+                if h["hand"]:
+                    hand[h["who"]] = round(hand.get(h["who"], 0.0) + h["pl"], 2)
+            for p in pos:
+                if p.get("who") != "يدوي":
+                    by_bot.setdefault(p["who"], 0.0)
             tpl = round(sum(h["pl"] for h in hist), 2)
             fl_bots = round(sum(p["pl"] for p in pos if p.get("who") != "يدوي"), 2)
             v_dep = deposits(); mark("dep")

@@ -178,7 +178,7 @@ router.post('/api/kobot/config', async ctx => {
 router.post('/api/kobot/cmd', async ctx => {
   sup(ctx);
   const d = String(ctx.body.do || '');
-  need(['close_all', 'close_win', 'close_lose', 'cancel_orders', 'close_ticket', 'close_manual', 'place', 'cancel_order'].includes(d), 400, 'أمر مو معروف');
+  need(['close_all', 'close_win', 'close_lose', 'cancel_orders', 'close_ticket', 'close_manual', 'place', 'cancel_order', 'reset_pl'].includes(d), 400, 'أمر مو معروف');
   const t = ['close_ticket', 'cancel_order'].includes(d) ? String(ctx.body.t || '') : '';
   need(!['close_ticket', 'cancel_order'].includes(d) || /^\d{1,20}$/.test(t), 400, 'رقم الصفقة غلط');
   const num = k => { const v = Number(ctx.body[k] || 0); need(Number.isFinite(v) && v >= 0 && v < 1e7, 400, 'رقم غلط: ' + k); return v; };

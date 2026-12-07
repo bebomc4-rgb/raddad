@@ -119,7 +119,7 @@
 
     <div class="card">
       <div class="row between"><div class="big">🎛 البوتات</div>
-        <div class="row"><button class="on" id="allOn">▶ شغّل الكل</button><button class="off" id="allOff">■ وقّف الكل</button></div></div>
+        <div class="row"><button class="on" id="allOn">▶ شغّل الكل</button><button class="off" id="allOff">■ وقّف الكل</button><button data-c="reset_pl" title="الأرباح والخسائر بتبلّش من الصفر من هلق، والصفقات القديمة بتضل">🔄 صفّر الأرباح</button></div></div>
       <div class="bots" id="bots"></div>
       <div id="labCard" style="margin-top:12px;padding-top:10px;border-top:1px solid #e5e7eb"></div>
       <div class="sub" style="margin-top:8px">التشغيل والإيقاف بثواني. البوت يلي بيوقف بتنلغى أوامرو المعلّقة، والصفقات المفتوحة بتضل بوقفها.</div>
@@ -387,6 +387,7 @@ document.querySelectorAll('[data-goto]').forEach(a => a.onclick = e => { e.preve
 
 function resTxt(C) {
   if (!C) return '⚠️ ما وصل رد من MT5 خلال 10 ثواني (يمكن عم يعيد تشغيل). جرّب كمان شوي.';
+  if (C.reset) return '✅ صفّرت أرباح وخسائر البوتات: العدّ من هلق برصيد ' + Number(C.reset.balance).toFixed(2) + '$ (الصفقات القديمة بتضل بالسجل)';
   if (C.placed) { const P = C.placed; return (C.err ? '⚠️ ما انحط: ' + C.err.join(' ') + ' — ' : '✅ انحط: ') + `${P.kind} ${P.side} ${P.sym} ${P.lot} على ${P.px}` + (P.tp ? ` | هدف ${P.tp}` : '') + (P.sl ? ` | ستوب ${P.sl}` : ''); }
   return (C.err ? '⚠️ ' : '✅ ') + [C.closed != null ? 'سكّرت ' + C.closed : '', C.cancelled != null ? 'لغيت ' + C.cancelled + ' أمر' : '', C.left ? 'ضل ' + C.left : '', C.err ? 'سبب الرفض: ' + C.err.join(' ') : '', C.skipped ? 'ما تنفّذ (قديم)' : ''].filter(Boolean).join('، ')
     + (C.broker_ms != null ? ' — الوسيط أكّد الكل بـ ' + C.broker_ms + ' ms (البعت ' + C.send_ms + ' ms)' : (C.ms != null ? ' — بـ ' + C.ms + ' ms' : '')) + (C.via ? ' ' + C.via : '');

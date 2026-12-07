@@ -803,6 +803,15 @@ def main():
             cap = risk_capital(acc_.balance)
             active = list(on) + [s for s in ALL if s not in on and st["syms"].get(s, {}).get("pos")]
             status = {}
+            try:                                               # 🔄 صاحب البوت صفّر الأرباح ← عدّادات اليوم من الصفر
+                import kolab
+                ep = kolab.ep_t()
+                if ep and st.get("ep") != ep:
+                    st["ep"] = ep
+                    for v in st["syms"].values():
+                        v.update(trades=0, pnl=0.0, guard=0.0)
+            except Exception:
+                pass
             for sym in active:
                 tick = mt5.symbol_info_tick(sym)
                 if tick is None:
