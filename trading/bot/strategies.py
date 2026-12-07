@@ -46,6 +46,8 @@ SYSTEMS = {
     "rsi2": ("RSI(2) تبع Connors", "2️⃣", 60, 24),
     "ibs": ("قوة الإغلاق IBS", "📍", 60, 24),
     "dbl7": ("Double 7s تبع Connors", "7️⃣", 60, 48),
+    # ===== فكرة صاحب البوت (7/12/2026): متوسط القمم ومتوسط القيعان عالدقيقة — تحت بيشتري، فوق ببيع =====
+    "hilo": ("↕️ قناة متوسط القمم والقيعان (فكرتك)", "↕️", 1, 30),
 }
 ORDER = tuple(SYSTEMS)
 BASE20 = ORDER[:20]                       # أرقام magic القديمة محجوزة لأول 20
@@ -58,7 +60,7 @@ PARAMS = {
     "trail": (1.0, 20.0), "straddle": (1.0, 20.0), "golden": (2.0, 3.0), "ema200": (2.0, 2.5),
     "asia": (1.5, 2.0), "orb": (1.5, 2.0), "pdhl": (1.5, 2.0), "round": (1.5, 1.5), "retest": (1.5, 2.0),
     "mtf": (2.0, 2.0), "vol": (1.5, 2.0), "auto": (1.5, 1.5),
-    "rsi2": (2.5, 1.0), "ibs": (2.5, 1.0), "dbl7": (2.5, 1.2)}
+    "rsi2": (2.5, 1.0), "ibs": (2.5, 1.0), "dbl7": (2.5, 1.2), "hilo": (1.0, 1.0)}
 PARAMS = {k: (v[0], 1.0 if k not in ("trail", "straddle") else v[1]) for k, v in PARAMS.items()}   # تجربة: الهدف = قد الوقف (1:1) بكل الاستراتيجيات
 SYMBOLS = kosyms.load()                 # كل الرموز (القدام + يلي ضفتن بـ Market Watch)، بترتيب ثابت
 OLD_ORDER = ("trend", "rsi", "boll", "donch", "pull", "macd")             # لأرقام الـmagic القديمة
@@ -301,6 +303,10 @@ def signals(key, ind):
             B, S = _cross_up(ind["e20"], ind["e50"]) & up200, _cross_dn(ind["e20"], ind["e50"]) & dn200
         elif key == "rsi":
             B, S = _lvl_up(ind["rsi14"], 25), _lvl_dn(ind["rsi14"], 75)
+        elif key == "hilo":                                  # ↕️ فكرة صاحب البوت: قناة متوسط القمم (20) ومتوسط القيعان (20)
+            mh, ml = sma(h, 20), sma(l, 20)
+            B = (shift(c) <= shift(ml)) & (c > ml)           # نزل تحت متوسط القيعان ورجع طلع ← شراء
+            S = (shift(c) >= shift(mh)) & (c < mh)           # طلع فوق متوسط القمم ورجع نزل ← بيع
         elif key == "boll":
             B = (shift(c) < shift(ind["bl"])) & (c > ind["bl"])
             S = (shift(c) > shift(ind["bu"])) & (c < ind["bu"])

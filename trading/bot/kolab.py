@@ -17,7 +17,7 @@ EPOCH = os.path.join(DK, "acct2" if ACCT2 else "", "epoch.json")
 
 TFS = [1, 5, 15, 30, 60]                               # دقيقة، 5، ربع ساعة، نص ساعة، ساعة
 DEFAULT = {"A": 1, "B": 1, "donch": 30, "news": 1, "hunter": 1, "mimic": 1}
-ROT = {"A": TFS, "B": TFS, "donch": TFS, "news": [1, 5, 15]}   # الصياد والتلميذ مبنيين عالدقيقة (نطاق اليوم / مقارنة بصفقاتك) ← ما بيدوروا
+ROT = {"A": TFS, "B": TFS, "donch": TFS, "news": [1, 5, 15], "hilo": [1]}   # الصياد والتلميذ مبنيين عالدقيقة (نطاق اليوم / مقارنة بصفقاتك) ← ما بيدوروا
 SLOT_S = 2 * 3600
 # 🔬 المختبر الكبير بـ B (طلب صاحب البوت 7/12/2026: «جرّب أشهر الاستراتيجيات واخترع، 24 ساعة، داتا ضخمة»):
 #   كل استراتيجيات strategies.py شغّالة بـ B على أشهر الرموز، كل وحدة بتدور على الفريمات (كل ساعتين) وعلى «نسخ» (كل 3 ساعات):
@@ -52,17 +52,17 @@ def lab_syms():
 
 
 def lab_on(keys, ts=None):
-    """الاستراتيجيات الشغّالة بالمختبر هلق: الكسر ودونشيان دايماً + 8 بالدور (كل 3 ساعات المجموعة يلي بعدها)."""
+    """الاستراتيجيات الشغّالة بالمختبر هلق: الكسر ودونشيان وhilo (فكرة صاحب البوت) دايماً + 8 بالدور (كل 3 ساعات المجموعة يلي بعدها)."""
     ts = time.time() if ts is None else ts
     per = {0: LAB_AT_ONCE, 1: 2, 2: 1}.get(lab_level(), 0)
     if per == 0:                                          # 🧯 درجة 3: المختبر واقف، بس الكسر ودونشيان
-        return [k for k in keys if k in ("straddle", "donch")]
-    ks = sorted(k for k in keys if k not in ("straddle", "donch"))
+        return [k for k in keys if k in ("straddle", "donch", "hilo")]
+    ks = sorted(k for k in keys if k not in ("straddle", "donch", "hilo"))
     if not ks:
-        return [k for k in keys if k in ("straddle", "donch")]
+        return [k for k in keys if k in ("straddle", "donch", "hilo")]
     n = max(1, (len(ks) + per - 1) // per)
     i = int(ts // VSLOT) % n
-    return [k for k in keys if k in ("straddle", "donch")] + ks[i * per:(i + 1) * per]                                   # 7/12/2026 04:00 UTC: بداية النسخ (قبلها كلشي «الأصلي»)
+    return [k for k in keys if k in ("straddle", "donch", "hilo")] + ks[i * per:(i + 1) * per]                                   # 7/12/2026 04:00 UTC: بداية النسخ (قبلها كلشي «الأصلي»)
 
 
 def variant(bot, ts=None, acct2=None):
