@@ -605,7 +605,7 @@ class Runner:
         done_t, done_d = self.__dict__.get("whip", {}).get("done:" + s, (0, 0))
         if self.key == "straddle" and time.time() - self.__dict__.get("whip", {}).get("chop:" + s, 0) < 900 and not kolab.NO_LOSS_STOP:
             done_t = time.time()                                    # 🌀 السوق متقلّب: ربع ساعة بلا أوامر
-        if self.key == "straddle" and time.time() - done_t < 120:   # 🏁 بعد ربح: دقيقتين بلا أوامر (الدخلة بآخر الحركة بترجع عالستوب)
+        if self.key == "straddle" and time.time() - done_t < 120 and not kolab.REPEAT_WIN:   # 🏁 بعد ربح: دقيقتين بلا أوامر (7/12: مطفي، الرابح بيتكرّر فوراً)
             for o in (mt5.orders_get(symbol=s) or []):
                 if o.magic == self.magic[s]:
                     mt5.order_send(dict(action=mt5.TRADE_ACTION_REMOVE, order=o.ticket))

@@ -545,6 +545,7 @@ def manage(sym, ss, now_h):
             ss["pnl"] += pl
             ss["guard"] = ss.get("guard", 0.0) + pl
             ss["streak"] = ss.get("streak", 0) + 1 if pl < 0 else 0
+            ss["last_win"] = pl > 0                                            # 🔁 الرابح بيتكرّر: بعد ربح مسموح صفقة كمان
             pk = ss["pos"][tk].get("peak_usd", 0.0)
             say(f"💵 {sym} سكّرت: {pl:+.2f}$ (أعلى ربح وصلتلو {pk:+.2f}$) | نتيجة {sym} اليوم {ss['pnl']:+.2f}$")
             if pl < 0 and pk < 0.25 * abs(pl):                                # 🪤 ما ربحت ولا شي تقريباً ورجعت للستوب = كسر كاذب
@@ -629,7 +630,7 @@ def try_open(sym, ss, stats, bars, dc, now, now_h, capital, news, day_pnl):
             return f"برّا افتتاح لندن/نيويورك ({kowin.label()} سيرفر)"
     except Exception:
         pass
-    if ss["trades"] >= MAX_TRADES_DAY:
+    if ss["trades"] >= MAX_TRADES_DAY and not (ss.get("last_win") and ss["trades"] < 10):   # 🔁 7/12: آخر صفقة ربحت ← بيكمّل (لحد 10 باليوم)
         return "خلّص صفقات اليوم لهالعملة"
     if my_positions(sym):
         return "في صفقة مفتوحة"
