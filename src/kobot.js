@@ -288,7 +288,7 @@ if (fs.existsSync(D)) setInterval(() => { watch().catch(e => console.error('[kob
 
 // 🧯 تخفيف المختبر (B) لحالو إذا السيرفر قرّب يوقع أو يعلق — حساب A ما بينلمس أبداً (طلب صاحب البوت 7/12/2026).
 // lab_level.json: 0 عادي (4 استراتيجيات × 6 رموز) | 1 (2 × 3) | 2 (1 × الدهب) | 3 المختبر واقف + بوتات B الزيادة ما بتفتح جديد.
-// بيطلع درجة (وحدة كل 5 د بالأكتر) إذا الذاكرة المتاحة < 450 ميغا أو ضغط المعالج (PSI avg60) > 70%، وبينزل درجة إذا ضل مرتاح (> 800 ميغا وضغط < 40%) 15 دقيقة.
+// بيطلع درجة (وحدة كل 5 د بالأكتر) إذا الذاكرة المتاحة < 450 ميغا أو ضغط المعالج (PSI avg60) > 92%، وبينزل درجة إذا ضل مرتاح (> 800 ميغا وضغط < 85%) 15 دقيقة (ضغط المعالج العادي هون ~75% حتى والمختبر واقف).
 const LABLV = path.join(D, 'lab_level.json');
 let labOk = 0;
 function labThrottle() {
@@ -300,8 +300,8 @@ function labThrottle() {
     let cur = { level: 0, log: [] }; try { cur = JSON.parse(fs.readFileSync(LABLV, 'utf8')); } catch {}
     let lv = cur.level || 0, why = '';
     const upOk = Date.now() / 1000 - (cur.up || 0) > 300;            // درجة وحدة كل 5 د بالأكتر (بعد إعادة التشغيل في قفزة عادية)
-    if (avail && (avail < 450 || cpuP > 70)) { labOk = 0; if (lv < 3 && upOk) { lv++; cur.up = Math.floor(Date.now() / 1000); why = `⬆️ خففت المختبر لدرجة ${lv} (الذاكرة ${avail} ميغا، ضغط المعالج ${cpuP}%)`; } }
-    else if (avail > 800 && cpuP < 40) { labOk += 1; if (lv > 0 && labOk >= 30) { lv--; labOk = 0; why = `⬇️ السيرفر مرتاح ← المختبر رجع لدرجة ${lv}`; } }
+    if (avail && (avail < 450 || cpuP > 92)) { labOk = 0; if (lv < 3 && upOk) { lv++; cur.up = Math.floor(Date.now() / 1000); why = `⬆️ خففت المختبر لدرجة ${lv} (الذاكرة ${avail} ميغا، ضغط المعالج ${cpuP}%)`; } }
+    else if (avail > 800 && cpuP < 85) { labOk += 1; if (lv > 0 && labOk >= 30) { lv--; labOk = 0; why = `⬇️ السيرفر مرتاح ← المختبر رجع لدرجة ${lv}`; } }
     else labOk = 0;
     const log = (cur.log || []).slice(-30); if (why) log.push([Math.floor(Date.now() / 1000), why]);
     fs.writeFileSync(LABLV, JSON.stringify({ level: lv, avail, load5, cpuP, up: cur.up || 0, at: Math.floor(Date.now() / 1000), log }));
