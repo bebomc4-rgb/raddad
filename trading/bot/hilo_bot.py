@@ -77,7 +77,7 @@ def levels(s):
     atr = float(tr[-14:].mean()) or (mh - ml)
     e = ema(c, 50)
     slope = (e[-1] - e[-6]) / max(atr, 1e-9)                 # ميل EMA50 بآخر 5 شمعات، بوحدات ATR
-    trend = 1 if slope > 0.6 else -1 if slope < -0.6 else 0
+    trend = 1 if slope > 0.2 else -1 if slope < -0.2 else 0   # 7/12: كان 0.6 ← باع بالطلوع الهادي (+0.2…+0.33) وانضرب 3 مرات
     push = (float(c[-1]) - float(c[-4])) / max(atr, 1e-9)         # دفعة آخر 3 شمعات (بوحدات ATR)
     return dict(mh=mh, ml=ml, atr=atr, trend=trend, slope=round(slope, 2), push=round(push, 2),
                 below=float(c[-1]) < ml, above=float(c[-1]) > mh)
