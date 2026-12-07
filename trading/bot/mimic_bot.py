@@ -23,7 +23,6 @@ ACCT2 = os.environ.get("KO_ACCT") == "2"
 DK = r"Z:\opt\raddad\data\kobot"
 SRC = [os.path.join(DK, "manual_learn.json"), os.path.join(DK, "acct2", "manual_learn.json")]
 OWN = os.path.join(DK, "acct2" if ACCT2 else "", "mimic_learn.json")
-OWNS = [os.path.join(DK, "mimic_learn.json"), os.path.join(DK, "acct2", "mimic_learn.json")]   # تعلّم مشترك: صفقات التلميذ بالحسابين
 MAGIC0 = 90400
 DEMO_ONLY = True
 FILLS = (mt5.ORDER_FILLING_FOK, mt5.ORDER_FILLING_IOC, mt5.ORDER_FILLING_RETURN)
@@ -102,8 +101,7 @@ def model(sym):
     S = []
     for p in SRC:
         S += [dict(x, src="إنت") for x in rj(p, {}).get("t", []) if x.get("f")]
-    for p in OWNS:                                                    # أخطاء وأرباح التلميذ بالحسابين مع بعض
-        S += [dict(x, src="أنا") for x in rj(p, {}).get("t", []) if x.get("f")]
+    S += [dict(x, src="أنا") for x in rj(OWN, {}).get("t", []) if x.get("f")]
     out = {}
     for s in {x["sym"] for x in S}:
         A = [x for x in S if x["sym"] == s]
