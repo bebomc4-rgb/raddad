@@ -157,6 +157,7 @@ def ep_t():
 # لكل بوت × (دهب/غيرو): أعمق نزلة (mae) لصفقة رابحة لكل 0.01 لوت من سجل الحسابين. بينطبّق بس إذا ≥ 5 رابحات
 # والحساب على الصفقات القديمة قال إنو القص بيزيد الربح. الحد للصفقة = أعمق نزلة × (اللوت ÷ 0.01) + 2$.
 CUT_EXTRA = 2.0
+MAX_LOSS_A = 2.0           # طلب صاحب البوت 7/12: «أقل من 2$ بالصفقة، أوعك تخسر أكتر» ← حساب A: ولا صفقة بتخسر أكتر من 2$
 CUT_EXTRA_BY = {"التلميذ": 1.0}   # طلب صاحب البوت 7/12: التلميذ +1$ بس فوق أعمق نزلة لرابحاتو
 REPEAT_WIN = True          # طلب صاحب البوت 7/12: «خلّي يضل يتكرّر الرابح» — بلا وقفة بعد الربح، والصياد بيكمّل بعد الربح
 NO_LOSS_STOP = True        # طلب صاحب البوت 7/12: ولا بوت بيوقف بسبب خسارة (3 غلطات/تحت 65%/وقفات بعد الخسارة) — بس بيتسجّل للتعلّم
@@ -193,9 +194,10 @@ def cut_table():
 def cut_usd(who, sym, lot):
     """الخسارة يلي بعدها منسكّر (بالدولار للصفقة)، أو None إذا ما في حد لهالبوت."""
     c = cut_table().get(f"{who}|{'XAU' if str(sym).startswith('XAU') else 'FX'}")
-    if not c or not c.get("on"):
-        return None
-    return c["thr"] * (float(lot) / 0.01) + c.get("extra", CUT_EXTRA)
+    v = c["thr"] * (float(lot) / 0.01) + c.get("extra", CUT_EXTRA) if (c and c.get("on")) else None
+    if not ACCT2:                                         # A: سقف ثابت 2$ مهما كان
+        v = MAX_LOSS_A if v is None else min(v, MAX_LOSS_A)
+    return v
 
 
 _B = {"t": 0.0, "b": None}
@@ -211,6 +213,8 @@ def cap(usd, mt5=None, pct_override=None):
         if time.time() - _B.get("pt", 0) > 30:
             _B["pt"], _B["pct"] = time.time(), float(_j(SIZE, {}).get("risk_pct", 1.0 if ACCT2 else 1.5))   # A: 1.5% (7/12: بـ 3% الكسر ب فتح 0.06 وخسر 13.86$)، B: 1%
         pct = _B["pct"] if pct_override is None else float(pct_override)
+        if not ACCT2:                                     # A: أقصى خسارة للصفقة 2$ (اللوت بيصغر، وإذا ما زبط حتى عـ 0.01 البوت بيتخطّى)
+            usd = min(float(usd), MAX_LOSS_A)
         if _B["b"] and pct > 0:
             return max(0.5, min(float(usd), _B["b"] * pct / 100.0))
     except Exception:
