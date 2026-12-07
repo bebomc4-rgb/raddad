@@ -11,12 +11,14 @@ UNITS: سطر لكل بوت — الاسم|البرنامج ووسائطو|ال�
 UNITS = """
 news|news_trader.py|news.log|1
 mimic|mimic_bot.py|mimic.log|1
+hilo|hilo_bot.py|hilo.log|1
 """
 
 # مجال الـ magic لكل بوت (لازم ما يتداخل مع غيرو)، واسمو باللوحة، وشو بينكتب جنب صفقاتو
 BOTS = {
     "news": dict(lo=90300, hi=90399, label="📰 بوت الأخبار", who="الأخبار"),
     "mimic": dict(lo=90400, hi=90499, label="🧑‍🎓 التلميذ (بيتعلّم منك)", who="التلميذ"),
+    "hilo": dict(lo=90500, hi=90599, label="↕️ اختراعك (قناة القمم والقيعان)", who="اختراعك"),
 }
 
 

@@ -52,17 +52,17 @@ def lab_syms():
 
 
 def lab_on(keys, ts=None):
-    """الاستراتيجيات الشغّالة بالمختبر هلق: الكسر ودونشيان وhilo (فكرة صاحب البوت) دايماً + 8 بالدور (كل 3 ساعات المجموعة يلي بعدها)."""
+    """الاستراتيجيات الشغّالة بالمختبر هلق: الكسر ودونشيان دايماً (اختراعك صار بوت لحالو hilo_bot) + 8 بالدور (كل 3 ساعات المجموعة يلي بعدها)."""
     ts = time.time() if ts is None else ts
     per = {0: LAB_AT_ONCE, 1: 2, 2: 1}.get(lab_level(), 0)
     if per == 0:                                          # 🧯 درجة 3: المختبر واقف، بس الكسر ودونشيان
-        return [k for k in keys if k in ("straddle", "donch", "hilo")]
-    ks = sorted(k for k in keys if k not in ("straddle", "donch", "hilo"))
+        return [k for k in keys if k in ("straddle", "donch")]
+    ks = sorted(k for k in keys if k not in ("straddle", "donch", "hilo"))   # hilo: صار بوت لحالو (hilo_bot)
     if not ks:
-        return [k for k in keys if k in ("straddle", "donch", "hilo")]
+        return [k for k in keys if k in ("straddle", "donch")]
     n = max(1, (len(ks) + per - 1) // per)
     i = int(ts // VSLOT) % n
-    return [k for k in keys if k in ("straddle", "donch", "hilo")] + ks[i * per:(i + 1) * per]                                   # 7/12/2026 04:00 UTC: بداية النسخ (قبلها كلشي «الأصلي»)
+    return [k for k in keys if k in ("straddle", "donch")] + ks[i * per:(i + 1) * per]                                   # 7/12/2026 04:00 UTC: بداية النسخ (قبلها كلشي «الأصلي»)
 
 
 def variant(bot, ts=None, acct2=None):
@@ -73,7 +73,7 @@ def variant(bot, ts=None, acct2=None):
     return (int(ts // VSLOT) + sum(map(ord, str(bot)))) % len(VARIANTS)
 LAB_T0 = 1796610600                                    # 7/12/2026 02:30 UTC: بداية المختبر — قبلها كل البوتات كانت عالفريم الافتراضي
 OFF = {"A": 0, "B": 2, "donch": 1, "news": 0}          # كل بوت بيبلّش من فريم غير ← بنفس الساعتين في فريمات مختلفة شغّالة
-NAME = {"الكسر أ": "A", "الكسر ب": "B", "دونشيان": "donch", "الأخبار": "news", "الصياد": "hunter", "التلميذ": "mimic"}
+NAME = {"الكسر أ": "A", "الكسر ب": "B", "دونشيان": "donch", "الأخبار": "news", "الصياد": "hunter", "التلميذ": "mimic", "اختراعك": "hilo_u"}
 NAME_AR = {v: k for k, v in NAME.items()}
 TF_AR = {1: "دقيقة", 5: "5 دقايق", 15: "ربع ساعة", 30: "نص ساعة", 60: "ساعة"}
 
