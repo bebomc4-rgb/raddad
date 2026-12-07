@@ -1,0 +1,90 @@
+# -*- coding: utf-8 -*-
+"""🧪 المختبر (طلب صاحب البوت 7/12/2026):
+  • حساب B = مختبر: كل بوت بيجرّب كل الفريمات بالدور (كل ساعتين فريم)، والنتايج بتنحسب لكل بوت × فريم × ساعة × عملة.
+  • حساب A = الشغل الحقيقي: بياخد أحسن فريم لكل بوت (إذا ثبت بالمختبر)، وبيتجنّب (بوت×عملة) و(بوت×ساعة) يلي ثبت إنها بتخسر.
+  • حجم المخاطرة من الرصيد: أقصى خسارة للصفقة = نسبة من الرصيد الحالي (size.json risk_pct، افتراضي 1%).
+القرارات بيكتبها promote.py (من لوحة الحساب A) بـ data/kobot/promote.json. هالملف بيقرا بس."""
+import json
+import os
+import time
+
+ACCT2 = os.environ.get("KO_ACCT") == "2"
+DK = r"Z:\opt\raddad\data\kobot"
+PROMOTE = os.path.join(DK, "promote.json")
+SIZE = os.path.join(DK, "acct2" if ACCT2 else "", "size.json")
+
+TFS = [1, 5, 15, 30, 60]                               # دقيقة، 5، ربع ساعة، نص ساعة، ساعة
+DEFAULT = {"A": 1, "B": 1, "donch": 30, "news": 1, "hunter": 1, "mimic": 1}
+ROT = {"A": TFS, "B": TFS, "donch": TFS, "news": [1, 5, 15]}   # الصياد والتلميذ مبنيين عالدقيقة (نطاق اليوم / مقارنة بصفقاتك) ← ما بيدوروا
+SLOT_S = 2 * 3600
+OFF = {"A": 0, "B": 2, "donch": 1, "news": 0}          # كل بوت بيبلّش من فريم غير ← بنفس الساعتين في فريمات مختلفة شغّالة
+NAME = {"الكسر أ": "A", "الكسر ب": "B", "دونشيان": "donch", "الأخبار": "news", "الصياد": "hunter", "التلميذ": "mimic"}
+
+
+def _j(p, d):
+    try:
+        with open(p, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return d
+
+
+_C = {"t": 0.0, "p": {}}
+
+
+def promote():
+    if time.time() - _C["t"] > 30:
+        _C["t"], _C["p"] = time.time(), _j(PROMOTE, {})
+    return _C["p"]
+
+
+def rot_tf(bot, ts):
+    L = ROT.get(bot)
+    if not L:
+        return DEFAULT.get(bot, 1)
+    return L[(int(ts // SLOT_S) + OFF.get(bot, 0)) % len(L)]
+
+
+def tf(bot, ts=None, acct2=None):
+    """الفريم (بالدقايق) يلي لازم يشتغل عليه البوت. B: بالدور. A: أحسن فريم من المختبر وإلا الافتراضي."""
+    ts = time.time() if ts is None else ts
+    a2 = ACCT2 if acct2 is None else acct2
+    if a2:
+        return rot_tf(bot, ts)
+    hist = promote().get("tf_hist", [])                   # [[وقت، بوت، فريم]] ← نعرف فريم صفقة قديمة كمان
+    cur = DEFAULT.get(bot, 1)
+    for t0, b, m in hist:
+        if b == bot and t0 <= ts:
+            cur = m
+    return cur
+
+
+def blocked(bot, sym, ts=None):
+    """للحساب A بس: (بوت×عملة) أو (بوت×ساعة دمشق) ثبت بالمختبر+A إنها بتخسر ← ما بيفوت."""
+    if ACCT2:
+        return False
+    p = promote()
+    ts = time.time() if ts is None else ts
+    h = int(((ts + 3 * 3600) % 86400) // 3600)
+    blk = p.get("block", {})
+    return f"{bot}|{sym}" in blk or f"{bot}|h{h}" in blk
+
+
+_B = {"t": 0.0, "b": None}
+
+
+def cap(usd, mt5=None):
+    """أقصى خسارة للصفقة = الأصغر بين رقم البوت ونسبة من الرصيد الحالي (size.json risk_pct، افتراضي 1%)."""
+    try:
+        if mt5 is not None and time.time() - _B["t"] > 30:
+            a = mt5.account_info()
+            if a is not None:
+                _B["t"], _B["b"] = time.time(), float(a.balance)
+        if time.time() - _B.get("pt", 0) > 30:
+            _B["pt"], _B["pct"] = time.time(), float(_j(SIZE, {}).get("risk_pct", 1.0))
+        pct = _B["pct"]
+        if _B["b"] and pct > 0:
+            return max(0.5, min(float(usd), _B["b"] * pct / 100.0))
+    except Exception:
+        pass
+    return float(usd)

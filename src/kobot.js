@@ -118,7 +118,8 @@ router.get('/api/kobot/live', ctx => {
   let live = null; try { live = JSON.parse(fs.readFileSync(path.join(D, 'live.json'), 'utf8')); } catch {}
   let live2 = null; try { live2 = JSON.parse(fs.readFileSync(path.join(D, 'acct2', 'live.json'), 'utf8')); } catch {}   // الحساب التاني (بوتات مستقلة)
   let bots = {}; try { bots = JSON.parse(fs.readFileSync(path.join(D, 'bots.json'), 'utf8')); } catch {}
-  return { live, live2, bots: Object.fromEntries(BOTKEYS().map(k => [k, bots[k] ?? 1])), ...kobotStatus() };
+  let bots2 = null; try { bots2 = JSON.parse(fs.readFileSync(path.join(D, 'acct2', 'bots.json'), 'utf8')); } catch {}   // 🧪 مفاتيح المختبر (B) لحالها
+  return { live, live2, bots: Object.fromEntries(BOTKEYS().map(k => [k, bots[k] ?? 1])), bots2: Object.fromEntries(BOTKEYS().map(k => [k, (bots2 || bots)[k] ?? 1])), ...kobotStatus() };
 });
 
 // 📈 شموع مباشرة للشارت (اللوحة بتطلبها كل ثانية): منكتب الرمز/الفريم المطلوب، والفيد بيرد بـ candles.json
@@ -142,8 +143,9 @@ router.get('/api/kobot/candles', ctx => {
 router.post('/api/kobot/bots', ctx => {
   sup(ctx);
   const b = {}; for (const k of BOTKEYS()) b[k] = ctx.body[k] ? 1 : 0;
-  fs.mkdirSync(D, { recursive: true });
-  fs.writeFileSync(path.join(D, 'bots.json'), JSON.stringify(b));   // run-bots.sh بيطبّقو خلال ثواني (بلا إعادة تشغيل MT5)
+  const DD = Number(ctx.body.acct) === 2 ? path.join(D, 'acct2') : D;   // 🧪 كل حساب مفاتيحو لحالو
+  fs.mkdirSync(DD, { recursive: true });
+  fs.writeFileSync(path.join(DD, 'bots.json'), JSON.stringify(b));   // run-bots.sh بيطبّقو خلال ثواني (بلا إعادة تشغيل MT5)
   return { ok: true, bots: b };
 });
 

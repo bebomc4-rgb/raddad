@@ -121,6 +121,7 @@
       <div class="row between"><div class="big">🎛 البوتات</div>
         <div class="row"><button class="on" id="allOn">▶ شغّل الكل</button><button class="off" id="allOff">■ وقّف الكل</button></div></div>
       <div class="bots" id="bots"></div>
+      <div id="labCard" style="margin-top:12px;padding-top:10px;border-top:1px solid #e5e7eb"></div>
       <div class="sub" style="margin-top:8px">التشغيل والإيقاف بثواني. البوت يلي بيوقف بتنلغى أوامرو المعلّقة، والصفقات المفتوحة بتضل بوقفها.</div>
     </div>
 
@@ -398,11 +399,30 @@ document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => cmd(b.datas
 
 // البوتات
 async function setBots(nb) {
-  try { const r = await api('/api/kobot/bots', nb); bots = r.bots; paintBots(); say('✅ انحفظ. بيتطبّق خلال ثواني.', true); fastN = 6; }
+  try { const r = await api('/api/kobot/bots', { ...nb, acct: ACC }); bots = r.bots; paintBots(); say('✅ انحفظ. بيتطبّق خلال ثواني.', true); fastN = 6; }
   catch (e) { say(e.message); }
 }
 $('allOn').onclick = () => api('/api/kobot/power', { on: true }).then(() => setBots(Object.fromEntries(Object.keys(BOT).map(k => [k, 1])))).catch(e => say(e.message));
 $('allOff').onclick = () => api('/api/kobot/power', { on: false }).then(() => { say('⏸ وقّفت البوتات وعم الغي أوامرهن المعلّقة.', true); fastN = 6; load(); }).catch(e => say(e.message));
+
+// 🧪 المختبر: B بيجرّب كل بوت على كل الفريمات، وA بياخد الأحسن وبيتجنّب الخسران (promote.py ← live.lab)
+const TFN = { 1: 'دقيقة', 5: '5 د', 15: 'ربع ساعة', 30: 'نص ساعة', 60: 'ساعة' };
+const LABN = { A: 'الكسر أ', B: 'الكسر ب', donch: 'دونشيان', news: 'الأخبار', hunter: 'الصياد', mimic: 'التلميذ' };
+function paintLab() {
+  const P = S?.live1?.lab || S?.live?.lab, E = S?.live?.epoch, el = $('labCard');
+  if (!el) return;
+  if (!P || P.err) { el.innerHTML = `<h3>🧪 المختبر (B ← A)</h3><div class="sub">${P?.err ? 'خطأ: ' + esc(P.err) : 'عم يجمّع أول نتايج…'}</div>`; return; }
+  const tfA = Object.entries(P.tf || {}).map(([b, m]) => `${LABN[b] || b}: <b>${TFN[m] || m + ' د'}</b>`).join(' • ');
+  const best = {};
+  for (const [k, v] of Object.entries(P.lab_tf || {})) { const [b, m] = k.split('|'); (best[b] = best[b] || []).push({ m: +m, ...v }); }
+  const rows = Object.entries(best).map(([b, L]) => `<tr><td>${LABN[b] || b}</td>` + [1, 5, 15, 30, 60].map(m => { const x = L.find(y => y.m === m); return `<td class="n ${x ? (x.pf >= 1 ? 'ok' : 'bad') : ''}">${x ? x.pf + ' <span class="mut">(' + x.n + ')</span>' : '—'}</td>`; }).join('') + '</tr>').join('');
+  const blk = Object.keys(P.block || {});
+  el.innerHTML = `<h3>🧪 المختبر: B بيجرّب، A بياخد الأحسن</h3>
+    <div class="sub">${E ? '🔄 العدّ من ' + tm(new Date(E.t * 1000).toISOString()) + ' برصيد ' + Number(E.balance).toFixed(2) + '$' + ' • ' : ''}الفريم بـ A: ${tfA}</div>
+    ${rows ? `<div class="sub" style="margin-top:6px">عامل الربح بالمختبر لكل فريم (فوق 1 = رابح، وبين القوسين عدد الصفقات):</div><table><tr><th>البوت</th>${[1, 5, 15, 30, 60].map(m => `<th>${TFN[m]}</th>`).join('')}</tr>${rows}</table>` : '<div class="sub">لسا ما في صفقات بالمختبر من بداية العدّ.</div>'}
+    <div class="sub" style="margin-top:6px">⛔ A ما بيفوت (${blk.length}): ${blk.length ? blk.map(esc).join('، ') : 'ولا شي لسا'}${(P.auto_off || []).length ? ' • ⏸ مطفي تلقائياً: ' + P.auto_off.join('، ') : ''}</div>
+    ${(P.log || []).slice(-5).reverse().map(([t, m]) => `<div class="sub">${tm(new Date(t * 1000).toISOString())} ${esc(m)}</div>`).join('')}`;
+}
 
 function paintBots() {
   const L = S?.live || {}, by = L.by_bot || {}, c = L.cfg || {}, pos = L.pos || [], off = S?.off;
@@ -440,7 +460,7 @@ function paint() {
   const s = S, L = s.live || {};
   const ageF = lastFast[ACC] ? (Date.now() - lastFast[ACC]) / 1000 : 1e9;   // 📡 المباشر (fast.json كل ربع ثانية)
   const age = Math.min(L.at ? (Date.now() - new Date(L.at)) / 1000 : 1e9, ageF);
-  bots = s.bots;
+  bots = ACC === 2 ? (s.bots2 || s.bots) : s.bots;                   // 🧪 كل حساب مفاتيحو لحالو
   $('state').textContent = (ACC === 2 ? '🅱️ الحساب التاني — ' : '') + (s.off ? '⏸ البوتات واقفة (MT5 واللوحة شغّالين)' : age < 30 ? '🟢 شغّال' : '🟡 ' + (ACC === 2 ? 'لوحة الحساب التاني عم تشتغل...' : s.stage)) + (L.login ? ' — حساب ' + L.login + ' على ' + L.server + (L.leverage ? ' • رافعة 1:' + L.leverage : '') + (L.demo === false ? ' • ⚠️ حقيقي' : L.demo ? ' • ديمو' : '') : '');
   $('conn').textContent = L.connected ? '✅ متصل بالوسيط' : '❌ مو متصل'; $('conn').className = 'tag ' + (L.connected ? 'ok' : 'bad');
   $('ea').textContent = L.ea ? '⚡ EA ' + (L.ea_ver || '') + ' + حارس الربح 🔒' : L.guard ? '🔒 حارس الربح شغّال (كل 50ms)' : '🐢 حارس الربح مو شغّال'; $('ea').className = 'tag ' + (L.ea || L.guard ? 'ok' : 'bad');
@@ -450,7 +470,7 @@ function paint() {
   $('bal').textContent = usd(L.balance); $('eq').textContent = usd(L.equity);
   $('fl').textContent = money(L.profit); $('fl').className = cls(L.profit);
   $('tpl').textContent = money(L.today_pl); $('tpl').className = cls(L.today_pl);
-  paintBots();
+  paintBots(); try { paintLab(); } catch {}
   const R = L.risk || {};
   const nd = (L.today_pl ?? 0) + (L.profit ?? 0);
   $('netD').textContent = res(nd); $('netD').className = cls(nd);

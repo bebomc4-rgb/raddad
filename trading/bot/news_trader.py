@@ -56,7 +56,8 @@ def cfg():
             window=int(min(600, max(20, g.get("window", 120)))),
             hold_min=int(min(240, max(5, g.get("hold_min", 60)))),
             medium=bool(g.get("medium", False)))
-    return _C[1]
+    import kolab
+    return dict(_C[1], max_loss=kolab.cap(_C[1]["max_loss"], mt5))   # 🧪 نسبة من الرصيد الحالي
 
 
 # ===== الأخبار =====
@@ -100,7 +101,9 @@ def events():
 # ===== أدوات =====
 def atr_m1(sym, before):
     """متوسط حركة الدقيقة (آخر 20 دقيقة قبل الخبر)"""
-    r = mt5.copy_rates_from_pos(sym, mt5.TIMEFRAME_M1, 0, 40)
+    import kolab                                                  # 🧪 B: فريم بالدور (1/5/15)، A: أحسن فريم من المختبر
+    tfm = {1: mt5.TIMEFRAME_M1, 5: mt5.TIMEFRAME_M5, 15: mt5.TIMEFRAME_M15}.get(kolab.tf("news"), mt5.TIMEFRAME_M1)
+    r = mt5.copy_rates_from_pos(sym, tfm, 0, 40)
     if r is None or len(r) < 22:
         return None
     rows = [x for x in r if x["time"] < before] or list(r)
@@ -215,6 +218,11 @@ def main():
                         b["hit"], b["t_hit"] = d, now                 # أول مرة: منستنى تأكيد
                         continue
                     if now - b["t_hit"] < 0.4:
+                        continue
+                    import kolab
+                    if kolab.blocked("news", s):                     # 🧪 A: ثبت بالمختبر إنها بتخسر
+                        done.add(key)
+                        log(f"⛔ {s}: المختبر بيقول الأخبار عهالعملة/هالساعة بتخسر — ما دخلت")
                         continue
                     px = tk.ask if d > 0 else tk.bid
                     sl_d = max(0.5 * abs(move), 1.2 * b["atr"], 3 * sp)

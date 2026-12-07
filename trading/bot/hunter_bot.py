@@ -61,6 +61,15 @@ def keep_frac(peak, dd):
 HALF_AT = 0.5                                         # تسكير نص الصفقة عند نص الهدف (إذا التركيبة بتقول)
 RISK_PCT = 0.5
 MAX_LOSS_USD = 10.0
+
+
+def ML():
+    """🧪 أقصى خسارة للصفقة: الأصغر بين 10$ ونسبة من الرصيد الحالي (kolab.cap، size.json)."""
+    try:
+        import kolab
+        return kolab.cap(MAX_LOSS_USD, mt5)
+    except Exception:
+        return MAX_LOSS_USD
 HARD_MAX_LOT = 0.10
 MAX_TRADES_DAY = 2
 MAX_OPEN = 4
@@ -516,7 +525,7 @@ def lot_for(info, capital, d_price, mult=1.0):
     per_lot = d_price * usd_per_price(info)
     if per_lot <= 0:
         return info.volume_min or 0.01
-    lot = min(capital * RISK_PCT / 100, MAX_LOSS_USD) * mult / per_lot
+    lot = min(capital * RISK_PCT / 100, ML()) * mult / per_lot
     step = getattr(info, "volume_step", 0.01) or 0.01
     lot = max(info.volume_min or 0.01, np.floor(lot / step + 1e-9) * step)    # لتحت، لحتى ما تتعدّى الخسارة الحد
     return round(min(lot, HARD_MAX_LOT), 2)
@@ -558,8 +567,8 @@ def manage(sym, ss, now_h):
         if now_h >= EXIT_HOUR:
             close_pos(sym, p, f"الساعة {EXIT_HOUR}:00 خلص اليوم ({p.profit:+.2f}$)")
             continue
-        if p.profit <= -MAX_LOSS_USD:
-            close_pos(sym, p, f"الخسارة وصلت {MAX_LOSS_USD:g}$")
+        if p.profit <= -ML() * 1.3:
+            close_pos(sym, p, f"الخسارة وصلت {ML():.1f}$")
             continue
         if m.get("t1") and not m.get("half") and move >= m["t1"] * dd:              # نص الصفقة عند نص الهدف
             step = getattr(info, "volume_step", 0.01) or 0.01
@@ -628,6 +637,9 @@ def try_open(sym, ss, stats, bars, dc, now, now_h, capital, news, day_pnl):
         import ledger
         if ledger.blocked("hunter", sym):
             return "⛔ موقوفة مؤقتاً: خسّرت بالحقيقي (السجل الحقيقي)، برجع بجرّبها بعد شوي"
+        import kolab
+        if kolab.blocked("hunter", sym):
+            return "⛔ المختبر: هالعملة أو هالساعة بتخسّر للصياد، الحساب A ما بيفوت فيها"
     except Exception:
         pass
     if not stats or "cfg" not in stats:
@@ -696,8 +708,8 @@ def try_open(sym, ss, stats, bars, dc, now, now_h, capital, news, day_pnl):
     tp = round(price + side * target * dd, dg)
     mult = 0.5 if ss.get("streak", 0) >= 2 else 1.0
     lot = lot_for(info, capital, dd, mult)
-    if dd * usd_per_price(info) * lot > MAX_LOSS_USD * 1.2:
-        return f"الوقف بعيد كتير على أصغر لوت (خسارة ≈{dd * usd_per_price(info) * lot:.0f}$ > {MAX_LOSS_USD:g}$)، تركت الكسر"
+    if dd * usd_per_price(info) * lot > ML() * 1.2:
+        return f"الوقف بعيد كتير على أصغر لوت (خسارة ≈{dd * usd_per_price(info) * lot:.0f}$ > {ML():.1f}$)، تركت الكسر"
     res = mt5.order_send(dict(action=mt5.TRADE_ACTION_DEAL, symbol=sym, volume=lot,
                               type=mt5.ORDER_TYPE_BUY if side == 1 else mt5.ORDER_TYPE_SELL, price=price, sl=sl, tp=tp,
                               deviation=DEVIATION, magic=magic(sym), comment="HUNTER", type_filling=filling(info)))

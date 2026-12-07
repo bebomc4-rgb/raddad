@@ -61,6 +61,8 @@ stop() { local g="${PG[$1]:-}"; [ -n "$g" ] || return 0
     *2) printf '{"do":"cancel_orders","bot":"%s","by":"stop"}' "${1%2}" > "$L/acct2/cmd_stop_${1%2}.json";;
     *) printf '{"do":"cancel_orders","bot":"%s","by":"stop"}' "$1" > "$L/cmd_stop_$1.json";; esac; }   # أوامرو المعلّقة بتنلغى
 want() { [ -f "$L/off" ] && return 1; [ -f "$L/bots.json" ] || return 0; ! grep -Eq "\"$1\": *0" "$L/bots.json"; }
+# 🧪 الحساب التاني (المختبر) إلو مفاتيحو لحالو: acct2/bots.json (إذا مو موجود: متل الأساسي)
+want2() { [ -f "$L/off" ] && return 1; local f="$L/acct2/bots.json"; [ -f "$f" ] || f="$L/bots.json"; [ -f "$f" ] || return 0; ! grep -Eq "\"$1\": *0" "$f"; }
 declare -A PG=() ARGS=() LOGF=() LAST=() TWO=() ST=()
 # ⏱ بوت واحد بيبلّش كل دورة (2 ث): إذا كلهن بلّشوا سوا (بعد تحديث) الرام بتطلع فوق الحد وMT5 التاني بيعلق دقايق
 SN=0
@@ -156,7 +158,7 @@ while sleep 2; do
         alive guard2 || { [ -n "${PG[guard2]:-}" ] && echo "[$(date -Is)] حارس الحساب التاني وقع — رجّعتو" >> "$L/run.log"; start2 guard2 guard.log kobot_guard.py; }
         alive feed2 || { [ -n "${PG[feed2]:-}" ] && echo "[$(date -Is)] لوحة الحساب التاني وقعت — رجّعتها" >> "$L/run.log"; sync2; start2 feed2 feed.log kobot_feed.py; }
         for b in A B hunter $UX; do
-          if want "$b" && [ "${TWO[$b]:-1}" != 0 ]; then
+          if want2 "$b" && [ "${TWO[$b]:-1}" != 0 ]; then
             if ! alive "${b}2" && [ $((now - ${LAST[${b}2]:-0})) -ge 20 ] && slot2; then LAST[${b}2]=$now; sync2; start2 "${b}2" "${LOGF[$b]}" ${ARGS[$b]}; fi
           elif [ -n "${PG[${b}2]:-}" ]; then stop "${b}2"; fi
         done

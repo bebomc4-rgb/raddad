@@ -51,7 +51,8 @@ def wj(p, o):
 
 def cfg():
     c = rj(os.path.join(HERE, "mimic_cfg.json"), {})
-    return dict(lot=min(2.0, max(0.01, float(c.get("lot", 0.05)))), max_loss=min(200.0, max(1.0, float(c.get("max_loss", 10.0)))))
+    import kolab                                                  # 🧪 أقصى خسارة = نسبة من الرصيد الحالي
+    return dict(lot=min(2.0, max(0.01, float(c.get("lot", 0.05)))), max_loss=kolab.cap(min(200.0, max(1.0, float(c.get("max_loss", 10.0)))), mt5))
 
 
 # ===== وضع السوق (نفس حساب الفيد man_feat) =====
@@ -263,6 +264,9 @@ def main():
                     continue
                 f = feat(s)
                 if not f:
+                    continue
+                import kolab
+                if kolab.blocked("mimic", s):                      # 🧪 A: ثبت بالمختبر إنها بتخسر
                     continue
                 for buy in (True, False):
                     k = key(buy, f)

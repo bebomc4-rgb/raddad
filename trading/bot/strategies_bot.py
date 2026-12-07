@@ -24,6 +24,7 @@ import MetaTrader5 as mt5
 
 import strategies as S
 import ledger
+import kolab
 import kosyms
 import kowin
 
@@ -106,7 +107,7 @@ def _scfg():
         ov = _j(ovp, {}) or {}                                        # 🎯 «عالهدف بس» (بلا قفل ربح ولا لحاق ستوب) — لكل حساب لحالو
         if ov.get("mode") == "target":
             _SC[1].update(target_only=True, lock_from=1e9)
-    return _SC[1]
+    return dict(_SC[1], max_loss=kolab.cap(_SC[1]["max_loss"], mt5))    # 🧪 أقصى خسارة = نسبة من الرصيد الحالي (size.json)
 # أقصى خسارة حقيقية للصفقة بالكسر واللوت: straddle_cfg.json (lot_A/lot_B، max_loss_A/max_loss_B) من لوحة التحكم — الافتراضي أ 0.03/15$، ب 0.17/40$
 MAX_LOSS_USD = 40.0 if "--lab" in sys.argv else 10.0     # المختبر: الدهب بلوت 0.01 وقفو ممكن يوصل 25–35$
 MAX_LOSS_KEY = {"donch": 40.0}   # دونشيان: متل مختبر الكمبيوتر (الدهب بلوت 0.01 وقفو 25–35$ على فريم نص ساعة) — كان يتخطّى إشارات الدهب
@@ -117,7 +118,7 @@ H_FROM, H_TO = 1, 22
 SPREAD_X = 3.0
 MAX_SPREAD_FRAC = 0.10
 TP_USD = 0.50                      # من سجلك: لو سكّرنا على +0.5$ كان ربحنا (59% من الصفقات بتوصلها)              # ما منفوت إذا السبريد أكتر من 10% من مسافة الوقف
-TFM = {15: mt5.TIMEFRAME_M15, 30: mt5.TIMEFRAME_M30, 60: mt5.TIMEFRAME_H1, 5: mt5.TIMEFRAME_M5}
+TFM = {1: mt5.TIMEFRAME_M1, 15: mt5.TIMEFRAME_M15, 30: mt5.TIMEFRAME_M30, 60: mt5.TIMEFRAME_H1, 5: mt5.TIMEFRAME_M5}
 REASON = {4: "وقف", 5: "هدف"}
 MODE_FILE = os.path.join(HERE, "strat_mode.json")
 RESULTS = os.path.join(HERE, "strat_results.json")
@@ -257,6 +258,7 @@ class Runner:
     def __init__(self, key, syms):
         self.key = key
         self.name, self.icon, self.tf, self.maxb = S.SYSTEMS[key]
+        self.kb = ("B" if SB_B else "A") if key == "straddle" else key      # 🧪 اسم البوت بالمختبر (kolab)
         self.syms = list(syms)
         self.magic = {s: S.magic_of(key, s) + (1000000 if SB_B else 0) for s in self.syms}
         self.legacy = {}
@@ -306,8 +308,10 @@ class Runner:
                                 comment=f"KO {self.key} {why}", type_time=mt5.ORDER_TIME_GTC, type_filling=filling(info)))
         return r is not None and r.retcode == mt5.TRADE_RETCODE_DONE
 
-    def atr_now(self, s, tf=1, n=20):
-        """ATR على فريم الدقيقة (متل الفيديو: XAUUSD M1)."""
+    def atr_now(self, s, tf=None, n=20):
+        """ATR على فريم الدقيقة (متل الفيديو: XAUUSD M1). الكسر: على فريمو من المختبر (kolab)."""
+        if tf is None:
+            tf = kolab.tf(self.kb) if self.key == "straddle" else 1
         c = self.__dict__.setdefault("_atr", {})
         v = c.get((s, tf))
         if v and time.time() - v[0] < 20:
@@ -395,7 +399,8 @@ class Runner:
         d = a * k
         tk = mt5.symbol_info_tick(s)
         one = abs(mt5.order_calc_profit(mt5.ORDER_TYPE_BUY, s, LOT, tk.ask, tk.ask - d) or 0.0) if tk else 0.0
-        return d * (MAX_LOSS_USD / one) if one > MAX_LOSS_USD else d
+        ml = kolab.cap(MAX_LOSS_USD, mt5)
+        return d * (ml / one) if one > ml else d
 
     def hand_exit(self, p, s, info, tick):
         """✋🧠 التعلّم من تسكيراتك: إذا إنت عادةً بتسكّر صفقات هالبوت عند +X R (وطلع تسكيرك صح بعد 30 د)، البوت بيسكّر هونيك.
@@ -545,7 +550,7 @@ class Runner:
         """🪝 بيفوت فوراً باتجاه آخر شمعة دقيقة، والوقف لصيق وبيلحق.
         🎣 متل الفيديو: Buy Stop فوق السعر و Sell Stop تحتو (لصيقين، بيلحقوا السعر)، أول ما يتفعّل واحد بينلغى التاني،
         الوقف لصيق وبيلحق، وبس يسكّر بيرجع يحط الزوج من جديد — طول ما في حركة قوية (أو ساعة بعد «جرّب»)."""
-        if ledger.blocked(self.key, s) or time.time() > self.active_until(s):   # ثبت إنو بيخسّر بالحقيقي = ما بيفوت
+        if ledger.blocked(self.key, s) or kolab.blocked(self.kb, s) or time.time() > self.active_until(s):   # ثبت إنو بيخسّر بالحقيقي = ما بيفوت
             if self.key == "straddle":                              # انتهى الوقت: منشيل الأوامر المعلّقة
                 for o in (mt5.orders_get(symbol=s) or []):
                     if o.magic == self.magic[s]:
@@ -730,6 +735,8 @@ class Runner:
 
     def tick(self, positions):
         key, name, tf, maxb = self.key, self.name, self.tf, self.maxb
+        if self.kb in kolab.ROT:                                     # 🧪 B: فريم بالدور، A: أحسن فريم من المختبر
+            tf = kolab.tf(self.kb)
         mine = [p for p in positions if p.magic in self.mset]
         n_open = len(mine)
         loop_syms = [s for s in self.syms if s in self.allowed or any(p.symbol == s for p in mine)]
@@ -780,7 +787,7 @@ class Runner:
                     self.say(f"⏱️ {s} {name}: طوّلت الصفقة ({maxb} شمعة)، سكّرتها", getattr(r, "retcode", None))
             if s not in self.allowed:
                 continue
-            if ledger.blocked(key, s):                               # ثبت بالحقيقي إنو بيخسّر: موقوف مؤقتاً
+            if ledger.blocked(key, s) or kolab.blocked(self.kb, s):  # ثبت بالحقيقي إنو بيخسّر: موقوف مؤقتاً
                 continue
             if key in ("trail", "straddle"):                         # هدول بيشتغلوا بطريقة الفيديو (manual_tick)، مو بإشارة الشمعة
                 continue
@@ -832,7 +839,7 @@ class Runner:
                 tp = entry + d * sl_d * (TP_USD / one)
             typ = mt5.ORDER_TYPE_BUY if d > 0 else mt5.ORDER_TYPE_SELL
             loss = abs(mt5.order_calc_profit(typ, s, LOT, entry, sl) or 0.0)
-            if loss > MAX_LOSS_KEY.get(key, MAX_LOSS_USD) or loss == 0.0:
+            if loss > kolab.cap(MAX_LOSS_KEY.get(key, MAX_LOSS_USD), mt5) or loss == 0.0:
                 self.say(f"⏸ {s} {name}: خسارة الوقف {loss:.1f}$ أكبر من الحد، تخطّيت الإشارة")
                 continue
             dg = info.digits
