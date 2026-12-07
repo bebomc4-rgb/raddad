@@ -151,6 +151,47 @@ def ep_t():
     return _E["e"]
 
 
+# ===== ✂️ حد القص (طلب صاحب البوت 7/12/2026: «شوف أعمق نزلة للرابحة، وزيد عليها 2$ بس، ويلي أكتر خسران ← سكّرو») =====
+# لكل بوت × (دهب/غيرو): أعمق نزلة (mae) لصفقة رابحة لكل 0.01 لوت من سجل الحسابين. بينطبّق بس إذا ≥ 5 رابحات
+# والحساب على الصفقات القديمة قال إنو القص بيزيد الربح. الحد للصفقة = أعمق نزلة × (اللوت ÷ 0.01) + 2$.
+CUT_EXTRA = 2.0
+_CT = {"t": 0.0, "c": {}}
+
+
+def cut_table():
+    if time.time() - _CT["t"] < 300:
+        return _CT["c"]
+    _CT["t"] = time.time()
+    rows = []
+    for p in (os.path.join(DK, "journal.json"), os.path.join(DK, "acct2", "journal.json")):
+        for x in _j(p, []):
+            if x.get("who") in (None, "يدوي") or x.get("err") or not x.get("lot") or x.get("mae") is None:
+                continue
+            k = f"{x['who']}|{'XAU' if str(x.get('sym', '')).startswith('XAU') else 'FX'}"
+            n = float(x["lot"]) / 0.01
+            rows.append((k, float(x["pl"]) / n, float(x["mae"]) / n, n))
+    out = {}
+    for k in {r[0] for r in rows}:
+        xs = [r for r in rows if r[0] == k]
+        W = [r for r in xs if r[1] > 0]
+        if len(W) < 5:
+            continue
+        thr = -min(r[2] for r in W)                       # أعمق نزلة لرابحة (لكل 0.01 لوت)
+        cut = lambda r: -(thr + CUT_EXTRA / r[3]) if r[2] <= -(thr + CUT_EXTRA / r[3]) else r[1]
+        real, sim = sum(r[1] for r in xs), sum(cut(r) for r in xs)
+        out[k] = dict(thr=round(thr, 2), n=len(xs), w=len(W), real=round(real, 2), sim=round(sim, 2), on=sim > real)
+    _CT["c"] = out
+    return out
+
+
+def cut_usd(who, sym, lot):
+    """الخسارة يلي بعدها منسكّر (بالدولار للصفقة)، أو None إذا ما في حد لهالبوت."""
+    c = cut_table().get(f"{who}|{'XAU' if str(sym).startswith('XAU') else 'FX'}")
+    if not c or not c.get("on"):
+        return None
+    return c["thr"] * (float(lot) / 0.01) + CUT_EXTRA
+
+
 _B = {"t": 0.0, "b": None}
 
 

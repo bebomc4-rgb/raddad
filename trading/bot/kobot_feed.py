@@ -1328,6 +1328,25 @@ def guard_profit(ps):
         mv = (px - p.price_open) * d
         g["pk"] = pk = max(g["pk"], mv)
         r0 = g["r0"]
+        try:                                                     # ✂️ حد القص: الستوب ما بيكون أبعد من (أعمق نزلة للرابحة + 2$)
+            import kolab
+            cu = kolab.cut_usd(who(p.magic), p.symbol, p.volume)
+            if cu:
+                per = abs(mt5.order_calc_profit(mt5.ORDER_TYPE_BUY if d > 0 else mt5.ORDER_TYPE_SELL, p.symbol, p.volume, p.price_open, p.price_open + d) or 0.0)
+                if per > 0:
+                    cut_px = round(p.price_open - d * cu / per, info.digits)
+                    if not p.sl or (cut_px - p.sl) * d > info.point:
+                        if (px - cut_px) * d <= max((getattr(info, "trade_stops_level", 0) or 0) * info.point, sp):
+                            close_pos(p)
+                            print(f"[{datetime.now(timezone.utc).isoformat()}] ✂️ سكّرت {who(p.magic)} {p.symbol} #{p.ticket}: وصلت حد القص {cu:.2f}$", flush=True)
+                            continue
+                        g["t"] = now
+                        r_ = mt5.order_send(dict(action=mt5.TRADE_ACTION_SLTP, symbol=p.symbol, position=p.ticket, sl=cut_px, tp=p.tp, magic=p.magic))
+                        if r_ is not None and r_.retcode == mt5.TRADE_RETCODE_DONE:
+                            print(f"[{datetime.now(timezone.utc).isoformat()}] ✂️ {who(p.magic)} {p.symbol} #{p.ticket}: الستوب {p.sl} ← {cut_px} (حد القص {cu:.2f}$)", flush=True)
+                        continue
+        except Exception as e:
+            print("cut:", repr(e)[:120], flush=True)
         want = None
         if pk >= max(3 * sp, PG_BE * r0):
             want = p.price_open + d * sp                         # 🛡 تعادل + سبريد
@@ -1790,7 +1809,7 @@ def main():
                         ping_ms=v_ping, ping_mt5=round((ti.ping_last or 0) / 1000, 1), api_ms=api_ms,
                         pos=pos, orders=ords, today=hist[-60:], today_pl=tpl,
                         today_n=len(hist), news=v_news, cmd=last_cmd, ea=v_ea[0], ea_ver=v_ea[1], guard=v_ea[2], cfg=v_cfg, cfg_at=cfg_at, syms=v_syms,
-                        by_bot=by_bot, by_hand=hand, hand_rules=hand_rules_now(), man=_ML[2], basket=_BK.get("last"), sym_stats=SYMW[1], shadow=bool(SH_), sums=pnl_sums(), week_net=None, epoch=epoch(a), lab=v_lab, tf_now=_tf_now(), week=v_week, risk=v_risk, deposits=v_dep, journal=v_jr, loop_ms=round((time.time() - t0) * 1000), prof=dict(PROF), hist_dbg=_HD[1])
+                        by_bot=by_bot, by_hand=hand, hand_rules=hand_rules_now(), man=_ML[2], basket=_BK.get("last"), sym_stats=SYMW[1], shadow=bool(SH_), sums=pnl_sums(), week_net=None, epoch=epoch(a), lab=v_lab, tf_now=_tf_now(), cut=(__import__('kolab').cut_table() if True else None), week=v_week, risk=v_risk, deposits=v_dep, journal=v_jr, loop_ms=round((time.time() - t0) * 1000), prof=dict(PROF), hist_dbg=_HD[1])
             wjson(LIVE, live)
             try:
                 deadline_check()
