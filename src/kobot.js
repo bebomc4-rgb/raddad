@@ -288,22 +288,23 @@ if (fs.existsSync(D)) setInterval(() => { watch().catch(e => console.error('[kob
 
 // 🧯 تخفيف المختبر (B) لحالو إذا السيرفر قرّب يوقع أو يعلق — حساب A ما بينلمس أبداً (طلب صاحب البوت 7/12/2026).
 // lab_level.json: 0 عادي (4 استراتيجيات × 6 رموز) | 1 (2 × 3) | 2 (1 × الدهب) | 3 المختبر واقف + بوتات B الزيادة ما بتفتح جديد.
-// بيطلع درجة فوراً إذا الذاكرة المتاحة < 450 ميغا أو الحمل (5 د) > 3 × عدد المعالجات، وبينزل درجة إذا ضل مرتاح (> 1200 ميغا وحمل < 2×) 15 دقيقة.
+// بيطلع درجة (وحدة كل 5 د بالأكتر) إذا الذاكرة المتاحة < 450 ميغا أو ضغط المعالج (PSI avg60) > 70%، وبينزل درجة إذا ضل مرتاح (> 1200 ميغا وضغط < 40%) 15 دقيقة.
 const LABLV = path.join(D, 'lab_level.json');
 let labOk = 0;
 function labThrottle() {
   try {
     const t = fs.readFileSync('/proc/meminfo', 'utf8');
     const avail = Math.round(Number((/^MemAvailable:\s+(\d+)/m.exec(t) || [])[1] || 0) / 1024);
-    const load5 = Number(fs.readFileSync('/proc/loadavg', 'utf8').split(' ')[1]) || 0;
-    const ncpu = os.cpus().length || 1;
+    const load5 = Number(fs.readFileSync('/proc/loadavg', 'utf8').split(' ')[1]) || 0;   // للعرض بس: بـ Wine الحمل دايماً عالي
+    let cpuP = 0; try { cpuP = Number((/some avg10=[\d.]+ avg60=([\d.]+)/.exec(fs.readFileSync('/proc/pressure/cpu', 'utf8')) || [])[1]) || 0; } catch {}
     let cur = { level: 0, log: [] }; try { cur = JSON.parse(fs.readFileSync(LABLV, 'utf8')); } catch {}
     let lv = cur.level || 0, why = '';
-    if (avail && (avail < 450 || load5 > 3 * ncpu)) { labOk = 0; if (lv < 3) { lv++; why = `⬆️ خففت المختبر لدرجة ${lv} (الذاكرة ${avail} ميغا، الحمل ${load5})`; } }
-    else if (avail > 1200 && load5 < 2 * ncpu) { labOk += 1; if (lv > 0 && labOk >= 30) { lv--; labOk = 0; why = `⬇️ السيرفر مرتاح ← المختبر رجع لدرجة ${lv}`; } }
+    const upOk = Date.now() / 1000 - (cur.up || 0) > 300;            // درجة وحدة كل 5 د بالأكتر (بعد إعادة التشغيل في قفزة عادية)
+    if (avail && (avail < 450 || cpuP > 70)) { labOk = 0; if (lv < 3 && upOk) { lv++; cur.up = Math.floor(Date.now() / 1000); why = `⬆️ خففت المختبر لدرجة ${lv} (الذاكرة ${avail} ميغا، ضغط المعالج ${cpuP}%)`; } }
+    else if (avail > 1200 && cpuP < 40) { labOk += 1; if (lv > 0 && labOk >= 30) { lv--; labOk = 0; why = `⬇️ السيرفر مرتاح ← المختبر رجع لدرجة ${lv}`; } }
     else labOk = 0;
     const log = (cur.log || []).slice(-30); if (why) log.push([Math.floor(Date.now() / 1000), why]);
-    fs.writeFileSync(LABLV, JSON.stringify({ level: lv, avail, load5, at: Math.floor(Date.now() / 1000), log }));
+    fs.writeFileSync(LABLV, JSON.stringify({ level: lv, avail, load5, cpuP, up: cur.up || 0, at: Math.floor(Date.now() / 1000), log }));
   } catch (e) { console.error('[kobot-lab]', e.message); }
 }
 if (fs.existsSync(D)) setInterval(labThrottle, 30e3).unref?.();
