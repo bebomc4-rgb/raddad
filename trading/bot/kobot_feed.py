@@ -470,8 +470,8 @@ def news():
         return _NEWS_C[1]
     _NEWS_C[0] = time.time()
     try:
-        with open(os.path.join(HERE, "ff_calendar.json"), encoding="utf-8") as f:
-            ev = list(json.load(f).get("data") or [])
+        import ffcal                                     # ملف مشترك للحسابين (ffcal.CACHE)، وبيتحدّث إذا قديم
+        ev = list(ffcal.get()[0] or [])
     except Exception:
         ev = []
     try:

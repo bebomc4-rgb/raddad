@@ -11,6 +11,8 @@ import urllib.request
 import urllib.error
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if os.environ.get("KO_ACCT") == "2":                 # الحساب التاني (bot2): نفس ملف الأخبار تبع الأساسي — كان عندو نسخة قديمة لحالو
+    HERE = r"Z:\opt\kobot\bot"
 CACHE = os.path.join(HERE, "ff_calendar.json")
 URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
 
