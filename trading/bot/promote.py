@@ -62,6 +62,8 @@ def collect():
             b = kolab.NAME.get(x["who"], x["who"])
             R[k] = dict(a=acct, b=b, sym=x.get("sym"), ot=int(ot), ct=int(ct), pl=float(x.get("pl") or 0.0),
                         tf=kolab.tf(b, ot, acct2=(acct == 2)), h=int(((ot + 3 * 3600) % 86400) // 3600))
+    for v in R.values():                               # الفريم بينحسب من جديد (قواعد kolab/tf_hist بتتحدّث)
+        v["tf"] = kolab.tf(v["b"], v["ot"], acct2=(v["a"] == 2))
     cut = time.time() - KEEP_S
     d["rows"] = {k: v for k, v in R.items() if v["ct"] >= cut}
     _w(ROWS, d)

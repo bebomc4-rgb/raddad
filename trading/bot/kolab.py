@@ -17,6 +17,7 @@ TFS = [1, 5, 15, 30, 60]                               # دقيقة، 5، ربع
 DEFAULT = {"A": 1, "B": 1, "donch": 30, "news": 1, "hunter": 1, "mimic": 1}
 ROT = {"A": TFS, "B": TFS, "donch": TFS, "news": [1, 5, 15]}   # الصياد والتلميذ مبنيين عالدقيقة (نطاق اليوم / مقارنة بصفقاتك) ← ما بيدوروا
 SLOT_S = 2 * 3600
+LAB_T0 = 1796610600                                    # 7/12/2026 02:30 UTC: بداية المختبر — قبلها كل البوتات كانت عالفريم الافتراضي
 OFF = {"A": 0, "B": 2, "donch": 1, "news": 0}          # كل بوت بيبلّش من فريم غير ← بنفس الساعتين في فريمات مختلفة شغّالة
 NAME = {"الكسر أ": "A", "الكسر ب": "B", "دونشيان": "donch", "الأخبار": "news", "الصياد": "hunter", "التلميذ": "mimic"}
 
@@ -50,7 +51,7 @@ def tf(bot, ts=None, acct2=None):
     ts = time.time() if ts is None else ts
     a2 = ACCT2 if acct2 is None else acct2
     if a2:
-        return rot_tf(bot, ts)
+        return rot_tf(bot, ts) if ts >= LAB_T0 else DEFAULT.get(bot, 1)
     hist = promote().get("tf_hist", [])                   # [[وقت، بوت، فريم]] ← نعرف فريم صفقة قديمة كمان
     cur = DEFAULT.get(bot, 1)
     for t0, b, m in hist:
