@@ -157,6 +157,7 @@ def ep_t():
 # لكل بوت × (دهب/غيرو): أعمق نزلة (mae) لصفقة رابحة لكل 0.01 لوت من سجل الحسابين. بينطبّق بس إذا ≥ 5 رابحات
 # والحساب على الصفقات القديمة قال إنو القص بيزيد الربح. الحد للصفقة = أعمق نزلة × (اللوت ÷ 0.01) + 2$.
 CUT_EXTRA = 2.0
+CUT_EXTRA_BY = {"التلميذ": 1.0}   # طلب صاحب البوت 7/12: التلميذ +1$ بس فوق أعمق نزلة لرابحاتو
 NO_LOSS_STOP = True        # طلب صاحب البوت 7/12: ولا بوت بيوقف بسبب خسارة (3 غلطات/تحت 65%/وقفات بعد الخسارة) — بس بيتسجّل للتعلّم
 _CT = {"t": 0.0, "c": {}}
 
@@ -180,9 +181,10 @@ def cut_table():
         if len(W) < 5:
             continue
         thr = -min(r[2] for r in W)                       # أعمق نزلة لرابحة (لكل 0.01 لوت)
-        cut = lambda r: -(thr + CUT_EXTRA / r[3]) if r[2] <= -(thr + CUT_EXTRA / r[3]) else r[1]
+        ex = CUT_EXTRA_BY.get(k.split("|")[0], CUT_EXTRA)
+        cut = lambda r: -(thr + ex / r[3]) if r[2] <= -(thr + ex / r[3]) else r[1]
         real, sim = sum(r[1] for r in xs), sum(cut(r) for r in xs)
-        out[k] = dict(thr=round(thr, 2), n=len(xs), w=len(W), real=round(real, 2), sim=round(sim, 2), on=sim > real)
+        out[k] = dict(thr=round(thr, 2), extra=ex, n=len(xs), w=len(W), real=round(real, 2), sim=round(sim, 2), on=sim > real)
     _CT["c"] = out
     return out
 
@@ -192,7 +194,7 @@ def cut_usd(who, sym, lot):
     c = cut_table().get(f"{who}|{'XAU' if str(sym).startswith('XAU') else 'FX'}")
     if not c or not c.get("on"):
         return None
-    return c["thr"] * (float(lot) / 0.01) + CUT_EXTRA
+    return c["thr"] * (float(lot) / 0.01) + c.get("extra", CUT_EXTRA)
 
 
 _B = {"t": 0.0, "b": None}
