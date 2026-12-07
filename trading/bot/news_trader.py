@@ -9,6 +9,9 @@
   • الستوب: نص حركة الخبر (أو أكتر)، واللوت محسوب لحتى الخسارة ما تتعدّى max_loss$.
   • كلشي متحرّك: ما في هدف ثابت. لما الربح يوصل نص الستوب ← الستوب على الدخول + سبريد (ما بتسكّر بالسالب)،
     وبعدها بيلحق أعلى سعر ويقرّب كل ما الربح كبر. وبعد ساعة إذا لسا مفتوحة بتتسكّر (مفعول الخبر خلص).
+  • ⚡ (7/12/2026) أخبار مفاجئة مو بالرزنامة (ترامب، تصريحات…): إذا الدهب/EURUSD/USDJPY/GBPUSD طار بدقيقة أكتر من
+    4× حركة الدقيقة العادية و8× السبريد، وثبتت مرتين ← بيدخل مع الحركة بنفس الستوب والإدارة (مرة كل 10 د للرمز).
+  • الأخبار البرتقالية (medium) صارت شغّالة كمان.
   • DEMO_ONLY: ما بيشتغل على حساب حقيقي.
   الإعدادات (اختياري): news_cfg.json — max_loss, max_lot, enter_atr, window, hold_min, medium (true = الأخبار البرتقالية كمان)."""
 import json
@@ -28,6 +31,8 @@ FILLS = (mt5.ORDER_FILLING_FOK, mt5.ORDER_FILLING_IOC, mt5.ORDER_FILLING_RETURN)
 CUR_SYMS = {"USD": ["XAUUSD", "EURUSD", "USDJPY"], "EUR": ["EURUSD", "EURJPY"], "GBP": ["GBPUSD", "GBPJPY"],
             "JPY": ["USDJPY"], "CAD": ["USDCAD"], "AUD": ["AUDUSD"], "NZD": ["NZDUSD"], "CHF": ["USDCHF"]}
 ALL_SYMS = sorted({s for v in CUR_SYMS.values() for s in v})
+SPIKE_SYMS = ["XAUUSD", "EURUSD", "USDJPY", "GBPUSD"]   # ⚡ أخبار مفاجئة (ترامب…): الدهب أولاً
+SPIKE_ATR = 4.0                                           # حركة دقيقة أكبر من 4× حركة الدقيقة العادية = خبر
 SKIP = ("speaks", "speech", "testifies", "press conference", "holiday", "minutes", "auction", "summit", "election")
 
 
@@ -55,7 +60,7 @@ def cfg():
             enter_atr=float(min(5, max(0.5, g.get("enter_atr", 1.5)))),
             window=int(min(600, max(20, g.get("window", 120)))),
             hold_min=int(min(240, max(5, g.get("hold_min", 60)))),
-            medium=bool(g.get("medium", False)))
+            medium=bool(g.get("medium", True)))            # 7/12: البرتقالية كمان (صاحب البوت: «من يومين ولا صفقة»)
     import kolab
     return dict(_C[1], max_loss=kolab.cap(_C[1]["max_loss"], mt5))   # 🧪 نسبة من الرصيد الحالي
 
@@ -159,6 +164,7 @@ def main():
     base = {}            # (وقت الخبر، العملة) ← {السعر قبل، السبريد العادي، ATR، تأكيد}
     done = set()         # (وقت الخبر، العملة) يلي تداولناها أو خلص وقتها
     meta = {}            # تذكرة ← {R، أعلى سعر، آخر تعديل}
+    spk, spk_cool, spk_atr, spk_hit = {}, {}, {}, {}   # ⚡ الأخبار المفاجئة
     said_next = [0.0]
     while True:
         t0 = time.time()
@@ -250,6 +256,57 @@ def main():
                 elif now > ts + c["window"] - 1:
                     done.add(key)
                     log(f"😴 {s}: الخبر ما حرّك السعر كفاية ({move:+.{info.digits}f}، بدنا {thr:.{info.digits}f}) — ما دخلت")
+
+            # 2.5) ⚡ أخبار مفاجئة (ترامب، تصريحات، أي شي مو بالرزنامة — 7/12/2026): السعر طار فجأة بدقيقة ← منلحقو
+            for s in SPIKE_SYMS:
+                if s not in syms:
+                    continue
+                tk, info = mt5.symbol_info_tick(s), mt5.symbol_info(s)
+                if not tk or not info:
+                    continue
+                mid, sp = (tk.bid + tk.ask) / 2, tk.ask - tk.bid
+                hist = spk.setdefault(s, [])
+                hist.append((now, mid))
+                while hist and now - hist[0][0] > 75:
+                    hist.pop(0)
+                if now - spk_cool.get(s, 0) < 600 or not hist or now - hist[0][0] < 55:
+                    continue
+                if any(MAGIC0 <= p.magic < MAGIC0 + 100 for p in mt5.positions_get(symbol=s) or []):
+                    continue
+                if now - spk_atr.get(s, (0, 0))[0] > 60:
+                    spk_atr[s] = (now, atr_m1(s, now - 60) or 0.0)
+                at = spk_atr[s][1]
+                if not at:
+                    continue
+                p60 = next((m_ for t_, m_ in hist if now - t_ <= 62), hist[0][1])
+                move = mid - p60
+                thr = max(SPIKE_ATR * at, 8 * sp)
+                if abs(move) < thr or sp > 0.3 * abs(move):
+                    spk_hit.pop(s, None)
+                    continue
+                d = 1 if move > 0 else -1
+                h0 = spk_hit.get(s)
+                if not h0 or h0[0] != d:
+                    spk_hit[s] = (d, now)                        # أول مرة: منستنى تأكيد
+                    continue
+                if now - h0[1] < 0.5:
+                    continue
+                spk_hit.pop(s, None)
+                spk_cool[s] = now
+                px = tk.ask if d > 0 else tk.bid
+                sl_d = max(0.5 * abs(move), 1.2 * at, 3 * sp)
+                lot = lot_for(s, info, px, sl_d, c)
+                if not lot:
+                    log(f"⚡ {s}: حركة مفاجئة {move:+.{info.digits}f} بس حتى أصغر لوت بيخسر أكتر من {c['max_loss']:.1f}$ — ما دخلت")
+                    continue
+                dg = info.digits
+                ok, r = send(dict(action=mt5.TRADE_ACTION_DEAL, symbol=s, volume=lot, type=mt5.ORDER_TYPE_BUY if d > 0 else mt5.ORDER_TYPE_SELL,
+                                  price=px, sl=round(px - d * sl_d, dg), deviation=max(10, int(3 * sp / info.point)),
+                                  magic=MAGIC0 + ALL_SYMS.index(s), comment="KO news spike", type_time=mt5.ORDER_TIME_GTC))
+                if ok:
+                    meta[getattr(r, "order", 0)] = dict(R=sl_d, best=getattr(r, "price", 0) or px, t=0.0, seen=now)
+                log(f"⚡ {'🟢 شراء' if d > 0 else '🔴 بيع'} {s} {lot}: خبر مفاجئ (مو بالرزنامة) — السعر طار {move:+.{dg}f} بدقيقة (الحد {thr:.{dg}f})"
+                    + ("" if ok else f" — رفض {getattr(r, 'retcode', '?')}"))
 
             # 3) الصفقات المفتوحة: ستوب متحرّك، ما بتسكّر بالسالب بعد ما تربح
             for p in mt5.positions_get() or []:
