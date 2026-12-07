@@ -142,7 +142,7 @@ def model(sym):
         good, bad = set(), set()
         for k, b in B.items():
             wr, avg = (b["w"] / b["n"], b["net"] / b["n"]) if b["n"] else (0.0, 0.0)
-            if (b["n"] >= 4 and (wr < 0.5 or avg < 0)) or (b.get("own_l", 0) >= 3 and b["own_net"] < 0):
+            if b["n"] >= 4 and (wr < 0.5 or avg < 0):              # (7/12: غلطاتو هوي بتنسجّل بس، ما بتوقّفو)
                 bad.add(k)                                             # ⛔ غلطك، أو غلطتو هوي 3 مرات ومجموعها خسران
             elif b["n"] >= 4 and wr >= 0.65 and avg > 0:
                 good.add(k)                                            # ✅ بس يلي صح عندك وما غلط فيه هوي
@@ -269,9 +269,7 @@ def main():
                 s_ = x["sym"]
                 if x["pl"] < 0:
                     losses[s_] = losses.get(s_, 0) + 1
-                    pause[s_] = time.time() + (900 if losses[s_] >= 2 else 180)
-                    log(f"❌ {s_} {'شراء' if x['buy'] else 'بيع'}: {x['pl']:+.2f}$ — سجّلتها غلطة ({key(x['buy'], x['f'])})"
-                        + (" — خسارتين ورا بعض: ربع ساعة وقفة" if losses[s_] >= 2 else " — 3 د وقفة"))
+                    log(f"❌ {s_} {'شراء' if x['buy'] else 'بيع'}: {x['pl']:+.2f}$ — سجّلتها غلطة للتعلّم ({key(x['buy'], x['f'])}) — بكمّل بلا وقفة")
                 else:
                     losses[s_] = 0
                     log(f"✅ {s_} {'شراء' if x['buy'] else 'بيع'}: {x['pl']:+.2f}$")

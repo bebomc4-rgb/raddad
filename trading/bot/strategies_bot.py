@@ -597,13 +597,13 @@ class Runner:
         if not a or my:
             return
         whip_t = self.__dict__.get("whip", {}).get(s, 0)
-        if self.key == "straddle" and time.time() - whip_t < 60:   # 🪤 بعد كسر كاذب: دقيقة بلا أوامر
+        if self.key == "straddle" and time.time() - whip_t < 60 and not kolab.NO_LOSS_STOP:   # 🪤 بعد كسر كاذب: دقيقة بلا أوامر (7/12: مطفي، ما منوقف بعد خسارة)
             for o in (mt5.orders_get(symbol=s) or []):
                 if o.magic == self.magic[s]:
                     mt5.order_send(dict(action=mt5.TRADE_ACTION_REMOVE, order=o.ticket))
             return
         done_t, done_d = self.__dict__.get("whip", {}).get("done:" + s, (0, 0))
-        if self.key == "straddle" and time.time() - self.__dict__.get("whip", {}).get("chop:" + s, 0) < 900:
+        if self.key == "straddle" and time.time() - self.__dict__.get("whip", {}).get("chop:" + s, 0) < 900 and not kolab.NO_LOSS_STOP:
             done_t = time.time()                                    # 🌀 السوق متقلّب: ربع ساعة بلا أوامر
         if self.key == "straddle" and time.time() - done_t < 120:   # 🏁 بعد ربح: دقيقتين بلا أوامر (الدخلة بآخر الحركة بترجع عالستوب)
             for o in (mt5.orders_get(symbol=s) or []):

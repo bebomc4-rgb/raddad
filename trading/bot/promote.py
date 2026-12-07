@@ -147,8 +147,8 @@ def strikes(rows, old, now, log):
             n = int(rec.get("n") or 0) + 1
             dur = min(MAX_S, BASE_S * 2 ** (n - 1))
             out[k] = dict(n=n, until=int(now + dur), since=int(now + dur), nl=len(loss), nw=len(new) - len(loss), at=int(now))
-            log.append([int(now), (f"⛔ {_say_key(k)}: غلط {len(loss)} مرات ← ممنوع بالحسابين {dur // 3600:.0f} ساعة" if n == 1 else
-                                   f"⛔ {_say_key(k)}: رجع انجرّب وغلط ← ممنوع بالحسابين {dur // 3600:.0f} ساعة (المرة {n})")])
+            log.append([int(now), (f"⛔ {_say_key(k)}: غلط {len(loss)} مرات (انسجّلت للتعلّم، ما بتوقف)" if n == 1 else
+                                   f"⛔ {_say_key(k)}: رجع غلط (المرة {n}، انسجّلت للتعلّم)")])
         elif rec.get("n") and len(new) >= 2 and net >= 0:   # رجعت انجرّبت وربحت ← انمسحت
             log.append([int(now), f"✅ {_say_key(k)}: رجعت انجرّبت وربحت ← ما عادت ممنوعة"])
         elif rec.get("n"):
