@@ -90,7 +90,7 @@ def ep_t():
 _B = {"t": 0.0, "b": None}
 
 
-def cap(usd, mt5=None):
+def cap(usd, mt5=None, pct_override=None):
     """أقصى خسارة للصفقة = الأصغر بين رقم البوت ونسبة من الرصيد الحالي (size.json risk_pct، افتراضي A 3% و B 1%)."""
     try:
         if mt5 is not None and time.time() - _B["t"] > 30:
@@ -99,7 +99,7 @@ def cap(usd, mt5=None):
                 _B["t"], _B["b"] = time.time(), float(a.balance)
         if time.time() - _B.get("pt", 0) > 30:
             _B["pt"], _B["pct"] = time.time(), float(_j(SIZE, {}).get("risk_pct", 1.0 if ACCT2 else 3.0))   # A: 3% (طلب صاحب البوت)، B: 1%
-        pct = _B["pct"]
+        pct = _B["pct"] if pct_override is None else float(pct_override)
         if _B["b"] and pct > 0:
             return max(0.5, min(float(usd), _B["b"] * pct / 100.0))
     except Exception:
