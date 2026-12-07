@@ -720,8 +720,9 @@ def day_guard(a, today_pl=None):
     dam0 = (int(time.time()) + DAM) // 86400 * 86400 - DAM
     if e and float(e.get("t", 0)) >= dam0 and e.get("balance") is not None:
         st["start"] = float(e["balance"])
-        h0 = _iso_ts((st.get("hit") or {}).get("at"))
-        if h0 is not None and h0 < float(e["t"]):
+        h0 = st.get("hit") or {}
+        lim0 = round(st["start"] * pct / 100, 2) if pct > 0 else None
+        if h0 and (lim0 is None or abs(float(h0.get("lim") or 0) - lim0) > 0.01):   # الوقف انحسب على رصيد غير بداية العدّ ← ملغى
             st["hit"] = None
             wjson(DAYF, st)
             try:
