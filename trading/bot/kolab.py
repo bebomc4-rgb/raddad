@@ -19,6 +19,22 @@ TFS = [1, 5, 15, 30, 60]                               # دقيقة، 5، ربع
 DEFAULT = {"A": 1, "B": 1, "donch": 30, "news": 1, "hunter": 1, "mimic": 1}
 ROT = {"A": TFS, "B": TFS, "donch": TFS, "news": [1, 5, 15]}   # الصياد والتلميذ مبنيين عالدقيقة (نطاق اليوم / مقارنة بصفقاتك) ← ما بيدوروا
 SLOT_S = 2 * 3600
+# 🔬 المختبر الكبير بـ B (طلب صاحب البوت 7/12/2026: «جرّب أشهر الاستراتيجيات واخترع، 24 ساعة، داتا ضخمة»):
+#   كل استراتيجيات strategies.py شغّالة بـ B على أشهر الرموز، كل وحدة بتدور على الفريمات (كل ساعتين) وعلى «نسخ» (كل 3 ساعات):
+#   الوقف والهدف بأشكال مختلفة، أو الإشارة بالمقلوب ← تركيبات جديدة = استراتيجيات «مخترعة»، وكل صفقة بتنسجّل بنسختها.
+LAB_SYMS = ["XAUUSD", "XAGUSD", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "USDCHF", "NZDUSD", "GBPJPY", "EURJPY"]
+VARIANTS = [("الأصلي", None, None, False), ("وقف 1× هدف 1×", 1.0, 1.0, False), ("وقف 1.5× هدف 2×", 1.5, 2.0, False),
+            ("وقف 2× هدف 3×", 2.0, 3.0, False), ("هدف صغير (وقف 2× هدف 0.5×)", 2.0, 0.5, False), ("بالمقلوب", None, None, True)]
+VSLOT = 3 * 3600
+LAB2_T0 = 1796616000                                   # 7/12/2026 04:00 UTC: بداية النسخ (قبلها كلشي «الأصلي»)
+
+
+def variant(bot, ts=None, acct2=None):
+    """رقم النسخة (VARIANTS) يلي البوت شغّال عليها بـ B بهالوقت. A دايماً 0 (الأصلي)."""
+    ts = time.time() if ts is None else ts
+    if not (ACCT2 if acct2 is None else acct2) or ts < LAB2_T0 or bot in ("hunter", "mimic", "news", "A", "B"):
+        return 0
+    return (int(ts // VSLOT) + sum(map(ord, str(bot)))) % len(VARIANTS)
 LAB_T0 = 1796610600                                    # 7/12/2026 02:30 UTC: بداية المختبر — قبلها كل البوتات كانت عالفريم الافتراضي
 OFF = {"A": 0, "B": 2, "donch": 1, "news": 0}          # كل بوت بيبلّش من فريم غير ← بنفس الساعتين في فريمات مختلفة شغّالة
 NAME = {"الكسر أ": "A", "الكسر ب": "B", "دونشيان": "donch", "الأخبار": "news", "الصياد": "hunter", "التلميذ": "mimic"}
@@ -44,7 +60,7 @@ def promote():
 
 
 def rot_tf(bot, ts):
-    L = ROT.get(bot)
+    L = ROT.get(bot, None if bot in ("hunter", "mimic") else TFS)     # أي استراتيجية تانية بالمختبر: كل الفريمات
     if not L:
         return DEFAULT.get(bot, 1)
     return L[(int(ts // SLOT_S) + OFF.get(bot, 0)) % len(L)]

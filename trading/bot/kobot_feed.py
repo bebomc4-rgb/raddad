@@ -922,7 +922,7 @@ def journal():
                 why = f"كانت رابحة {mfe:+.2f}$ وسكّرها البوت خسرانة"
             else:
                 why = f"كانت رابحة {mfe:+.2f}$ وتسكّرت خسرانة ({REASON.get(c.reason, c.reason)})"
-        J.append(dict(pos=pid, sym=o.symbol, who=who(o.magic), side="شراء" if buy else "بيع", lot=o.volume,
+        J.append(dict(pos=pid, sym=o.symbol, who=who(o.magic), magic=o.magic, side="شراء" if buy else "بيع", lot=o.volume,
                       open_t=datetime.fromtimestamp(o.time_msc / 1000 - off, timezone.utc).isoformat(), open_px=round(o.price, dg),
                       close_t=datetime.fromtimestamp(c.time_msc / 1000 - off, timezone.utc).isoformat(), close_px=round(c.price, dg),
                       cmd_t=datetime.fromtimestamp(cmd_t, timezone.utc).isoformat() if cmd_t else None, cmd_ms=cmd_ms,

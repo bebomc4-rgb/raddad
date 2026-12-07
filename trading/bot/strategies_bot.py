@@ -127,6 +127,7 @@ _ONA = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--on=")), Non
 LAB = "--lab" in sys.argv
 INVERT = "--invert" in sys.argv                           # المختبر: نسخة معكوسة (الخاسر الثابت ممكن يربح بالمقلوب)
 WIN = "--win" in sys.argv or LAB
+LAB2 = os.environ.get("KO_ACCT") == "2" and "--b" not in sys.argv and len(sys.argv) > 1 and sys.argv[1] == "all"   # 🔬 المختبر الكبير بـ B
 SB_B = "--b" in sys.argv                                    # نسخة ب من الكسر: لوت 0.17 وقفل أوسع، بأرقام magic خاصة
 ON_FILE = os.path.join(HERE, "strat_on_b.json" if SB_B else (_ONA or "strat_on.json"))
 STATE_FILE = os.path.join(HERE, "strat_state_b.json" if SB_B else (("strat_state_" + _ONA) if _ONA else "strat_state.json"))      # نتيجة اليوم والصفقات المعروفة: إذا البوت سكّر ورجع بيعرف وين كان
@@ -165,6 +166,8 @@ def get_mode():
 
 
 def allowed_symbols(key, syms, mode=None, res=None, ad=None):
+    if LAB2:                                                          # 🔬 المختبر: كل استراتيجية على أشهر الرموز
+        return set(syms) & set(kolab.LAB_SYMS), "all"
     if SB_B:                                                          # نسخة ب: بس الكسر على الرمز يلي انعطى
         return (set(syms) if key == "straddle" else set()), "all"
     al, m = _allowed(key, syms, mode, res, ad)
@@ -748,12 +751,17 @@ class Runner:
     def tick(self, positions):
         key, name, tf, maxb = self.key, self.name, self.tf, self.maxb
         self.ep_check()
-        if self.kb in kolab.ROT:                                     # 🧪 B: فريم بالدور، A: أحسن فريم من المختبر
+        if self.kb in kolab.ROT or LAB2:                             # 🧪 B: فريم بالدور، A: أحسن فريم من المختبر
             tf = kolab.tf(self.kb)
         mine = [p for p in positions if p.magic in self.mset]
         n_open = len(mine)
         loop_syms = [s for s in self.syms if s in self.allowed or any(p.symbol == s for p in mine)]
+        _lc = self.__dict__.setdefault("_lab_chk", {})
         for s in loop_syms:
+            if LAB2 and not any(p.symbol == s for p in mine):      # 🔬 المختبر: 35 استراتيجية × 11 رمز ← فحص كل 3 ث للرمز يلي ما عليه صفقة (أخف عالسيرفر)
+                if time.time() - _lc.get(s, 0) < 3:
+                    continue
+                _lc[s] = time.time()
             info, tick = mt5.symbol_info(s), mt5.symbol_info_tick(s)
             if info is None or tick is None:
                 continue
@@ -812,7 +820,7 @@ class Runner:
             if rates is None or len(rates) < S.MIN_BARS + 5:
                 continue
             self.last_bar[s] = int(rates[-1]["time"])
-            if my or (not force and (ds["trades"] >= MAX_TRADES_DAY or self.day_tot["pnl"] <= -DAILY_STOP_USD or not (H_FROM <= hour < H_TO) or win_no)):
+            if my or (not force and (ds["trades"] >= MAX_TRADES_DAY or self.day_tot["pnl"] <= -DAILY_STOP_USD or (not LAB2 and not (H_FROM <= hour < H_TO)) or win_no)):
                 continue
             if n_open >= MAX_OPEN:
                 continue
@@ -834,6 +842,11 @@ class Runner:
             d, slk, rr = sg
             if INVERT:
                 d = -d
+            if LAB2:                                                 # 🔬 نسخة المختبر هلق (الوقف/الهدف/بالمقلوب)
+                _vn, _vs, _vr, _vi = kolab.VARIANTS[kolab.variant(self.kb)]
+                slk, rr = (_vs or slk), (_vr or rr)
+                if _vi:
+                    d = -d
             tuned = None
             if self.mode == "adopted":                                # الوقف/الهدف يلي طلع أحسن لهالعملة بالتعديل الذاتي
                 tuned = _j(ADOPTED, {}).get(s, {}).get("params", {}).get(key)
@@ -936,6 +949,8 @@ def main():
                 if arg == "all":
                     on = [k for k in _j(ON_FILE, {}).get("on", []) if k in S.SYSTEMS]
                     ok_ = _j(os.path.join(HERE, "allowed_symbols.json"), {}).get("strats")   # بس الرابحة بالسجل
+                    if LAB2:                                                  # 🔬 المختبر: كل الاستراتيجيات
+                        on, ok_ = list(S.SYSTEMS), None
                     if ok_ and not _ONA:
                         on = [k for k in on if k in ok_]
                     if on != on_prev:

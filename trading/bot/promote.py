@@ -48,6 +48,20 @@ def _ts(s):
         return None
 
 
+def bot_key(x):
+    """اسم البوت للمختبر: الاستراتيجيات بمفتاحها (super، rsi، …) من الـ magic، والباقي من kolab.NAME."""
+    w = x.get("who")
+    if w in ("استراتيجية", "دونشيان") and x.get("magic"):
+        try:
+            import strategies as S
+            k, _ = S.decode_magic(int(x["magic"]))
+            if k:
+                return k
+        except Exception:
+            pass
+    return kolab.NAME.get(w, w)
+
+
 def collect():
     d = _j(ROWS, {"rows": {}})
     R = d.get("rows", {})
@@ -65,14 +79,15 @@ def collect():
             ot, ct = _ts(x.get("open_t")), _ts(x.get("close_t"))
             if ot is None or ct is None:
                 continue
-            b = kolab.NAME.get(x["who"], x["who"])
+            b = bot_key(x)
             R[k] = dict(a=acct, b=b, sym=x.get("sym"), ot=int(ot), ct=int(ct), pl=float(x.get("pl") or 0.0),
                         lot=float(x.get("lot") or 0.0) or None, h=int(((ot + 3 * 3600) % 86400) // 3600))
             ch = True
     for v in R.values():                               # الفريم بينحسب من جديد (قواعد kolab/tf_hist بتتحدّث)
         tf = kolab.tf(v["b"], v["ot"], acct2=(v["a"] == 2))
-        if v.get("tf") != tf:
-            v["tf"] = tf
+        vr = kolab.variant(v["b"], v["ot"], acct2=(v["a"] == 2))
+        if v.get("tf") != tf or v.get("v") != vr:
+            v["tf"], v["v"] = tf, vr
             ch = True
     cut = time.time() - KEEP_S
     n0 = len(R)
@@ -189,10 +204,23 @@ def decide(rows):
             hist.append([int(now), b, m, int(h)])
     out = dict(at=int(now), tf=tf_now, tf_hist=hist[-400:], strikes=S, active=active, log=log[-80:], allow=allow, a_plan=plan,
                lab_tf={f"{b}|{m}": v for (b, m), v in by_tf.items()},
+               lab_var={f"{b}|{vv}": st(xs) for (b, vv), xs in group([x for x in lab if x.get("v") is not None], lambda x: (x["b"], x["v"])).items()},
+               lab_best=sorted(([f"{b}|{x0}|{m}|{vv}", st(xs)] for (b, x0, m, vv), xs in
+                                group(lab, lambda x: (x["b"], x["sym"], x["tf"], x.get("v", 0))).items() if len(xs) >= 10),
+                               key=lambda r: (-r[1]["wr"], -r[1]["n"]))[:30],
+               variants=[v[0] for v in kolab.VARIANTS], names=_names(),
                lab_hour={f"{b}|h{h}": st(v) for (b, h), v in group(lab, lambda x: (x["b"], x["h"])).items()},
                n=dict(all=len(rows), lab14=len(lab)))
     _w(kolab.PROMOTE, out)
     return out
+
+
+def _names():
+    try:
+        import strategies as S
+        return {k: v[0] for k, v in S.SYSTEMS.items()}
+    except Exception:
+        return {}
 
 
 def tick():
