@@ -40,7 +40,7 @@
 ## الرفع (مهم)
 - ملفات `trading/bot/*.py` = **hot deploy بلا إعادة تشغيل MT5**. `public/` بلا إعادة تشغيل. `src/` بيعيد raddad ~30 ث (اجمع التعديلات بدفعة). باقي `trading/` بيشغّل setup.sh (4–5 د).
 - push لـ main ← GitHub Actions ← deploy-hook. لا تعمل push ورا بعض بسرعة.
-- sw.js بـ`public/` رقمو `kfast-vNN` (آخر v51).
+- sw.js بـ`public/` رقمو `kfast-vNN` (آخر v52).
 - بعد كل تعديل: سطر بـ«سجل التعديلات» بـ`ko-sport-site/HANDOFF.md` (وعمل commit/push هناك كمان).
 
 ## قواعد صاحب المنصة

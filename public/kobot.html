@@ -30,7 +30,21 @@
   th, td { padding: 7px 6px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
   th { color: var(--mut); font-weight: 600; }
   td.n, .n { direction:ltr; text-align:right; font-variant-numeric: tabular-nums; }
-  .scroll { overflow-x:auto; }
+  .scroll { overflow-x:auto; -webkit-overflow-scrolling: touch; max-width:100%; }
+  /* 📱 الموبايل: ما في شي يطلع برّا عرض الشاشة (كانت الصفحة تروح يمين ويسار) */
+  html, body { overflow-x:hidden; max-width:100%; }
+  main, .card, .grid > *, .bots > *, .row > * { min-width:0; }
+  .card, .sub, .big, h1, .kpi { overflow-wrap:anywhere; word-break:break-word; }
+  .card table { max-width:100%; }
+  img, pre, iframe { max-width:100%; }
+  #labCard .sub { line-height:1.7; }
+  @media (max-width: 600px) {
+    main { padding: 8px 8px 80px; }
+    .card { padding: 10px; border-radius: 12px; }
+    th, td { padding: 6px 4px; font-size: 12px; }
+    button { padding: 8px 10px; font-size: 13px; }
+    .kpi b { font-size: 18px; }
+  }
   .ok { color: var(--ok); } .bad { color: var(--bad); } .mut { color: var(--mut); }
   .tag { padding:3px 9px; border-radius:99px; font-size:12px; background:#222a38; }
   .tag.ok { background:#14301f; } .tag.bad { background:#3a1f22; }
@@ -43,7 +57,7 @@
   pre { white-space: pre-wrap; direction:ltr; text-align:left; font-size:12px; color:#c9d3e3; background:var(--card2); border-radius:10px; padding:10px; max-height:260px; overflow:auto; margin:6px 0 0; }
   .hide { display:none !important; }
   .grid.g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .bots { display:grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap:10px; }
+  .bots { display:grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap:10px; }
   .bot { background:var(--card2); border-radius:12px; padding:12px; border:1px solid var(--line); }
   .bot.is-on { border-color:#1f5134; }
   .bot h3 { margin:0; font-size:15px; }
@@ -427,7 +441,7 @@ function paintLab() {
   const kTxt = k => { const [b, s, m, h] = k.split('|'); return `${LABN[b] || P.names?.[b] || b} ${s} ${TFS_[m] || m + 'د'} الساعة ${h.slice(1)}`; };
   el.innerHTML = `<h3>🧪 المختبر: B بيجرّب، A بياخد الأحسن</h3>
     <div class="sub">${E ? '🔄 العدّ من ' + tm(new Date(E.t * 1000).toISOString()) + ' برصيد ' + Number(E.balance).toFixed(2) + '$' + ' • ' : ''}الفريم بـ A: ${tfA}</div>
-    ${rows ? `<div class="sub" style="margin-top:6px">عامل الربح بالمختبر لكل فريم (فوق 1 = رابح، وبين القوسين عدد الصفقات):</div><table><tr><th>البوت</th>${[1, 5, 15, 30, 60].map(m => `<th>${TFN[m]}</th>`).join('')}</tr>${rows}</table>` : '<div class="sub">لسا ما في صفقات بالمختبر من بداية العدّ.</div>'}
+    ${rows ? `<div class="sub" style="margin-top:6px">عامل الربح بالمختبر لكل فريم (فوق 1 = رابح، وبين القوسين عدد الصفقات):</div><div class="scroll"><table><tr><th>البوت</th>${[1, 5, 15, 30, 60].map(m => `<th>${TFN[m]}</th>`).join('')}</tr>${rows}</table></div>` : '<div class="sub">لسا ما في صفقات بالمختبر من بداية العدّ.</div>'}
     <div class="sub" style="margin-top:6px">📝 غلطت 3 مرات (مسجّلة للتعلّم، ولا بوت بيوقف) — ${act.length}: ${act.length ? act.slice(0, 12).map(([k, v]) => esc(kTxt(k)) + ' <span class="mut">(لـ ' + Math.ceil((v.until - now_) / 3600) + ' س' + (v.n > 1 ? '، المرة ' + v.n : '') + ')</span>').join('، ') + (act.length > 12 ? ' …' : '') : 'ولا شي لسا'}<br>ولا شي بيوقف بسبب خسارة، وما في حد خسارة يومي: البوتات بتضل تفتح لتتعلّم.</div>
     ${S?.labLevel ? `<div class="sub" style="margin-top:6px">🧯 حماية السيرفر: المختبر بدرجة <b>${S.labLevel.level}</b> من 3 (${['عادي', 'مخفّف', 'مخفّف كتير', 'واقف'][S.labLevel.level] || ''}) • الذاكرة ${S.labLevel.avail} ميغا • ضغط المعالج ${S.labLevel.cpuP ?? '—'}%${(S.labLevel.log || []).slice(-1).map(([t, m]) => ' • ' + esc(m)).join('')} — حساب A ما بينلمس</div>` : ''}
     <div class="sub" style="margin-top:6px">🔬 المختبر الكبير بـ B: ${Object.keys(P.names || {}).length} استراتيجية × ${(P.variants || []).length} نسخ × 5 فريمات، 24 ساعة • ${P.n?.lab14 || 0} صفقة بآخر 14 يوم. أحسن التركيبات (≥10 صفقات):<br>${(P.lab_best || []).slice(0, 10).map(([k, v]) => { const [b, sy, m, vv] = k.split('|'); return esc((LABN[b] || P.names?.[b] || b) + ' ' + sy + ' ' + (TFS_[m] || m) + ' • ' + ((P.variants || [])[+vv] || '')) + ' <b>' + Math.round(v.wr * 100) + '%</b> <span class="mut">(' + v.n + '، عامل ربح ' + v.pf + ')</span>'; }).join('<br>') || 'لسا عم يجمّع'}</div>
