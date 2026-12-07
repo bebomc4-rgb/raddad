@@ -8,6 +8,8 @@
   ⛔ حالة خسرت فيها (نجاح < 50% أو معدل سالب) ← ما بيفوت أبداً (أخطاءك).
 الهدف والستوب والمدة من صفقاتك الرابحة: الهدف = نص حركة الرابحة، الستوب = 75% من أسوأ شي بتتحمّلو بالرابحة،
 وإذا ما مشيت لصالحو خلال مدتك المعتادة (صفقاتك يلي طوّلت خسرت) بيسكّرها. وبعد ما تمشي شوي: الستوب عالدخول.
+🪜 الستوب بيلحق الربح (7/12/2026): تعادل + سبريد من 35% من الهدف، ومن 60% بيقفل 50% من أعلى ربح (65% بعد الهدف، 75% بعد ضعفو)،
+والهدف عند الوسيط 3 أضعاف ← الربح بيكبر والصفقة يلي ربحت ما بتتسكّر خاسرة.
 الإعدادات: mimic_cfg.json {lot, max_loss} — magic 90400–90499."""
 import json
 import os
@@ -175,6 +177,45 @@ def send(req):
     return False, r
 
 
+# ===== 🪜 الستوب بيلحق الربح (طلب صاحب البوت 7/12/2026: «رفاع الستوب معو كل ما زاد الربح، المهم ما تسكّر خاسرة») =====
+BE_AT = 0.35          # لما الحركة لصالحي توصل 35% من الهدف (وعالأقل ضعف السبريد) ← الستوب عالدخول + سبريد: ما بتتسكّر خاسرة
+TRAIL_FROM = 0.6      # من 60% من الهدف: الستوب بيلحق أعلى ربح وبيقفل جزء منو، وكل ما زاد الربح بيقفل أكتر
+LOCKS = ((2.0, 0.75), (1.0, 0.65), (0.0, 0.5))   # (أعلى حركة ÷ الهدف ≥ x) ← بيقفل هالنسبة من أعلى حركة
+TP_FAR = 3.0          # الهدف عند الوسيط صار 3 أضعاف (أمان بس): الستوب يلي بيلحق هو يلي بيسكّر ← بيترك الربح يكبر
+
+
+def trail(p, s, info, tk, M, tr, d, px, sp):
+    """🪜 بيطلّع الستوب مع الربح وما بيرجّعو لورا. بيرجّع True إذا حرّك شي."""
+    move = (px - p.price_open) * d                                   # قديش مشي السعر لصالحي
+    tr["pk"] = pk = max(tr.get("pk", 0.0), move)
+    tp, pt = M["tp"], info.point
+    gap = max((getattr(info, "trade_stops_level", 0) or 0) * pt, sp, 2 * pt)   # أقرب مسافة بيقبلها الوسيط من السعر
+    want = None
+    if pk >= max(BE_AT * tp, 2 * sp):
+        want = p.price_open + d * sp                                 # 🛡 تعادل + سبريد: ما عاد في خسارة
+    if pk >= TRAIL_FROM * tp:
+        k = next(v for x, v in LOCKS if pk >= x * tp)
+        want = p.price_open + d * max(sp, k * pk)                    # 🪜 بيقفل نسبة من أعلى ربح، وبتكبر مع الربح
+    tp_far = round(p.price_open + d * TP_FAR * tp, info.digits)
+    new_tp = tp_far if (not p.tp or (tp_far - p.tp) * d > pt) else p.tp   # الصفقات القديمة: الهدف بيبعد لـ 3 أضعاف
+    new_sl = p.sl
+    if want is not None:
+        want = round(want, info.digits)
+        if (px - want) * d < gap:                                    # لصيق كتير بالسعر: الوسيط بيرفض ← منترك مسافة
+            want = round(px - d * gap, info.digits)
+        if (not p.sl or (want - p.sl) * d > pt) and (want - p.price_open) * d >= 0:
+            new_sl = want
+    if new_sl == p.sl and new_tp == p.tp:
+        return False
+    r = mt5.order_send(dict(action=mt5.TRADE_ACTION_SLTP, symbol=s, position=p.ticket, sl=new_sl or 0.0, tp=new_tp, magic=p.magic))
+    ok = r is not None and r.retcode == mt5.TRADE_RETCODE_DONE
+    if ok and new_sl != p.sl and time.time() - tr.get("said", 0) > 20:
+        tr["said"] = time.time()
+        lock_usd = abs(mt5.order_calc_profit(mt5.ORDER_TYPE_BUY if d > 0 else mt5.ORDER_TYPE_SELL, s, p.volume, p.price_open, new_sl) or 0.0)
+        log(f"🪜 {s}: الستوب صار {new_sl} — مضمون {lock_usd:+.2f}$ (أعلى ربح وصل {tr.get('mfe', 0.0):+.2f}$)")
+    return ok
+
+
 def close(p, why):
     tk = mt5.symbol_info_tick(p.symbol)
     if not tk:
@@ -244,11 +285,9 @@ def main():
                     tr["mfe"], tr["mae"] = max(tr["mfe"], tr["pl"]), min(tr["mae"], tr["pl"])
                     age = int(tk.time - p.time)                      # بتوقيت السيرفر
                     tr["dur"] = age
-                    if M and (px - p.price_open) * d >= 0.6 * M["tp"]:
-                        be = round(p.price_open + d * sp, info.digits)
-                        if not p.sl or (be - p.sl) * d > info.point:
-                            mt5.order_send(dict(action=mt5.TRADE_ACTION_SLTP, symbol=s, position=p.ticket, sl=be, tp=p.tp, magic=p.magic))
-                    if M and age >= M["T"] and p.profit <= 0:
+                    if M:
+                        trail(p, s, info, tk, M, tr, d, px, sp)
+                    if M and age >= M["T"] and p.profit <= 0 and not (p.sl and (p.sl - p.price_open) * d >= 0):
                         if close(p, "time"):
                             log(f"⏱ {s}: صرلها {age} ث وما مشيت لصالحي (صفقاتك يلي طوّلت خسرت) — سكّرتها {p.profit:+.2f}$")
                 if pos or not M:
@@ -283,13 +322,14 @@ def main():
                     d = 1 if buy else -1
                     px = tk.ask if buy else tk.bid
                     ok, r = send(dict(action=mt5.TRADE_ACTION_DEAL, symbol=s, volume=lot, type=mt5.ORDER_TYPE_BUY if buy else mt5.ORDER_TYPE_SELL,
-                                      price=px, sl=round(px - d * M["sl"], info.digits), tp=round(px + d * M["tp"], info.digits),
+                                      price=px, sl=round(px - d * M["sl"], info.digits), tp=round(px + d * TP_FAR * M["tp"], info.digits),
                                       deviation=20, magic=MAGIC0, comment="KO mimic", type_time=mt5.ORDER_TIME_GTC))
                     said["in:" + s] = time.time()
                     if ok:
                         said["f:" + s] = f
                         b = M["B"][k]
-                        log(f"🧑‍🎓 {s} {'شراء' if buy else 'بيع'} {lot}: متلك «{k}» (ربحت فيها {b['w']}/{b['n']}) | هدف {M['tp']:.{info.digits}f} ستوب {M['sl']:.{info.digits}f} | بسكّر بعد {M['T']} ث إذا ما مشيت")
+                        log(f"🧑‍🎓 {s} {'شراء' if buy else 'بيع'} {lot}: متلك «{k}» (ربحت فيها {b['w']}/{b['n']}) | ستوب {M['sl']:.{info.digits}f} | "
+                            f"🪜 الستوب بيلحق الربح (تعادل من {BE_AT * M['tp']:.{info.digits}f}) | بسكّر بعد {M['T']} ث إذا ما مشيت")
                     else:
                         pause[s] = time.time() + 300
                         log(f"⚠️ {s}: الوسيط رفض ({getattr(r, 'retcode', '?')} {getattr(r, 'comment', '')}) — بجرّب بعد 5 د")
