@@ -158,14 +158,36 @@ def decide(rows):
         dflt = by_tf.get((bot, kolab.DEFAULT[bot]))
         if cand and dflt and dflt["n"] >= 15 and dflt["pf"] >= max(cand)[0]:
             best = kolab.DEFAULT[bot]
-        if best != cur:
-            hist.append([int(now), bot, best])
-            log.append([int(now), f"⏱ {kolab.NAME_AR.get(bot, bot)}: الفريم بـ A صار {kolab.TF_AR.get(best, best)} (من المختبر)"])
-        tf_now[bot] = best
+        tf_now[bot] = best                                 # للعرض بس: فريم A صار بالساعة من وضع الـ65% (a_plan)
     # 2) ⛔ 3 غلطات ← ممنوع بالحسابين
     S = strikes(rows, P.get("strikes", {}), now, log)
     active = sorted(k for k, v in S.items() if v.get("until", 0) > now)
-    out = dict(at=int(now), tf=tf_now, tf_hist=hist[-200:], strikes=S, active=active, log=log[-80:],
+    # 3) 🎯 وضع الـ65% (طلب صاحب البوت 7/12): A بيفوت بس بالتركيبة (بوت×عملة×فريم×ساعة) يلي ثبتت بالحسابين:
+    #    ≥ 10 صفقات آخر 14 يوم، نجاح ≥ 65%، والمجموع رابح (لكل 0.01 لوت). التلميذ برّا (إلو قاعدتو).
+    allow = {}
+    for k, xs in group([x for x in r14 if x["b"] != "mimic"], skey).items():
+        n, w = len(xs), sum(1 for x in xs if x["pl"] > 0)
+        net = sum(norm(x) for x in xs)
+        if n >= 10 and w / n >= 0.65 and net > 0:
+            allow[k] = dict(n=n, wr=round(w / n, 2), net=round(net, 2))
+    old_allow = P.get("allow") or {}
+    for k in set(allow) - set(old_allow):
+        log.append([int(now), f"🎯 ثبتت ({allow[k]['wr'] * 100:.0f}% من {allow[k]['n']}): {_say_key(k)} ← A صار يفوت فيها"])
+    for k in set(old_allow) - set(allow):
+        log.append([int(now), f"↩️ نزلت تحت 65%: {_say_key(k)} ← A ما عاد يفوت فيها"])
+    plan = dict(P.get("a_plan") or {})                     # لكل بوت×ساعة: الفريم يلي فيه أحسن تركيبة ثابتة
+    best = {}
+    for k, v in allow.items():
+        b, s_, m, h = k.split("|")
+        bh = f"{b}|{h[1:]}"
+        if bh not in best or (v["wr"], v["n"]) > best[bh][0]:
+            best[bh] = ((v["wr"], v["n"]), int(m))
+    for bh, (_, m) in best.items():
+        if plan.get(bh) != m:
+            b, h = bh.split("|")
+            plan[bh] = m
+            hist.append([int(now), b, m, int(h)])
+    out = dict(at=int(now), tf=tf_now, tf_hist=hist[-400:], strikes=S, active=active, log=log[-80:], allow=allow, a_plan=plan,
                lab_tf={f"{b}|{m}": v for (b, m), v in by_tf.items()},
                lab_hour={f"{b}|h{h}": st(v) for (b, h), v in group(lab, lambda x: (x["b"], x["h"])).items()},
                n=dict(all=len(rows), lab14=len(lab)))

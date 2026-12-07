@@ -56,11 +56,12 @@ def tf(bot, ts=None, acct2=None):
     a2 = ACCT2 if acct2 is None else acct2
     if a2:
         return rot_tf(bot, ts) if ts >= LAB_T0 else DEFAULT.get(bot, 1)
-    hist = promote().get("tf_hist", [])                   # [[وقت، بوت، فريم]] ← نعرف فريم صفقة قديمة كمان
+    hist = promote().get("tf_hist", [])                   # [[وقت، بوت، فريم]] أو [[وقت، بوت، فريم، ساعة]] ← نعرف فريم صفقة قديمة كمان
+    h = int(((ts + 3 * 3600) % 86400) // 3600)
     cur = DEFAULT.get(bot, 1)
-    for t0, b, m in hist:
-        if b == bot and t0 <= ts:
-            cur = m
+    for e in hist:
+        if e[1] == bot and e[0] <= ts and (len(e) < 4 or e[3] == h):
+            cur = e[2]
     return cur
 
 
@@ -71,8 +72,13 @@ def blocked(bot, sym, ts=None):
     p = promote()
     ts = time.time() if ts is None else ts
     h = int(((ts + 3 * 3600) % 86400) // 3600)
-    rec = (p.get("strikes") or {}).get(f"{bot}|{sym}|{tf(bot, ts)}|h{h}")
-    return bool(rec and rec.get("until", 0) > ts)
+    k = f"{bot}|{sym}|{tf(bot, ts)}|h{h}"
+    rec = (p.get("strikes") or {}).get(k)
+    if rec and rec.get("until", 0) > ts:
+        return True
+    if not ACCT2 and p.get("allow") is not None and k not in p["allow"]:   # 🎯 وضع الـ65% بـ A: بس التركيبات يلي ثبتت
+        return True
+    return False
 
 
 _E = {"t": 0.0, "e": 0.0}
