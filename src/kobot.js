@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import { execSync } from 'node:child_process';
 import path from 'node:path';
+import os from 'node:os';
 import { router } from './routes.js';
 import { DATA_DIR } from './config.js';
 import { HttpError } from './http.js';
@@ -295,7 +296,7 @@ function labThrottle() {
     const t = fs.readFileSync('/proc/meminfo', 'utf8');
     const avail = Math.round(Number((/^MemAvailable:\s+(\d+)/m.exec(t) || [])[1] || 0) / 1024);
     const load5 = Number(fs.readFileSync('/proc/loadavg', 'utf8').split(' ')[1]) || 0;
-    const ncpu = require('os').cpus().length || 1;
+    const ncpu = os.cpus().length || 1;
     let cur = { level: 0, log: [] }; try { cur = JSON.parse(fs.readFileSync(LABLV, 'utf8')); } catch {}
     let lv = cur.level || 0, why = '';
     if (avail && (avail < 450 || load5 > 3 * ncpu)) { labOk = 0; if (lv < 3) { lv++; why = `⬆️ خففت المختبر لدرجة ${lv} (الذاكرة ${avail} ميغا، الحمل ${load5})`; } }
