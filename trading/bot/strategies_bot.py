@@ -689,6 +689,64 @@ class Runner:
                 mt5.order_send(dict(action=mt5.TRADE_ACTION_MODIFY, order=o.ticket, price=round(px, dg), sl=round(px - d * sl_d, dg), tp=round(px + d * sl_d * _scfg()["tp_mult"], dg),
                                     type_time=mt5.ORDER_TIME_GTC))
 
+    def hilo_tick(self, s, info, tick, my):
+        """↕️ فكرة صاحب البوت بأوامر معلّقة (7/12/2026: «لازم تحط طلب مسبق»): Buy Limit على متوسط القيعان (20 شمعة دقيقة)
+        وSell Limit على متوسط القمم، الهدف عالخط التاني، الستوب ورا الخط. أول ما يتفعّل واحد منلغي التاني.
+        النسخة «بالمقلوب» بالمختبر: Buy Stop عالقمم وSell Stop عالقيعان (كسر)."""
+        mine = [o for o in (mt5.orders_get(symbol=s) or []) if o.magic == self.magic[s]]
+        if my:                                                      # في صفقة: الأمر التاني بينلغى
+            for o in mine:
+                mt5.order_send(dict(action=mt5.TRADE_ACTION_REMOVE, order=o.ticket))
+            return
+        lc = self.__dict__.setdefault("_hilo_t", {})
+        if time.time() - lc.get(s, 0) < 5:
+            return
+        lc[s] = time.time()
+        r = mt5.copy_rates_from_pos(s, mt5.TIMEFRAME_M1, 1, 20)     # آخر 20 شمعة مسكّرة
+        if r is None or len(r) < 20:
+            return
+        mh, ml = float(r["high"].mean()), float(r["low"].mean())
+        a = self.atr_now(s, 1) or (mh - ml)
+        sp = tick.ask - tick.bid
+        dg = info.digits
+        _vn, _vs, _vr, _vi = kolab.VARIANTS[kolab.variant(self.kb)] if LAB2 else ("الأصلي", None, None, False)
+        sl_d = max(a * (_vs or 1.0), 3 * sp, (mh - ml) * 0.3)
+        minD = ((getattr(info, "trade_stops_level", 0) or 0) + 5) * info.point
+        if _vi:                                                     # بالمقلوب: كسر
+            plan = {mt5.ORDER_TYPE_BUY_STOP: (mh, 1), mt5.ORDER_TYPE_SELL_STOP: (ml, -1)}
+        else:
+            plan = {mt5.ORDER_TYPE_BUY_LIMIT: (ml, 1), mt5.ORDER_TYPE_SELL_LIMIT: (mh, -1)}
+        have = {o.type: o for o in mine}
+        for o in mine:                                              # نوع قديم (تغيّرت النسخة) ← بينشال
+            if o.type not in plan:
+                mt5.order_send(dict(action=mt5.TRADE_ACTION_REMOVE, order=o.ticket))
+        for typ, (px, d) in plan.items():
+            ok_side = (tick.ask < px - minD if typ == mt5.ORDER_TYPE_BUY_STOP else tick.bid > px + minD if typ == mt5.ORDER_TYPE_SELL_STOP
+                       else tick.ask > px + minD if typ == mt5.ORDER_TYPE_BUY_LIMIT else tick.bid < px - minD)
+            tp_px = (px + d * sl_d * _vr) if _vr else (mh if d > 0 else ml)
+            if _vi and not _vr:
+                tp_px = px + d * (mh - ml)
+            if (tp_px - px) * d < 2 * sp:                           # القناة أضيق من السبريد: ما في ربح
+                ok_side = False
+            o = have.get(typ)
+            if not ok_side:
+                if o is not None:
+                    mt5.order_send(dict(action=mt5.TRADE_ACTION_REMOVE, order=o.ticket))
+                continue
+            sl_px, px_, tp_ = round(px - d * sl_d, dg), round(px, dg), round(tp_px, dg)
+            if o is None:
+                vol = self.capped_lot(s, info, px, sl_d)
+                if vol is None:
+                    continue
+                res = mt5.order_send(dict(action=mt5.TRADE_ACTION_PENDING, symbol=s, volume=vol, type=typ, price=px_, sl=sl_px, tp=tp_,
+                                          magic=self.magic[s], comment="KO hilo", type_time=mt5.ORDER_TIME_GTC, type_filling=mt5.ORDER_FILLING_RETURN))
+                if time.time() - self.st_said.get(s, 0) > 300:
+                    self.st_said[s] = time.time()
+                    nm = {mt5.ORDER_TYPE_BUY_LIMIT: "Buy Limit", mt5.ORDER_TYPE_SELL_LIMIT: "Sell Limit", mt5.ORDER_TYPE_BUY_STOP: "Buy Stop", mt5.ORDER_TYPE_SELL_STOP: "Sell Stop"}[typ]
+                    self.say(f"↕️ {s}: {nm} {vol} على {px_} | هدف {tp_} | وقف {sl_px} ({_vn})" + ("" if res is not None and res.retcode == mt5.TRADE_RETCODE_DONE else f" — {getattr(res, 'retcode', None)} {getattr(res, 'comment', '')}"))
+            elif abs(o.price_open - px) > max(a * 0.2, 2 * info.point):  # الخط تحرّك ← الأمر بيلحقو
+                mt5.order_send(dict(action=mt5.TRADE_ACTION_MODIFY, order=o.ticket, price=px_, sl=sl_px, tp=tp_, type_time=mt5.ORDER_TIME_GTC))
+
     def oco(self, s, my):
         """أول ما يتفعّل واحد من Buy Stop/Sell Stop، منلغي التاني."""
         if not my:
@@ -789,6 +847,8 @@ class Runner:
                     self.day_tot["pnl"] += v
                     self.say(f"{'💵' if v > 0 else '🛑'} {s} {name}: سكّرت {v:+.2f}$ ({why_closed(deals)}) | "
                              f"نتيجة {s} اليوم {ds['pnl']:+.2f}$ | الاستراتيجية اليوم {self.day_tot['pnl']:+.2f}$")
+            if key == "hilo":                                        # ↕️ أوامر معلّقة عالخطين
+                self.hilo_tick(s, info, tick, my)
             if key in ("trail", "straddle"):
                 self.manual_tick(s, info, tick, my)
                 if key == "straddle":
@@ -810,7 +870,7 @@ class Runner:
                 continue
             if ledger.blocked(key, s) or kolab.blocked(self.kb, s):  # ثبت بالحقيقي إنو بيخسّر: موقوف مؤقتاً
                 continue
-            if key in ("trail", "straddle"):                         # هدول بيشتغلوا بطريقة الفيديو (manual_tick)، مو بإشارة الشمعة
+            if key in ("trail", "straddle", "hilo"):                 # هدول بيشتغلوا بأوامر معلّقة (manual_tick/hilo_tick)، مو بإشارة الشمعة
                 continue
             force = self.mode == "only" and s not in self.__dict__.setdefault("forced", set())
             r1 = mt5.copy_rates_from_pos(s, TFM[tf], 0, 1)
