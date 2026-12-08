@@ -148,6 +148,9 @@ def lot_for(sym, info, px, sl_d, c):
     return round(lot, 2) if lot >= info.volume_min else None
 
 
+PAUSED = True
+
+
 def main():
     while not mt5.initialize():
         time.sleep(5)
@@ -159,6 +162,10 @@ def main():
         log("⛔ حساب حقيقي — بوت الأخبار مقفول (DEMO_ONLY)")
         while True:
             time.sleep(60)
+    if PAUSED:  # (9/12) صاحب البوت: «عدّل كلشي لحتى ما عاد يخسرو» — بوت الأخبار خسر 4 من 4 يوم 8/12 (−11.66$). موقّف لحد المراجعة (رجّعو False)
+        log("⏸ بوت الأخبار موقّف مؤقتاً (خسر 4 من 4 يوم 8/12) — الصفقات المفتوحة إن وجدت بتضل بستوبها")
+        while True:
+            time.sleep(300)
     syms = [s for s in ALL_SYMS if mt5.symbol_select(s, True) and mt5.symbol_info(s)]
     log(f"📰 بوت الأخبار شغّال على {a.login}{' (الحساب التاني)' if ACCT2 else ''} | {len(syms)} عملة")
     base = {}            # (وقت الخبر، العملة) ← {السعر قبل، السبريد العادي، ATR، تأكيد}

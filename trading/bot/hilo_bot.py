@@ -28,7 +28,13 @@ N = 20                    # شمعات المتوسط
 TP_FRAC = 0.9             # الهدف قرب الخط التاني (7/12: كان 60% والقفل السريع خلّا الربح سنتات والخسارة دولارين)
 DIP = 0.25                # الأمر أبعد من الخط بـ 0.25×ATR: بيتفعّل بس عالنزلة/الطلعة الحقيقية وبسعر أحسن
 SL_ATR = 1.2              # الستوب ورا الأمر بـ 1.2×ATR (كان 0.6 ← الضجيج كان يضربو)
-MAX_AGE = 15 * 60         # أطول مدة للصفقة
+MAX_AGE = 15 * 60         # أطول مدة للصفقة (بس إذا لسا ما قفلنا ربح؛ الرابحة المقفولة بتضل ماشية)
+# (9/12) صاحب البوت: «اختراعي عم يربح ربح قليل كتير، خليه بلا هدف والستوب يطلع معو». امبارح: 22 ربحانة وسطيها +0.81$ و19 خسرانة −1.62$.
+NO_TP = True              # بلا هدف: الصفقة بتمشي مع الحركة والستوب اللاحق هو يلي بيسكّرها
+BE_R = 0.5                # لما الربح يوصل نص المخاطرة (R = بعد الستوب الأصلي): الستوب عالدخول + شوي (ما بتخسر)
+TRAIL_R = 1.0             # من ربح 1R: الستوب بيلحق أعلى سعر ورا بـ 0.7R (كل ما طلع السعر بيطلع الستوب، وما بينزل أبداً)
+TRAIL_GAP = 0.7
+NEWS_BEFORE, NEWS_AFTER = 30 * 60, 45 * 60   # خبر قوي (High) عالدولار/عملة الرمز: ما في أوامر جديدة من نص ساعة قبل لـ 45 د بعد
 LOOP = 0.25
 REFRESH = 2.0             # كل قديش منلحّق الأوامر بالخطين
 
@@ -120,24 +126,27 @@ def close_pos(p, why):
 
 
 def manage(p, info, tk, st, tp_d=None):
-    """حماية سريعة (كل ربع ثانية): تعادل من أول ربح، بعدها قفل نص أعلى ربح، والمدة."""
+    """(9/12) بلا هدف: تعادل من 0.5R، ومن 1R الستوب بيلحق أعلى سعر ورا بـ 0.7R. المدة بتسكّر بس الصفقة يلي لسا ما قفلت ربح."""
     d = 1 if p.type == 0 else -1
     px = tk.bid if d > 0 else tk.ask
     sp = tk.ask - tk.bid
     g = st.setdefault(p.ticket, {"pk": 0.0})
+    if "R" not in g:                                                   # المخاطرة الأصلية = بعد الستوب الأول عن الدخول
+        g["R"] = abs(p.price_open - p.sl) if p.sl else max(10 * sp, 50 * info.point)
+    R = max(g["R"], 3 * sp, 5 * info.point)
     mv = (px - p.price_open) * d
     g["pk"] = pk = max(g["pk"], mv)
     g.setdefault("t0", time.time())
-    if time.time() - g["t0"] > MAX_AGE:
+    locked = bool(p.sl) and (p.sl - p.price_open) * d > 0
+    if time.time() - g["t0"] > MAX_AGE and not locked:
         if close_pos(p, "time"):
-            log(f"⏱ {p.symbol}: طوّلت 15 د — سكّرت {p.profit:+.2f}$")
+            log(f"⏱ {p.symbol}: طوّلت 15 د بلا ربح مقفول — سكّرت {p.profit:+.2f}$")
         return
     want = None
-    tp_d = tp_d or abs((p.tp or p.price_open) - p.price_open) or 10 * sp
-    if pk >= max(0.3 * tp_d, 2 * sp):
-        want = p.price_open + d * max(2 * info.point, 0.3 * sp)       # 🛡 من 30% من الهدف: ما بتتسكّر سالب (كان من أول سبريد ← سكّر عالسنتات)
-    if pk >= 0.6 * tp_d:
-        want = p.price_open + d * max(2 * info.point, 0.5 * pk)       # 🪜 من 60% من الهدف: نص أعلى ربح
+    if pk >= max(BE_R * R, 2 * sp):
+        want = p.price_open + d * max(2 * info.point, sp)              # 🛡 تعادل + سبريد
+    if pk >= TRAIL_R * R:
+        want = p.price_open + d * max(sp, pk - TRAIL_GAP * R)          # 🪜 بيلحق أعلى سعر ورا بـ 0.7R
     if want is None:
         return
     gap = max((getattr(info, "trade_stops_level", 0) or 0) * info.point, 3 * info.point)
@@ -146,10 +155,38 @@ def manage(p, info, tk, st, tp_d=None):
     want = round(want, info.digits)
     if (want - p.price_open) * d < 0 or (p.sl and (want - p.sl) * d <= info.point):
         return
-    r = mt5.order_send(dict(action=mt5.TRADE_ACTION_SLTP, symbol=p.symbol, position=p.ticket, sl=want, tp=p.tp, magic=p.magic))
+    r = mt5.order_send(dict(action=mt5.TRADE_ACTION_SLTP, symbol=p.symbol, position=p.ticket, sl=want, tp=0.0 if NO_TP else p.tp, magic=p.magic))
     if r is not None and r.retcode == mt5.TRADE_RETCODE_DONE and time.time() - g.get("said", 0) > 10:
         g["said"] = time.time()
-        log(f"🛡 {p.symbol}: الستوب صار {want} (أعلى حركة {pk:.2f})")
+        log(f"🪜 {p.symbol}: الستوب طلع لـ {want} (أعلى حركة {pk:.2f} = {pk / R:.1f}R)")
+
+
+_NEWS = [0.0, []]
+
+
+def news_near(s):
+    """خبر قوي (High) قريب على عملة من عملات الرمز (الدهب = دولار)؟ بيرجّع عنوانو أو None. الرزنامة المشتركة ffcal."""
+    if time.time() - _NEWS[0] > 300:
+        _NEWS[0] = time.time()
+        ev = []
+        try:
+            import ffcal
+            data, _ = ffcal.get()
+        except Exception:
+            data = []
+        for e in data or []:
+            if str(e.get("impact", "")).lower() == "high":
+                try:
+                    ev.append((datetime.fromisoformat(str(e["date"])).timestamp(), str(e.get("country", "")).upper(), str(e.get("title", ""))))
+                except Exception:
+                    pass
+        _NEWS[1] = ev
+    cur = {s[:3], s[3:6]} | ({"USD"} if s.startswith(("XAU", "XAG")) else set())
+    now = time.time()
+    for ts, c, t in _NEWS[1]:
+        if c in cur and -NEWS_BEFORE <= now - ts <= NEWS_AFTER:
+            return f"{c} {t}"
+    return None
 
 
 def main():
@@ -205,7 +242,10 @@ def main():
                 mh, ml, atr = L["mh"], L["ml"], L["atr"]
                 width = mh - ml
                 why = None
-                if width < 4 * sp:
+                nw = news_near(s)
+                if nw:
+                    why = f"خبر قوي قريب: {nw[:50]}"
+                elif width < 4 * sp:
                     why = f"القناة ضيقة ({width:.2f} < 4× السبريد)"
                 elif sp > 2.5 * max(sp_avg[s], info.point):
                     why = f"السبريد فجأة كبر ({sp:.2f})"
@@ -232,7 +272,7 @@ def main():
                 for typ, (px, d) in plan.items():
                     px_ = round(px, info.digits)
                     sl_ = round(px - d * sl_d, info.digits)
-                    tp_ = round((ml + (1 - TP_FRAC) * width) if d < 0 else (mh - (1 - TP_FRAC) * width), info.digits)
+                    tp_ = 0.0 if NO_TP else round((ml + (1 - TP_FRAC) * width) if d < 0 else (mh - (1 - TP_FRAC) * width), info.digits)
                     o = have.get(typ)
                     if o is None:
                         vol = lot_for(s, px, sl_d, c)
