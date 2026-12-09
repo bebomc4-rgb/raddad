@@ -526,6 +526,8 @@ async function koSiteDone(t, phone) {
         const r = await fetch(h + '/api/acct/wa-done', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ t, ...sd }), signal: AbortSignal.timeout(15000) });
         const j = await r.json().catch(() => ({}));
         console.log(`[ko-otp] site account for ${phone}: ${JSON.stringify(j).slice(0, 100)}`);
+        // (9/12) الاسم الحقيقي بيوصل مع الرد: منسمّي الرقم بجهات الاتصال فوراً بدل «زبون XXXX»
+        if (j && j.name && (j.created || j.existed)) { try { const n = siteNames(KO_TENANT, [{ phone, name: String(j.name) }]); console.log(`[ko-contacts] ${phone} → «${String(j.name).slice(0, 40)}» (${n})`); } catch (e) { console.error('[ko-contacts] name', e.message); } }
         // (1/12/2026) «waiting/off» = الموقع ما قدر يسأل البوت هلق (مشغول، متل لحظة ما بيخلص التراكم): منرجع نحاول بدل ما نرد على الزبون بلا حساب
         if (r.status < 500 && !(j && j.waiting && i < 2)) return j;
         if (r.status < 500) break;
