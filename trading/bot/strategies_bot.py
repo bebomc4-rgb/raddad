@@ -134,6 +134,11 @@ STATE_FILE = os.path.join(HERE, "strat_state_b.json" if SB_B else (("strat_state
 MODE_AR = {"good": "✅ وضع الناجحين", "adopted": "📌 وضع المعتمد", "all": "🌍 وضع التجربة"}
 
 
+def _cm(key):
+    """اسم البوت بتعليق الصفقة (بيبيّن بتطبيق MetaTrader 5): الكسر أ / الكسر ب بدل «straddle» للاتنين (9/12 صاحب البوت)."""
+    return ("الكسر ب" if SB_B else "الكسر أ") if key == "straddle" else key
+
+
 def say(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
 
@@ -320,7 +325,7 @@ class Runner:
         r = mt5.order_send(dict(action=mt5.TRADE_ACTION_DEAL, symbol=p.symbol, volume=p.volume, position=p.ticket,
                                 type=mt5.ORDER_TYPE_SELL if p.type == 0 else mt5.ORDER_TYPE_BUY,
                                 price=tick.bid if p.type == 0 else tick.ask, deviation=30, magic=p.magic,
-                                comment=f"KO {self.key} {why}", type_time=mt5.ORDER_TIME_GTC, type_filling=filling(info)))
+                                comment=f"KO {_cm(self.key)} {why}"[:31], type_time=mt5.ORDER_TIME_GTC, type_filling=filling(info)))
         return r is not None and r.retcode == mt5.TRADE_RETCODE_DONE
 
     def atr_now(self, s, tf=None, n=20):
@@ -671,7 +676,7 @@ class Runner:
                         self.say(f"⏸ {s} {self.name}: الوقف بعيد كتير (خسارة أصغر لوت أكبر من {_scfg()['max_loss']:g}$) — تخطّيت")
                     continue
                 res = mt5.order_send(dict(action=mt5.TRADE_ACTION_PENDING, symbol=s, volume=vol, type=typ, price=round(px, dg),
-                                          sl=round(px - d * sl_d, dg), tp=round(px + d * sl_d * _scfg()["tp_mult"], dg), magic=self.magic[s], comment="KO straddle",
+                                          sl=round(px - d * sl_d, dg), tp=round(px + d * sl_d * _scfg()["tp_mult"], dg), magic=self.magic[s], comment="KO " + _cm("straddle"),
                                           type_time=mt5.ORDER_TIME_GTC, type_filling=mt5.ORDER_FILLING_RETURN))
                 ok = res is not None and res.retcode == mt5.TRADE_RETCODE_DONE
                 closed_ = res is not None and res.retcode in (10018, 10021, 10017)   # Market closed / No prices / Trade disabled
