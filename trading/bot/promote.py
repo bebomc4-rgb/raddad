@@ -217,7 +217,8 @@ def decide(rows):
     #    كل بوت بالحساب التاني آخر 3 أيام (≥8 صفقات، محسوبة لكل 0.01 لوت): رابح (عامل ربح ≥1.1) ← بيشتغل بالحساب الأول؛
     #    خسران ← بالحساب الأول ما بيفوت صفقات جديدة (بيضل يتعلّم بالتاني) لحد ما يرجع رابح. داتا قليلة ← بيضل متل ما هو.
     gate = dict(P.get("a1_gate") or {})
-    r3 = [x for x in rows if x["a"] == 2 and x["ct"] >= now - 3 * 86400]
+    r3 = [x for x in rows if x["a"] == 2 and x["ct"] >= now - 3 * 86400 and x["b"] != "A"]
+    r3 += [x for x in r14 if x["a"] == 2 and x["b"] == "A" and x.get("tf") == kolab.a_best_tf()]   # الكسر أ: بس الفريم يلي بالحساب الأول (14 يوم)
     for b, xs in group(r3, lambda x: x["b"]).items():
         if len(xs) < 8:
             continue

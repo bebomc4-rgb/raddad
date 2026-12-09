@@ -108,6 +108,8 @@ def tf(bot, ts=None, acct2=None):
     a2 = ACCT2 if acct2 is None else acct2
     if a2:
         return rot_tf(bot, ts) if ts >= LAB_T0 else DEFAULT.get(bot, 1)
+    if bot == "A" and ts >= A_BEST_T0:                    # 🔍 9/12: الكسر أ بالحساب الأول على الفريم يلي عم يربح بالتاني (مو M1 الخسران)
+        return a_best_tf()
     if ts >= A_FIXED_T0:                                  # طلب صاحب البوت: A رجع متل ما كان يربح ← فريماتو الأصلية دايماً
         return DEFAULT.get(bot, 1)
     hist = promote().get("tf_hist", [])                   # [[وقت، بوت، فريم]] أو [[وقت، بوت، فريم، ساعة]] ← نعرف فريم صفقة قديمة كمان
@@ -119,8 +121,29 @@ def tf(bot, ts=None, acct2=None):
     return cur
 
 
+A_BEST_T0 = 1796783000     # 9/12/2026 ~02:30 UTC: من هون الكسر أ بالحساب الأول بيمشي عالفريم الرابح من المختبر
+_AB = {"t": 0.0, "tf": 15}
+
+
+def a_best_tf():
+    """🔍 9/12 (صاحب البوت: «ليش الكسر أ بالتاني بيربح وبالأول بيخسر؟»): بالمختبر (الحساب التاني، 14 يوم) الكسر أ على M1: 67 صفقة
+    عامل ربح 0.89 (خسران)، M5: 1.31، M15: 14 صفقة نجاح 93% عامل ربح 10.9. والحساب الأول كان مثبّت على M1.
+    هلق: أحسن فريم بالمختبر (≥10 صفقات، عامل ربح ≥1.3)، وإذا ما في داتا كافية: M15."""
+    if time.time() - _AB["t"] > 120:
+        _AB["t"] = time.time()
+        lt = promote().get("lab_tf") or {}
+        c = [(v.get("pf", 0), int(k.split("|")[1])) for k, v in lt.items() if k.startswith("A|") and v.get("n", 0) >= 10 and v.get("pf", 0) >= 1.3]
+        _AB["tf"] = max(c)[1] if c else 15
+    return _AB["tf"]
+
+
 def blocked(bot, sym, ts=None):
     """⛔ بالحسابين: الحالة (بوت × عملة × فريم × ساعة دمشق) غلطت 3 مرات ← ممنوعة لحد ما يخلص وقت المنع (promote.py)."""
+    if not ACCT2 and bot == "A":                          # 🔍 9/12: ساعات (دمشق) يلي الكسر أ ثبت فيها خسران بالمختبر (≥10 صفقات، عامل ربح <0.8): الساعة 7 (36 صفقة، 8% نجاح)، 9، 10
+        hh = int((((time.time() if ts is None else ts) + 3 * 3600) % 86400) // 3600)
+        v = (promote().get("lab_hour") or {}).get(f"A|h{hh}")
+        if v and v.get("n", 0) >= 10 and v.get("pf", 9) < 0.8:
+            return True
     if not ACCT2 and (promote().get("a1_gate") or {}).get(bot, {}).get("on") is False:
         return True                                       # 🔁 9/12: البوت عم يخسر بالحساب التاني ← بالحساب الأول ما بيفوت لحد ما يرجع يربح هونيك
     if ACCT2 and bot in ("hunter", "news", "mimic") and lab_level() >= 3:   # 🧯 السيرفر تعبان: بوتات B الزيادة ما بتفتح جديد (A ما بينلمس)
