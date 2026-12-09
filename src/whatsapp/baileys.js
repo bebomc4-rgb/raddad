@@ -1232,9 +1232,13 @@ function verdict(tenantId, num, name, lid, chat) {
   return LID_CHECK && chat && !lid && !wa1[key] ? 'nolid' : 'ok';
 }
 // حط الرقم بالطابور. delay: بعد قديش (مثلاً لنستنّى اسمو من الموقع). force: 1 = الاسم من مصدر موثوق، 2 = تصليح مقصود لاسم غلط
+// (9/12/2026) صاحب المتجر: «رقم جديد لا انحفظ زبون ولا باسمو… حل العطل من العمق». السبب: الطابور كان بالدور حسب الوقت بس،
+// فشغل جماعي (مئات الأسماء من الموقع، كروت «أنت» بكل تشغيل، الفحوصات) كان يسبق الزبون الجديد ويخليه ناطر ربع ساعة وأكتر.
+// هلق في أولوية: p=0 زبون حقيقي هلق (رسالة، رمز تأكيد، اسم من الموقع لرقم أو رقمين، رقم مو محفوظ أبداً) قبل أي شغل جماعي (p=1)
+const BULK = /^(bulk|restore|check:|known:)/; // reconcile = زبون حكى بآخر 3 أيام وما انحفظ: هاد زبون حقيقي، مو شغل جماعي
 function enqueue(tenantId, phone, { name = '', force = 0, delay = 0, why = '' } = {}) {
   const num = String(phone || '').replace(/\D/g, ''); if (num.length < 8 || num.length > 15) return false;
-  const key = tenantId + ':' + num, now = Date.now(), it = cq[key], nb = now + Math.max(0, delay);
+  const key = tenantId + ':' + num, now = Date.now(), it = cq[key], nb = now + Math.max(0, delay), pri = BULK.test(why) ? 1 : 0;
   if (!it && !name && !force && !needsWork(tenantId, num)) return true; // محفوظ أصلاً (التأكيد من الموبايل بيتفحص بالسحب)
   if (it) {
     const changed = !!name && name !== it.n;
@@ -1242,7 +1246,8 @@ function enqueue(tenantId, phone, { name = '', force = 0, delay = 0, why = '' } 
     if (force > (it.f || 0)) it.f = force;
     if (changed || force === 2) { it.s = 0; it.u = 0; it.t = 0; it.e = ''; it.nb = now; } // اسم جديد: منبعتو هلق
     else if (!it.s && !it.u && nb < (it.nb || 0)) it.nb = nb;
-  } else cq[key] = { n: name || '', f: force || 0, nb, t: 0, s: 0, e: '', a: now, w: why };
+    if (!pri) { it.p = 0; if (!it.s && it.u && /^(msg|ko-code|you|name|direct|site)$/.test(why)) { it.u = 0; it.nb = Math.min(it.nb || now, now); } } // زبون رجع حكى: بيصحى من أي انتظار طويل
+  } else cq[key] = { n: name || '', f: force || 0, nb, t: 0, s: 0, e: '', a: now, w: why, p: pri };
   keepQueue(); return true;
 }
 // الرقم بحاجة شغل؟ (من غير تأكيد الموبايل، هاد بيتفحص بالسحب)
@@ -1252,8 +1257,9 @@ export function queueContacts(tenantId, list) {
   for (const { phone, name } of list || []) {
     const num = String(phone || '').replace(/\D/g, ''); if (num.length < 8 || isOwnerNum(tenantId, num)) continue;
     const nm = String(name || '').trim();
-    if (nm) { if (enqueue(tenantId, num, { name: nm, force: 1, why: 'list' })) n++; }
-    else if (needsWork(tenantId, num) && !cq[tenantId + ':' + num]) { if (enqueue(tenantId, num, { why: 'list' })) n++; }
+    const why = (list || []).length > 5 ? 'bulk' : 'site';
+    if (nm) { if (enqueue(tenantId, num, { name: nm, force: 1, why })) n++; }
+    else if (needsWork(tenantId, num) && !cq[tenantId + ':' + num]) { if (enqueue(tenantId, num, { why })) n++; }
   }
   if (n) console.log(`[wa] tenant ${tenantId}: ${n} numbers queued to save in contacts`);
   return n;
@@ -1419,16 +1425,20 @@ const isInsert = (k) => !(book[k] && blid[k]); // مو موجود (مأكّد) �
 function nextDue(tid, now, allowR) {
   const pre = tid + ':', s = sessions.get(tid), gate = refusing(s), probeOk = !gate || now - (s?.probeAt || 0) > 30 * 60_000;
   let best = null, bt = Infinity, bestR = null, btR = Infinity;
+  // أولوية: (1) زبون حقيقي هلق ومو محفوظ أو بدو اسم، (2) باقي الشغل. وجوّا كل وحدة: الأقدم أول
+  let hot = null, ht = Infinity;
+  for (const k in cq) { if (!k.startsWith(pre)) continue; const it = cq[k]; if (it.s || (it.nb || 0) > now) continue; if (!(it.p || BULK.test(it.w || '')) && !it.r && (it.nb || 0) < ht) { hot = k; ht = it.nb || 0; } }
+  if (hot) return hot;
   for (const k in cq) { if (!k.startsWith(pre)) continue; const it = cq[k]; if (it.s) continue; const nb = it.nb || 0; if (nb > now) continue; /* (2/12/2026) القفل انشال: أرقام زباين الموقع (list) علقت وراه (547/492/578/026/753). كل رقم إلو مهلتو لحالو بس */ if (it.r) { if (nb < btR) { bestR = k; btR = nb; } } else if (nb < bt) { best = k; bt = nb; } }
   const k = best || (allowR ? bestR : null);
   if (k && gate && isInsert(k)) { s.probeAt = now; console.log(`[wa] tenant ${tid}: your phone is not taking new contacts — trying one (${k.slice(pre.length)}) to see if it does now`); }
   return k;
 }
 async function processKey(tid, k) {
-  const it = cq[k], num = k.slice(String(tid).length + 1), s = sessions.get(tid), now = Date.now();
+  const it = cq[k], num = k.slice(String(tid).length + 1), s = sessions.get(tid), now = Date.now(); let last = 'error';
   if (it.r) s.lastResend = now;
   try {
-    const r = await saveCore(tid, num, it);
+    const r = await saveCore(tid, num, it); last = r;
     if (r === 'skip') delete cq[k];
     else if (r === 'wait') it.nb = now + 60_000;
     else if (r === 'later') it.nb = now + 6 * 3600_000;
@@ -1439,7 +1449,7 @@ async function processKey(tid, k) {
     console.error(`[wa] tenant ${tid}: contact ${num} not saved yet (try ${it.t}): ${it.e}`);
     if (/AppStateKey|not present/i.test(it.e)) fixOwnKey(tid, 'save failed').catch(() => {});
   }
-  keepQueue();
+  keepQueue(); return last;
 }
 // العامل: كل 3 ثواني حفظ واحد (لكل المشتركين بالدور)، وسحب كامل عند الحاجة
 let cwBusy = false, cwTurn = 0;
@@ -1457,9 +1467,12 @@ async function contactsTick() {
     if (needPull && now - (s.pullTry || 0) > 60_000) { cwTurn = (cwTurn + j + 1) % list.length; await pullContacts(tid, s.stateDirty ? 'after a rejection' : !s.lastPull ? 'start' : s.sentSince ? 'check after saving' : 'hourly check'); return; }
     if (!bookReady(tid) && !s.pullOk) continue; // ما منعرف شو محفوظ لهلق: ما منلمس شي
     if (now - (s.verAt || 0) > 60_000) { s.verAt = now; verifyLive(tid); }
-    const k = nextDue(tid, now, now - (s.lastResend || 0) > 10_000); if (!k) continue;
+    let k = nextDue(tid, now, now - (s.lastResend || 0) > 10_000); if (!k) continue;
     cwTurn = (cwTurn + j + 1) % list.length;
-    await processKey(tid, k); return;
+    // (9/12) الأرقام يلي ما بدها شي (skip) ما عادت تاكل دور 3 ثواني كل وحدة: منكمّل عليها بنفس الدورة (لحد ثانيتين)، والحفظ الحقيقي بيضل واحد كل 3 ثواني
+    const t0 = Date.now();
+    for (let n = 0; k && n < 40; n++) { const r = await processKey(tid, k); if (r !== 'skip' || Date.now() - t0 > 2000) break; k = nextDue(tid, Date.now(), false); }
+    return;
   }
 }
 setInterval(() => { if (cwBusy) return; cwBusy = true; contactsTick().catch(e => console.error('[wa] contacts worker', e.message)).finally(() => { cwBusy = false; }); }, 3000).unref();
