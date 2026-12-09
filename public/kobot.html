@@ -255,6 +255,11 @@
 
   <!-- ===== الإعدادات ===== -->
   <section id="t-cfg" class="hide">
+    <div class="card" id="stratCard">
+      <div class="big">🧩 الاستراتيجيات (زر لكل وحدة)</div>
+      <div class="sub" id="stratSub">اضغط على استراتيجية لتطفّيها أو تشغّلها بهالحساب. الصفقات المفتوحة بتتكمّل إدارتها.</div>
+      <div class="chips" id="stratChips"></div>
+    </div>
     <div class="card">
       <div class="big">🎣 الكسر أ</div>
       <label>العملات (اضغط لتشغّل أو تشيل)</label>
@@ -550,7 +555,7 @@ function paint() {
       (ks.map(k => { const r = SY[k]; return `<tr><td><b>${esc(k)}</b></td><td class="n">${r.n}</td><td class="n">${r.w} / ${r.l}</td><td class="n">${r.n ? Math.round(r.w / r.n * 100) : 0}%</td><td class="n ${cls(r.win)}">${money(r.win)}</td><td class="n ${cls(r.loss)}">${money(r.loss)}</td><td class="n ${cls(r.net)}"><b>${res(r.net)}</b></td><td class="mut">${Object.entries(r.by || {}).sort((a, b) => b[1] - a[1]).map(([w, v]) => esc(w) + ' ' + money(v)).join(' • ')}</td></tr>`; }).join('') || '<tr><td colspan="8" class="mut">لسا ما في صفقات مسكّرة</td></tr>'); }
   for (const k of ['strats', 'b', 'hunter', 'run', 'setup']) $(k).textContent = s[k] || '—';
   $('ulogs').innerHTML = (s.units || []).map(u => `<div class="card"><div class="big">${esc(u.label)}</div><pre>${esc((s.ulogs || {})[u.k] || '—')}</pre></div>`).join('');
-  paintJr(); paintCmp(); paintMan();
+  paintJr(); paintCmp(); paintMan(); paintStrat();
   if (s.memMB != null) $('ram').textContent = 'هلق: ' + (s.memAnonMB ?? s.memMB) + ' / ' + s.memMaxMB + ' MB • أعلى اليوم: ' + ((s.ram?.days || {})[Object.keys(s.ram?.days || {}).sort().pop()] ?? '—') + ' MB • ⚡ سرعة الرد من MT5 ' + (L.api_ms ?? '—') + ' ms';
   if (s.login) $('acct').textContent = '✅ محفوظ: حساب ' + s.login.login + ' على ' + s.login.server + '. إذا بدك تغيّرو اكتب من جديد.';
   // 📋 النسخ
@@ -732,6 +737,24 @@ document.querySelectorAll('[data-tmin]').forEach(b => b.onclick = () => {   // �
 }));
 $('moLot').addEventListener('input', chDraw);
 window.addEventListener('resize', chDraw);
+
+
+let _stratT = 0;
+async function paintStrat(force) {
+  if (!force && Date.now() - _stratT < 8000) return;
+  _stratT = Date.now();
+  try {
+    const r = await api('/api/kobot/strat?acct=' + ACC);
+    const its = r.items || [];
+    $('stratChips').innerHTML = its.length ? its.map(x => `<button class="chip ${x.on ? 'sel' : ''}" style="direction:rtl;border:0;cursor:pointer" data-strat="${esc(x.k)}" data-on="${x.on ? 1 : 0}">${esc(x.i || '')} ${esc(x.n)} ${x.on ? '✅' : '⏸'}</button>`).join('') : '<span class="sub">القايمة لسا ما انكتبت (بتطلع خلال ثواني من تشغيل المحرّك).</span>';
+  } catch (e) { $('stratSub').textContent = '⚠️ ' + e.message; }
+}
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest && ev.target.closest('[data-strat]'); if (!b) return;
+  b.disabled = true;
+  try { await api('/api/kobot/strat', { k: b.dataset.strat, on: b.dataset.on !== '1', acct: ACC }); say(b.dataset.on === '1' ? '⏸ انطفت (بتطبّق خلال 5 ثواني)' : '✅ اشتغلت (خلال 5 ثواني)', true); } catch (e) { say('❌ ' + e.message); }
+  paintStrat(true);
+});
 
 function paintMan() {
   const M = S?.live?.man;

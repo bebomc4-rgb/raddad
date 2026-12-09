@@ -132,6 +132,25 @@ router.get('/api/kobot/history', ctx => {
   return { at: Date.now(), rows, j1: rj(path.join(D, 'journal.json'), []), j2: rj(path.join(D, 'acct2', 'journal.json'), []) };
 });
 
+// 🧩 زر لكل استراتيجية (كل حساب لحالو): strat_off.json بيقراه محرّك الاستراتيجيات كل 5 ث، وهو بيكتب strat_status.json (القايمة)
+const stratDir = a => String(a) === '2' ? path.join(D, 'acct2') : D;
+const stratRead = a => {
+  const rj = f => { try { return JSON.parse(fs.readFileSync(path.join(stratDir(a), f), 'utf8')); } catch { return {}; } };
+  const st = rj('strat_status.json'), off = rj('strat_off.json');
+  return { at: st.at || null, items: Array.isArray(st.items) ? st.items : [], off: Array.isArray(off.off) ? off.off : [] };
+};
+router.get('/api/kobot/strat', ctx => { sup(ctx); return stratRead(String(ctx.query?.acct || ctx.url?.searchParams?.get?.('acct') || '1')); });
+router.post('/api/kobot/strat', ctx => {
+  sup(ctx);
+  const k = String(ctx.body.k || ''), a = Number(ctx.body.acct) === 2 ? '2' : '1';
+  need(/^[a-z0-9_]{1,24}$/.test(k), 400, 'اسم استراتيجية غلط');
+  const off = new Set(stratRead(a).off);
+  if (ctx.body.on) off.delete(k); else off.add(k);
+  fs.mkdirSync(stratDir(a), { recursive: true });
+  fs.writeFileSync(path.join(stratDir(a), 'strat_off.json'), JSON.stringify({ off: [...off] }));
+  return { ok: true, off: [...off] };
+});
+
 // 📈 شموع مباشرة للشارت (اللوحة بتطلبها كل ثانية): منكتب الرمز/الفريم المطلوب، والفيد بيرد بـ candles.json
 const CREQ = {};
 router.get('/api/kobot/candles', ctx => {

@@ -132,6 +132,7 @@ LAB2 = os.environ.get("KO_ACCT") == "2" and "--b" not in sys.argv and len(sys.ar
 A_GOLD_ONLY = False                # 9/12: بالحساب الأول الاستراتيجيات عالدهب بس (لوت 0.01 عالفوركس = سنتات وصافيها سالب)
 SB_B = "--b" in sys.argv                                    # نسخة ب من الكسر: لوت 0.17 وقفل أوسع، بأرقام magic خاصة
 ON_FILE = os.path.join(HERE, "strat_on_b.json" if SB_B else (_ONA or "strat_on.json"))
+DKD = r"Z:\opt\raddad\data\kobot" + ("\\acct2" if os.environ.get("KO_ACCT") == "2" else "")   # مجلد بيانات الحساب (اللوحة بتكتب فيه strat_off.json)
 STATE_FILE = os.path.join(HERE, "strat_state_b.json" if SB_B else (("strat_state_" + _ONA) if _ONA else "strat_state.json"))      # نتيجة اليوم والصفقات المعروفة: إذا البوت سكّر ورجع بيعرف وين كان
 MODE_AR = {"good": "✅ وضع الناجحين", "adopted": "📌 وضع المعتمد", "all": "🌍 وضع التجربة"}
 
@@ -1037,6 +1038,17 @@ def main():
                         on = [k for k in on if k in ok_]
                     if not (LAB2 or _ONA or SB_B):                            # 🏆 9/12: المختارة من المختبر بتشتغل بالحساب الأول (kolab.a1_pick)
                         on = on + [k for k in (kolab.promote().get("a1_pick") or {}) if k in S.SYSTEMS and k not in on and k != "straddle"]
+                    if not (SB_B or _ONA):                                    # 🧩 زر لكل استراتيجية: strat_off.json من اللوحة (بيطفّي هالاستراتيجية بهالحساب، المفتوح بيتكمّل إدارتو)
+                        try:
+                            off_ = set(_j(os.path.join(DKD, "strat_off.json"), {}).get("off", []))
+                            allk = [k for k in dict.fromkeys(list(on) + sorted(off_)) if k in S.SYSTEMS]
+                            on = [k for k in on if k not in off_]
+                            tmp_ = os.path.join(DKD, "strat_status.json.tmp")
+                            with open(tmp_, "w", encoding="utf-8") as f_:
+                                json.dump(dict(at=int(now), items=[dict(k=k, n=S.SYSTEMS[k][0], i=S.SYSTEMS[k][1], on=k not in off_) for k in allk]), f_, ensure_ascii=False)
+                            os.replace(tmp_, os.path.join(DKD, "strat_status.json"))
+                        except Exception as e_:
+                            say("strat_off:", repr(e_)[:100])
                     if on != on_prev:
                         for k in on:
                             if k not in runners:
