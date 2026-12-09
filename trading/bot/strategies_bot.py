@@ -30,7 +30,8 @@ import kowin
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEMO_ONLY = True
-LOT = 0.03 if os.environ.get("KO_ACCT") == "2" else 0.01   # 9/12: تجربة يوم كامل بـ B بلوت 0.03 (النتايج بتنحسب لكل 0.01 فما بتتخربط)
+LOT = 0.01
+A_LOT = 0.0 if os.environ.get("KO_ACCT") == "2" else 0.10       # 9/12 صاحب البوت: «كلشي عالحساب الأول بلوت 0.10 (دهب وفوركس)» — الكسر ما بيتأثر (لوتو من cfg)
 _HB = [0.0]
 def _hb():
     """كل 3 ث منكتب الوقت بملف مشترك مع MT5. إذا وقف (علّق/ما في نت)، KO_Fast بيستلم قفل الربح."""
@@ -128,7 +129,7 @@ LAB = "--lab" in sys.argv
 INVERT = "--invert" in sys.argv                           # المختبر: نسخة معكوسة (الخاسر الثابت ممكن يربح بالمقلوب)
 WIN = "--win" in sys.argv or LAB
 LAB2 = os.environ.get("KO_ACCT") == "2" and "--b" not in sys.argv and len(sys.argv) > 1 and sys.argv[1] == "all"   # 🔬 المختبر الكبير بـ B
-A_GOLD_ONLY = os.environ.get("KO_ACCT") != "2"                # 9/12: بالحساب الأول الاستراتيجيات عالدهب بس (لوت 0.01 عالفوركس = سنتات وصافيها سالب)
+A_GOLD_ONLY = False                # 9/12: بالحساب الأول الاستراتيجيات عالدهب بس (لوت 0.01 عالفوركس = سنتات وصافيها سالب)
 SB_B = "--b" in sys.argv                                    # نسخة ب من الكسر: لوت 0.17 وقفل أوسع، بأرقام magic خاصة
 ON_FILE = os.path.join(HERE, "strat_on_b.json" if SB_B else (_ONA or "strat_on.json"))
 STATE_FILE = os.path.join(HERE, "strat_state_b.json" if SB_B else (("strat_state_" + _ONA) if _ONA else "strat_state.json"))      # نتيجة اليوم والصفقات المعروفة: إذا البوت سكّر ورجع بيعرف وين كان
@@ -350,6 +351,18 @@ class Runner:
         return a
 
     def lot(self, s):
+        if A_LOT and not (LAB2 or SB_B) and self.key != "straddle":   # 🅰️ لوت ثابت 0.10 (بيصغّر بس إذا الهامش ما بيكفي: 60% من الرصيد)
+            try:
+                info, acc, tk = mt5.symbol_info(s), mt5.account_info(), mt5.symbol_info_tick(s)
+                stp = getattr(info, "volume_step", 0.01) or 0.01
+                vmin = getattr(info, "volume_min", 0.01) or 0.01
+                v = A_LOT
+                m1 = (mt5.order_calc_margin(mt5.ORDER_TYPE_BUY, s, 1.0, tk.ask) or 0.0) if tk else 0.0
+                if m1 > 0:
+                    v = min(v, max(0.0, 0.6 * acc.equity - acc.margin) / m1)
+                return max(vmin, round(np.floor(v / stp + 1e-9) * stp, 2))
+            except Exception:
+                return LOT
         if self.key == "straddle":                                  # وضع أ/ب
             sm = _j(os.path.join(HERE, "straddle_mode.json"), {}) or {}
             if sm.get("B" if SB_B else "A") == s or (not SB_B and s in (sm.get("A_more") or [])):
