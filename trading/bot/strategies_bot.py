@@ -128,6 +128,7 @@ LAB = "--lab" in sys.argv
 INVERT = "--invert" in sys.argv                           # المختبر: نسخة معكوسة (الخاسر الثابت ممكن يربح بالمقلوب)
 WIN = "--win" in sys.argv or LAB
 LAB2 = os.environ.get("KO_ACCT") == "2" and "--b" not in sys.argv and len(sys.argv) > 1 and sys.argv[1] == "all"   # 🔬 المختبر الكبير بـ B
+A_GOLD_ONLY = os.environ.get("KO_ACCT") != "2"                # 9/12: بالحساب الأول الاستراتيجيات عالدهب بس (لوت 0.01 عالفوركس = سنتات وصافيها سالب)
 SB_B = "--b" in sys.argv                                    # نسخة ب من الكسر: لوت 0.17 وقفل أوسع، بأرقام magic خاصة
 ON_FILE = os.path.join(HERE, "strat_on_b.json" if SB_B else (_ONA or "strat_on.json"))
 STATE_FILE = os.path.join(HERE, "strat_state_b.json" if SB_B else (("strat_state_" + _ONA) if _ONA else "strat_state.json"))      # نتيجة اليوم والصفقات المعروفة: إذا البوت سكّر ورجع بيعرف وين كان
@@ -183,7 +184,10 @@ def allowed_symbols(key, syms, mode=None, res=None, ad=None):
     if only is not None:
         al = al & set(only)
     man = _j(os.path.join(HERE, "manual_pairs.json"), {}).get(key, [])   # تجربة يدوية من الواجهة: استراتيجية على عملة بتختارها
-    return al | (set(man) & set(syms)), m
+    al = al | (set(man) & set(syms))
+    if A_GOLD_ONLY and key != "straddle":
+        al = al & {"XAUUSD"}
+    return al, m
 
 
 def _allowed(key, syms, mode=None, res=None, ad=None):
@@ -1045,6 +1049,8 @@ def main():
                         pk_ = None if (LAB2 or _ONA or SB_B) else kolab.a1_pick(k)
                         if pk_:                                                # 🏆 الرموز يلي ربحت فيها بالمختبر على فريمها
                             al, m = set(pk_.get("syms") or ["XAUUSD"]) & set(r.syms) or ({"XAUUSD"} & set(r.syms)), "good"
+                            if A_GOLD_ONLY and k != "straddle":
+                                al = al & {"XAUUSD"}
                         r.set_allowed(al, m)
             positions = mt5.positions_get() or []
             for r in list(runners.values()):
