@@ -107,7 +107,7 @@ def _scfg():
         ov = _j(ovp, {}) or {}                                        # 🎯 «عالهدف بس» (بلا قفل ربح ولا لحاق ستوب) — لكل حساب لحالو
         if ov.get("mode") == "target":
             _SC[1].update(target_only=True, lock_from=1e9)
-    return dict(_SC[1], max_loss=kolab.cap(_SC[1]["max_loss"], mt5))    # 🧪 أقصى خسارة = نسبة من الرصيد الحالي (size.json)
+    return dict(_SC[1], max_loss=kolab.cap(_SC[1]["max_loss"], mt5, bot=None if SB_B else "A"))    # 🧪 أقصى خسارة = نسبة من الرصيد الحالي (size.json)
 # أقصى خسارة حقيقية للصفقة بالكسر واللوت: straddle_cfg.json (lot_A/lot_B، max_loss_A/max_loss_B) من لوحة التحكم — الافتراضي أ 0.03/15$، ب 0.17/40$
 MAX_LOSS_USD = 40.0 if "--lab" in sys.argv else 10.0     # المختبر: الدهب بلوت 0.01 وقفو ممكن يوصل 25–35$
 MAX_LOSS_KEY = {"donch": 40.0}   # دونشيان: متل مختبر الكمبيوتر (الدهب بلوت 0.01 وقفو 25–35$ على فريم نص ساعة) — كان يتخطّى إشارات الدهب
@@ -419,7 +419,7 @@ class Runner:
         d = a * k
         tk = mt5.symbol_info_tick(s)
         one = abs(mt5.order_calc_profit(mt5.ORDER_TYPE_BUY, s, LOT, tk.ask, tk.ask - d) or 0.0) if tk else 0.0
-        ml = kolab.cap(MAX_LOSS_USD, mt5)
+        ml = kolab.cap(MAX_LOSS_USD, mt5, bot=self.kb if self.key == "straddle" else None)
         return d * (ml / one) if one > ml else d
 
     def hand_exit(self, p, s, info, tick):

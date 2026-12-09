@@ -208,6 +208,7 @@ def ep_t():
 # لكل بوت × (دهب/غيرو): أعمق نزلة (mae) لصفقة رابحة لكل 0.01 لوت من سجل الحسابين. بينطبّق بس إذا ≥ 5 رابحات
 # والحساب على الصفقات القديمة قال إنو القص بيزيد الربح. الحد للصفقة = أعمق نزلة × (اللوت ÷ 0.01) + 2$.
 CUT_EXTRA = 2.0
+MAX_LOSS_AA = 15.0         # 9/12 صاحب البوت (خيار أ): الكسر أ (AA) بالحساب الأول حدّو 15$ متل الحساب التاني، لأن ستوب M15 أعرض
 MAX_LOSS_A = 8.0           # طلب صاحب البوت 7/12: «أقل من 2$ بالصفقة، أوعك تخسر أكتر» ← حساب A: ولا صفقة بتخسر أكتر من 2$
 CUT_EXTRA_BY = {"التلميذ": 1.0}   # طلب صاحب البوت 7/12: التلميذ +1$ بس فوق أعمق نزلة لرابحاتو
 REPEAT_WIN = True          # طلب صاحب البوت 7/12: «خلّي يضل يتكرّر الرابح» — بلا وقفة بعد الربح، والصياد بيكمّل بعد الربح
@@ -254,7 +255,7 @@ def cut_usd(who, sym, lot):
 _B = {"t": 0.0, "b": None}
 
 
-def cap(usd, mt5=None, pct_override=None):
+def cap(usd, mt5=None, pct_override=None, bot=None):
     """أقصى خسارة للصفقة = الأصغر بين رقم البوت ونسبة من الرصيد الحالي (size.json risk_pct، افتراضي A 3% و B 1%)."""
     try:
         if mt5 is not None and time.time() - _B["t"] > 30:
@@ -265,7 +266,7 @@ def cap(usd, mt5=None, pct_override=None):
             _B["pt"], _B["pct"] = time.time(), float(_j(SIZE, {}).get("risk_pct", 1.0 if ACCT2 else 1.5))   # A: 1.5% (7/12: بـ 3% الكسر ب فتح 0.06 وخسر 13.86$)، B: 1%
         pct = _B["pct"] if pct_override is None else float(pct_override)
         if not ACCT2:                                     # A: أقصى خسارة للصفقة 8$ (9/12 صاحب البوت: «خلّي حد الخسارة 8$») — بلا نسبة الرصيد
-            return max(0.5, min(float(usd), MAX_LOSS_A))
+            return max(0.5, min(float(usd), MAX_LOSS_AA if bot == "A" else MAX_LOSS_A))   # 9/12: AA حدّو 15$ متل الحساب التاني
         if _B["b"] and pct > 0:
             return max(0.5, min(float(usd), _B["b"] * pct / 100.0))
     except Exception:
