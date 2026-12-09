@@ -55,7 +55,7 @@ def wj(p, o):
 def cfg():
     c = rj(os.path.join(HERE, "mimic_cfg.json"), {})
     import kolab                                                  # 🧪 أقصى خسارة = نسبة من الرصيد الحالي
-    return dict(lot=min(2.0, max(0.01, float(c.get("lot", 0.05)))), max_loss=kolab.cap(min(200.0, max(1.0, float(c.get("max_loss", 10.0)))), mt5, pct_override=1.0))   # التلميذ: 1% من الرصيد (A رجع لوت 0.03)
+    return dict(lot=min(2.0, max(0.01, float(c.get("lot", 0.05 if ACCT2 else 0.10)))), max_loss=kolab.cap(min(200.0, max(1.0, float(c.get("max_loss", 10.0 if ACCT2 else 40.0)))), mt5, pct_override=1.0, bot="mimic"))   # التلميذ: 1% من الرصيد (A رجع لوت 0.03)
 
 
 # ===== وضع السوق (نفس حساب الفيد man_feat) =====
