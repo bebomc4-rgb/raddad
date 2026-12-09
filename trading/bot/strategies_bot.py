@@ -136,7 +136,7 @@ MODE_AR = {"good": "✅ وضع الناجحين", "adopted": "📌 وضع الم
 
 def _cm(key):
     """اسم البوت بتعليق الصفقة (بيبيّن بتطبيق MetaTrader 5): الكسر أ / الكسر ب بدل «straddle» للاتنين (9/12 صاحب البوت)."""
-    return ("الكسر ب" if SB_B else "الكسر أ") if key == "straddle" else key
+    return ("BB" if SB_B else "AA") if key == "straddle" else key   # 9/12: «حطو بالإنكليزي، بس AA و BB»
 
 
 def say(*a):
