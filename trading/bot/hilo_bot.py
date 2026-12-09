@@ -20,6 +20,8 @@ from datetime import datetime
 import numpy as np
 import MetaTrader5 as mt5
 
+import kolab
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ACCT2 = os.environ.get("KO_ACCT") == "2"
 MAGIC0 = 90500
@@ -56,7 +58,7 @@ def cfg():
     import kolab
     syms = [s for s in (c.get("syms") or ["XAUUSD"]) if isinstance(s, str)][:5]
     return dict(syms=syms, lot=min(1.0, max(0.01, float(c.get("lot", 0.05)))),
-                max_loss=kolab.cap(min(100.0, max(0.5, float(c.get("max_loss", 5.0)))), mt5))
+                max_loss=kolab.cap(min(100.0, max(0.5, float(c.get("max_loss", 8.0)))), mt5))
 
 
 def magic(i):
@@ -243,7 +245,9 @@ def main():
                 width = mh - ml
                 why = None
                 nw = news_near(s)
-                if nw:
+                if kolab.blocked("hilo_u", s):
+                    why = "بيتعلّم بالحساب التاني (عم يخسر هونيك) — بيرجع لما يربح"
+                elif nw:
                     why = f"خبر قوي قريب: {nw[:50]}"
                 elif width < 4 * sp:
                     why = f"القناة ضيقة ({width:.2f} < 4× السبريد)"
