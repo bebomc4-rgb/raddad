@@ -403,7 +403,7 @@ class Runner:
 
     def capped_lot(self, s, info, px, sl_d):
         """لوت الكسر بحيث خسارة الوقف (بالدولار، باللوت الحقيقي) ما تتعدّى max_loss (straddle_cfg). None = حتى أصغر لوت أكبر من الحد."""
-        lot = self.lot(s)
+        lot = self.lot(s) * kolab.lot_mult(self.kb)              # 📈 9/12: الرابحة لوتها ×3 مع كل ربح (والخسارة بتضل تحت الحد تحت)
         per_lot = abs(mt5.order_calc_profit(mt5.ORDER_TYPE_BUY, s, 1.0, px, px - sl_d) or 0.0)
         if per_lot <= 0:
             return None

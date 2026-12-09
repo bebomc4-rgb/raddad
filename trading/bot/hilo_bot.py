@@ -108,7 +108,7 @@ def lot_for(s, px, sl_d, c):
     if not info or per <= 0:
         return None
     step = info.volume_step or 0.01
-    v = min(c["lot"], c["max_loss"] / per)
+    v = min(c["lot"] * kolab.lot_mult("hilo_u"), c["max_loss"] / per)   # 📈 9/12: ×3 مع كل ربح
     v = int(v / step + 1e-9) * step
     v = max(info.volume_min, round(v, 2))
     if v * per > c["max_loss"] * 1.02:

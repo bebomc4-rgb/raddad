@@ -253,7 +253,22 @@ def decide(rows):
         if on != was:
             log.append([int(now), (f"✅ {kolab.NAME_AR.get(b, b)} رجع يربح بالحساب التاني ({len(xs)} صفقة، عامل ربح {pf:.2f}) ← رجع للحساب الأول" if on else
                                    f"🔁 {kolab.NAME_AR.get(b, b)} عم يخسر بالحساب التاني ({len(xs)} صفقة، عامل ربح {pf:.2f}) ← بالحساب الأول ما بيفوت، بيتعلّم بالتاني")])
-    out = dict(at=int(now), a1_pick=pick, a1_gate=gate, tf=tf_now, tf_hist=hist[-400:], strikes=S, active=active, log=log[-80:], allow=allow, deny=deny, a_plan=plan, a_restored_1=1,
+    # 6) 📈 لوت الرابح (9/12): لكل حساب ولكل استراتيجية: ربح ← درجة لفوق (×3، لحد kolab.LOTX_MAX)، خسارتين ورا بعض ← درجة لتحت.
+    lotx, oldx = {}, (P.get("lotx") or {})
+    for (a, b), xs in group([x for x in rows if x["ct"] >= kolab.LOTX_T0], lambda x: (x["a"], x["b"])).items():
+        k = lr = 0
+        for x in sorted(xs, key=lambda x: x["ct"]):
+            if x["pl"] > 0:
+                k, lr = min(kolab.LOTX_MAX, k + 1), 0
+            elif x["pl"] < 0:
+                lr += 1
+                if lr >= 2:
+                    k, lr = max(0, k - 1), 0
+        lotx.setdefault(str(a), {})[b] = dict(k=k, lr=lr, n=len(xs))
+        was = ((oldx.get(str(a)) or {}).get(b) or {}).get("k", 0)
+        if k != was:
+            log.append([int(now), f"{'📈' if k > was else '📉'} {kolab.NAME_AR.get(b, _names().get(b, b))} (الحساب {a}): اللوت صار ×{3 ** k}"])
+    out = dict(at=int(now), lotx=lotx, a1_pick=pick, a1_gate=gate, tf=tf_now, tf_hist=hist[-400:], strikes=S, active=active, log=log[-80:], allow=allow, deny=deny, a_plan=plan, a_restored_1=1,
                lab_tf={f"{b}|{m}": v for (b, m), v in by_tf.items()},
                lab_var={f"{b}|{vv}": st(xs) for (b, vv), xs in group([x for x in lab if x.get("v") is not None], lambda x: (x["b"], x["v"])).items()},
                lab_best=sorted(([f"{b}|{x0}|{m}|{vv}", st(xs)] for (b, x0, m, vv), xs in
