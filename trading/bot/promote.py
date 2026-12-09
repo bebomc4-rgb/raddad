@@ -216,9 +216,31 @@ def decide(rows):
     # 4) 🔁 (9/12 صاحب البوت: «الرابحة انقلها للحساب الأول، والخسرانة للحساب التاني لحتى تتعلّم، وبعدين رجّعها»):
     #    كل بوت بالحساب التاني آخر 3 أيام (≥8 صفقات، محسوبة لكل 0.01 لوت): رابح (عامل ربح ≥1.1) ← بيشتغل بالحساب الأول؛
     #    خسران ← بالحساب الأول ما بيفوت صفقات جديدة (بيضل يتعلّم بالتاني) لحد ما يرجع رابح. داتا قليلة ← بيضل متل ما هو.
+    # 5) 🏆 (9/12 «هدول حطّهن بأول حساب»): لكل استراتيجية أحسن فريم بالمختبر (≥10 صفقات، نجاح ≥63%، عامل ربح ≥1.3)
+    #    ← بتشتغل بالحساب الأول على هالفريم، وعلى الرموز يلي ربحت فيها بهالفريم (≥2 صفقات، رابحة لكل 0.01 لوت؛ وإلا XAUUSD).
+    pick = {}
+    for (b, m), v in by_tf.items():
+        if b in ("mimic", "hilo_u", "news", "hunter", "B") or v["n"] < 10 or v["wr"] < 0.63 or v["pf"] < 1.3:
+            continue
+        if b in pick and (pick[b]["pf"], pick[b]["n"]) >= (v["pf"], v["n"]):
+            continue
+        ss = {}
+        for x in lab:
+            if x["b"] == b and x.get("tf") == m:
+                ss.setdefault(x["sym"], []).append(norm(x))
+        syms = sorted(s_ for s_, ps in ss.items() if len(ps) >= 2 and sum(ps) > 0) or ["XAUUSD"]
+        pick[b] = dict(tf=int(m), syms=syms, n=v["n"], wr=v["wr"], pf=v["pf"])
+    old_pick = P.get("a1_pick") or {}
+    for b in set(pick) - set(old_pick):
+        log.append([int(now), f"🏆 {kolab.NAME_AR.get(b, _names().get(b, b))} صارت بالحساب الأول على فريم {pick[b]['tf']} د ({pick[b]['wr'] * 100:.0f}% من {pick[b]['n']})"])
+    for b in set(old_pick) - set(pick):
+        log.append([int(now), f"↩️ {kolab.NAME_AR.get(b, _names().get(b, b))} نزلت عن الشروط ← طلعت من الحساب الأول"])
     gate = dict(P.get("a1_gate") or {})
-    r3 = [x for x in rows if x["a"] == 2 and x["ct"] >= now - 3 * 86400 and x["b"] != "A"]
-    r3 += [x for x in r14 if x["a"] == 2 and x["b"] == "A" and x.get("tf") == kolab.a_best_tf()]   # الكسر أ: بس الفريم يلي بالحساب الأول (14 يوم)
+    ptf = {b: v["tf"] for b, v in pick.items()}
+    if "A" not in ptf:
+        ptf["A"] = kolab.a_best_tf()
+    r3 = [x for x in rows if x["a"] == 2 and x["ct"] >= now - 3 * 86400 and x["b"] not in ptf]
+    r3 += [x for x in r14 if x["a"] == 2 and x["b"] in ptf and x.get("tf") == ptf[x["b"]]]   # المختارة: بس فريمها بالحساب الأول (14 يوم)
     for b, xs in group(r3, lambda x: x["b"]).items():
         if len(xs) < 8:
             continue
@@ -231,7 +253,7 @@ def decide(rows):
         if on != was:
             log.append([int(now), (f"✅ {kolab.NAME_AR.get(b, b)} رجع يربح بالحساب التاني ({len(xs)} صفقة، عامل ربح {pf:.2f}) ← رجع للحساب الأول" if on else
                                    f"🔁 {kolab.NAME_AR.get(b, b)} عم يخسر بالحساب التاني ({len(xs)} صفقة، عامل ربح {pf:.2f}) ← بالحساب الأول ما بيفوت، بيتعلّم بالتاني")])
-    out = dict(at=int(now), a1_gate=gate, tf=tf_now, tf_hist=hist[-400:], strikes=S, active=active, log=log[-80:], allow=allow, deny=deny, a_plan=plan, a_restored_1=1,
+    out = dict(at=int(now), a1_pick=pick, a1_gate=gate, tf=tf_now, tf_hist=hist[-400:], strikes=S, active=active, log=log[-80:], allow=allow, deny=deny, a_plan=plan, a_restored_1=1,
                lab_tf={f"{b}|{m}": v for (b, m), v in by_tf.items()},
                lab_var={f"{b}|{vv}": st(xs) for (b, vv), xs in group([x for x in lab if x.get("v") is not None], lambda x: (x["b"], x["v"])).items()},
                lab_best=sorted(([f"{b}|{x0}|{m}|{vv}", st(xs)] for (b, x0, m, vv), xs in

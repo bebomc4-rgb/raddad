@@ -108,8 +108,12 @@ def tf(bot, ts=None, acct2=None):
     a2 = ACCT2 if acct2 is None else acct2
     if a2:
         return rot_tf(bot, ts) if ts >= LAB_T0 else DEFAULT.get(bot, 1)
-    if bot == "A" and ts >= A_BEST_T0:                    # 🔍 9/12: الكسر أ بالحساب الأول على الفريم يلي عم يربح بالتاني (مو M1 الخسران)
-        return a_best_tf()
+    if ts >= A_BEST_T0:                                   # 🔍 9/12: الاستراتيجيات المختارة بالحساب الأول على فريمها الرابح بالمختبر
+        pk = a1_pick(bot)
+        if pk:
+            return pk["tf"]
+        if bot == "A":
+            return a_best_tf()
     if ts >= A_FIXED_T0:                                  # طلب صاحب البوت: A رجع متل ما كان يربح ← فريماتو الأصلية دايماً
         return DEFAULT.get(bot, 1)
     hist = promote().get("tf_hist", [])                   # [[وقت، بوت، فريم]] أو [[وقت، بوت، فريم، ساعة]] ← نعرف فريم صفقة قديمة كمان
@@ -135,6 +139,14 @@ def a_best_tf():
         c = [(v.get("pf", 0), int(k.split("|")[1])) for k, v in lt.items() if k.startswith("A|") and v.get("n", 0) >= 10 and v.get("pf", 0) >= 1.3]
         _AB["tf"] = max(c)[1] if c else 15
     return _AB["tf"]
+
+
+def a1_pick(bot):
+    """🏆 9/12 (صاحب البوت: «هدول حطّهن بأول حساب»): الاستراتيجيات يلي بالمختبر (14 يوم) إلها فريم فيه ≥10 صفقات، نجاح ≥63%
+    وعامل ربح ≥1.3 ← بتشتغل بالحساب الأول على هالفريم (promote.decide ← a1_pick). {tf, syms, n, wr, pf} أو None."""
+    if ACCT2:
+        return None
+    return (promote().get("a1_pick") or {}).get(bot)
 
 
 def blocked(bot, sym, ts=None):

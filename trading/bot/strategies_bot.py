@@ -809,7 +809,7 @@ class Runner:
     def tick(self, positions):
         key, name, tf, maxb = self.key, self.name, self.tf, self.maxb
         self.ep_check()
-        if self.kb in kolab.ROT or LAB2:                             # 🧪 B: فريم بالدور، A: أحسن فريم من المختبر
+        if self.kb in kolab.ROT or LAB2 or kolab.a1_pick(self.kb):   # 🧪 B: فريم بالدور، A والمختارة: أحسن فريم من المختبر
             tf = kolab.tf(self.kb)
         mine = [p for p in positions if p.magic in self.mset]
         n_open = len(mine)
@@ -1013,6 +1013,8 @@ def main():
                         on, ok_ = kolab.lab_on(list(S.SYSTEMS)), None
                     if ok_ and not _ONA:
                         on = [k for k in on if k in ok_]
+                    if not (LAB2 or _ONA or SB_B):                            # 🏆 9/12: المختارة من المختبر بتشتغل بالحساب الأول (kolab.a1_pick)
+                        on = on + [k for k in (kolab.promote().get("a1_pick") or {}) if k in S.SYSTEMS and k not in on and k != "straddle"]
                     if on != on_prev:
                         for k in on:
                             if k not in runners:
@@ -1035,6 +1037,9 @@ def main():
                         r.set_allowed(set(), mode, quiet=True)          # مطفية: بس إدارة المفتوح
                     else:
                         al, m = allowed_symbols(k, r.syms, mode, res, ad)
+                        pk_ = None if (LAB2 or _ONA or SB_B) else kolab.a1_pick(k)
+                        if pk_:                                                # 🏆 الرموز يلي ربحت فيها بالمختبر على فريمها
+                            al, m = set(pk_.get("syms") or ["XAUUSD"]) & set(r.syms) or ({"XAUUSD"} & set(r.syms)), "good"
                         r.set_allowed(al, m)
             positions = mt5.positions_get() or []
             for r in list(runners.values()):
