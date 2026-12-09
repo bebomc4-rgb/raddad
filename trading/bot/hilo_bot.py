@@ -57,8 +57,8 @@ def cfg():
     c = rj(os.path.join(HERE, "hilo_cfg.json"), {})
     import kolab
     syms = [s for s in (c.get("syms") or ["XAUUSD"]) if isinstance(s, str)][:5]
-    return dict(syms=syms, lot=min(1.0, max(0.01, float(c.get("lot", 0.05 if ACCT2 else 0.10)))),
-                max_loss=kolab.cap(min(100.0, max(0.5, float(c.get("max_loss", 8.0 if ACCT2 else 40.0)))), mt5, bot="hilo"))
+    return dict(syms=syms, lot=min(1.0, max(0.01, float(c.get("lot", 0.05)))),
+                max_loss=kolab.cap(min(100.0, max(0.5, float(c.get("max_loss", 8.0)))), mt5))
 
 
 def magic(i):
