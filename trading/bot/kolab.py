@@ -210,6 +210,7 @@ def ep_t():
 CUT_EXTRA = 2.0
 MAX_LOSS_AA = 15.0         # 9/12 صاحب البوت (خيار أ): الكسر أ (AA) بالحساب الأول حدّو 15$ متل الحساب التاني، لأن ستوب M15 أعرض
 MAX_LOSS_A = 8.0           # طلب صاحب البوت 7/12: «أقل من 2$ بالصفقة، أوعك تخسر أكتر» ← حساب A: ولا صفقة بتخسر أكتر من 2$
+MAX_LOSS_WHO = {"الكسر ب": 12.0}   # 9/12 صاحب البوت: «رفّع لوت الكسر ب بـ A» (0.02←0.03): حدّو 12$ بدل 8$
 CUT_EXTRA_BY = {"التلميذ": 1.0}   # طلب صاحب البوت 7/12: التلميذ +1$ بس فوق أعمق نزلة لرابحاتو
 REPEAT_WIN = True          # طلب صاحب البوت 7/12: «خلّي يضل يتكرّر الرابح» — بلا وقفة بعد الربح، والصياد بيكمّل بعد الربح
 NO_LOSS_STOP = True        # طلب صاحب البوت 7/12: ولا بوت بيوقف بسبب خسارة (3 غلطات/تحت 65%/وقفات بعد الخسارة) — بس بيتسجّل للتعلّم
@@ -248,7 +249,8 @@ def cut_usd(who, sym, lot):
     c = cut_table().get(f"{who}|{'XAU' if str(sym).startswith('XAU') else 'FX'}")
     v = c["thr"] * (float(lot) / 0.01) + c.get("extra", CUT_EXTRA) if (c and c.get("on")) else None
     if not ACCT2:                                         # A: سقف ثابت 2$ مهما كان
-        v = MAX_LOSS_A if v is None else min(v, MAX_LOSS_A)
+        _m = MAX_LOSS_WHO.get(who, MAX_LOSS_A)
+        v = _m if v is None else min(v, _m)
     return v
 
 
@@ -266,7 +268,7 @@ def cap(usd, mt5=None, pct_override=None, bot=None):
             _B["pt"], _B["pct"] = time.time(), float(_j(SIZE, {}).get("risk_pct", 1.0 if ACCT2 else 1.5))   # A: 1.5% (7/12: بـ 3% الكسر ب فتح 0.06 وخسر 13.86$)، B: 1%
         pct = _B["pct"] if pct_override is None else float(pct_override)
         if not ACCT2:                                     # A: أقصى خسارة للصفقة 8$ (9/12 صاحب البوت: «خلّي حد الخسارة 8$») — بلا نسبة الرصيد
-            return max(0.5, min(float(usd), MAX_LOSS_AA if bot == "A" else MAX_LOSS_A))   # 9/12: AA حدّو 15$ متل الحساب التاني
+            return max(0.5, min(float(usd), MAX_LOSS_AA if bot == "A" else MAX_LOSS_WHO.get("الكسر ب", MAX_LOSS_A) if bot == "B" else MAX_LOSS_A))   # 9/12: AA حدّو 15$ متل الحساب التاني
         if _B["b"] and pct > 0:
             return max(0.5, min(float(usd), _B["b"] * pct / 100.0))
     except Exception:

@@ -30,7 +30,7 @@ import kowin
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEMO_ONLY = True
-LOT = 0.01
+LOT = 0.03 if os.environ.get("KO_ACCT") == "2" else 0.01   # 9/12: تجربة يوم كامل بـ B بلوت 0.03 (النتايج بتنحسب لكل 0.01 فما بتتخربط)
 _HB = [0.0]
 def _hb():
     """كل 3 ث منكتب الوقت بملف مشترك مع MT5. إذا وقف (علّق/ما في نت)، KO_Fast بيستلم قفل الربح."""
