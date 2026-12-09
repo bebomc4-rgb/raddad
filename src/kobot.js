@@ -124,6 +124,14 @@ router.get('/api/kobot/live', ctx => {
   return { live, live2, bots: Object.fromEntries(BOTKEYS().map(k => [k, bots[k] ?? 1])), bots2: Object.fromEntries(BOTKEYS().map(k => [k, (bots2 || bots)[k] ?? 1])), ...kobotStatus() };
 });
 
+// 📜 9/12 صاحب البوت: «بدي كامل السجل من أول ما فتحت الحسابين»: كل صفقات البوتات بالحسابين (lab_rows.json، 30 يوم) + سجل كل حساب (journal.json، فيه اليدوي)
+router.get('/api/kobot/history', ctx => {
+  sup(ctx);
+  const rj = (p, d) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return d; } };
+  const rows = Object.values((rj(path.join(D, 'lab_rows.json'), {}).rows) || {});
+  return { at: Date.now(), rows, j1: rj(path.join(D, 'journal.json'), []), j2: rj(path.join(D, 'acct2', 'journal.json'), []) };
+});
+
 // 📈 شموع مباشرة للشارت (اللوحة بتطلبها كل ثانية): منكتب الرمز/الفريم المطلوب، والفيد بيرد بـ candles.json
 const CREQ = {};
 router.get('/api/kobot/candles', ctx => {
