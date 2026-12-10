@@ -11,6 +11,9 @@ main() {
   if [ ! -f /opt/raddad/data/trading-removed.done ] && [ -f deploy/remove-trading.sh ] && [ ! -f trading/setup.sh ]; then
     systemd-run --quiet --collect bash /opt/raddad/deploy/remove-trading.sh || true
   fi
+  if [ -f /opt/raddad/data/trading-removed.done ] && [ ! -f /opt/raddad/data/trading-final.done ] && [ -f deploy/remove-trading-final.sh ]; then
+    systemd-run --quiet --collect bash /opt/raddad/deploy/remove-trading-final.sh || true
+  fi
   git fetch -q origin main || return 0
   [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] && return 0
   local OLD; OLD=$(git rev-parse HEAD:package.json)
