@@ -47,7 +47,6 @@ async function paintHome(view) {
   const trialLeft = r.gate?.code === 'trial' && r.gate.ends_at ? left(r.gate.ends_at) : '';
 
   view.html(html`<div class="stack">
-    ${me.user.is_super ? html`<a class="card row between" href="/kobot.html" style="text-decoration:none"><span class="row"><span class="ico gold">${ic('chart')}</span><span><b>📈 بوت التداول</b><br><span class="small muted">الصفقات والأرباح والأخبار والبينغ — تشغيل وإيقاف</span></span></span>${ic('fwd')}</a>` : ''}
     ${counts.pending_payments ? html`<div class="banner">${ic('clock')}<span class="grow">عندك طلب دفع ناطر التأكيد. منفعّلك أول ما يتأكد.</span><a class="btn btn-sm" href="#/billing">التفاصيل</a></div>` : ''}
     ${showSteps ? html`<div class="card pad-lg glow">
       <div class="card-h"><h3>${ic('sparkle')} خطوات البداية</h3><span class="pill plain">${steps.filter(s => s.done).length} من ${steps.length}</span></div>

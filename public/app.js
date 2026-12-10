@@ -93,7 +93,6 @@ window.addEventListener('hashchange', route);
 
 const NAV = [
   { h: '#/', t: 'الرئيسية', i: 'home' },
-  { h: '/kobot.html', t: '📈 بوت التداول', i: 'spark', super: true },
   { h: '#/inbox', t: 'المحادثات', i: 'chat', badge: () => ME?.counts.needs_human ? [ME.counts.needs_human, 'amber'] : ME?.counts.unread ? [ME.counts.unread, ''] : null },
   { h: '#/orders', t: 'الطلبات', i: 'bag', badge: () => ME?.counts.new_orders ? [ME.counts.new_orders, ''] : null },
   { h: '#/products', t: 'المنتجات', i: 'box' },
