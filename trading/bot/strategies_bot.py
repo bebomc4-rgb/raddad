@@ -119,6 +119,7 @@ H_FROM, H_TO = 1, 22
 SPREAD_X = 3.0
 MAX_SPREAD_FRAC = 0.10
 TP_USD = 0.50                      # من سجلك: لو سكّرنا على +0.5$ كان ربحنا (59% من الصفقات بتوصلها)              # ما منفوت إذا السبريد أكتر من 10% من مسافة الوقف
+OPEN_TARGET = True                # 10/12 صاحب البوت: «لا تخلي الهدف 3$، خليه مفتوح ويرافقو الستوب» ← الاستراتيجيات بتفتح الصفقة بلا هدف (tp=0) والوقف بيلحق السعر (manage_lock + حماية الربح بالفيد)؛ الخروج بالوقف الملحوق أو بحد المدة (maxb شمعة)
 TFM = {1: mt5.TIMEFRAME_M1, 15: mt5.TIMEFRAME_M15, 30: mt5.TIMEFRAME_M30, 60: mt5.TIMEFRAME_H1, 5: mt5.TIMEFRAME_M5}
 REASON = {4: "وقف", 5: "هدف"}
 MODE_FILE = os.path.join(HERE, "strat_mode.json")
@@ -953,13 +954,13 @@ class Runner:
                 continue
             dg = info.digits
             r = mt5.order_send(dict(action=mt5.TRADE_ACTION_DEAL, symbol=s, volume=self.lot(s), type=typ, price=entry,
-                                    sl=round(sl, dg), tp=round(tp, dg), deviation=30, magic=self.magic[s],
+                                    sl=round(sl, dg), tp=(0.0 if OPEN_TARGET else round(tp, dg)), deviation=30, magic=self.magic[s],
                                     comment=f"KO {key}", type_time=mt5.ORDER_TIME_GTC, type_filling=filling(info)))
             if r is not None and r.retcode == mt5.TRADE_RETCODE_DONE:
                 ds["trades"] += 1
                 n_open += 1
                 gain = abs(mt5.order_calc_profit(typ, s, LOT, entry, tp) or 0.0)
-                self.say(f"{s} {name}: {'شراء' if d > 0 else 'بيع'} {LOT} | وقف {round(sl, dg)} (≈-{loss:.2f}$) | هدف {round(tp, dg)} (≈+{gain:.2f}$)")
+                self.say(f"{s} {name}: {'شراء' if d > 0 else 'بيع'} {LOT} | وقف {round(sl, dg)} (≈-{loss:.2f}$) | " + ("هدف مفتوح (الوقف بيلحق السعر)" if OPEN_TARGET else f"هدف {round(tp, dg)} (≈+{gain:.2f}$)"))
             else:
                 self.say(f"⚠️ {s} {name}: ما انفتحت الصفقة:", getattr(r, "retcode", None), getattr(r, "comment", ""))
 
