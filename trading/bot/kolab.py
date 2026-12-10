@@ -95,10 +95,8 @@ _C = {"t": 0.0, "p": {}}
 STATIC_PICK = {"a1_pick": {
     "A": {"tf": 15, "syms": ["XAUUSD"]},
     "stoch": {"tf": 1, "syms": ["XAUUSD"]},
-    "donch": {"tf": 5, "syms": ["AUDUSD", "EURUSD", "USDCAD", "XAUUSD"]},
-    "rsi2": {"tf": 5, "syms": ["EURJPY", "USDCAD"]},
-    "heikin": {"tf": 5, "syms": ["USDCAD"]},
-}}
+    "donch": {"tf": 5, "syms": ["XAUUSD"]},
+}}   # 10/12 صاحب البوت: «الدهب لحالو… ما في شي تاني عم يربح» ← ذهب بس (rsi2/heikin/دونشيان فوركس ≈ صفر: +2.3$ مجموعهن بـ 21 ساعة)
 
 
 def promote():
