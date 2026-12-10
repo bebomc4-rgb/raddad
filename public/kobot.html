@@ -436,7 +436,7 @@ const LABN = { A: 'الكسر أ', B: 'الكسر ب', donch: 'دونشيان', 
 function paintLab() {
   const P = S?.live1?.lab || S?.live?.lab, E = S?.live?.epoch, el = $('labCard');
   if (!el) return;
-  if (!P || P.err) { el.innerHTML = `<h3>🧪 المختبر (B ← A)</h3><div class="sub">${P?.err ? 'خطأ: ' + esc(P.err) : 'عم يجمّع أول نتايج…'}</div>`; return; }
+  if (!P || P.err) { el.style.display = 'none'; return; }   // 🗑️ 10/12: المختبر انحذف — الكرت بيختفي
   const tfA = Object.entries(P.tf || {}).map(([b, m]) => `${LABN[b] || P.names?.[b] || b}: <b>${TFN[m] || m + ' د'}</b>`).join(' • ');
   const best = {};
   for (const [k, v] of Object.entries(P.lab_tf || {})) { const [b, m] = k.split('|'); (best[b] = best[b] || []).push({ m: +m, ...v }); }

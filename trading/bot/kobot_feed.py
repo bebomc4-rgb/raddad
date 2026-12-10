@@ -1827,13 +1827,7 @@ def main():
                 v_jr = [dict(x) for x in (_SH["list"] or [])[-80:]]       # 👥 سجل الظل للمقارنة
             v_jr = [dict(j, tf=tf_of(j.get("who"), _iso_ts(j.get("open_t")))) for j in v_jr
                     if j.get("who") != "يدوي" and (lambda t: t is None or t >= _e0)(_iso_ts(j.get("close_t")))]
-            v_lab = None
-            if not ACCT2:
-                try:
-                    import promote
-                    v_lab = promote.tick()
-                except Exception as e_:
-                    v_lab = dict(err=repr(e_)[:160])
+            v_lab = None                                              # 🗑️ 10/12: المختبر (promote.py) انحذف نهائياً
             live = dict(at=datetime.now(timezone.utc).isoformat(), login=a.login, server=a.server, leverage=a.leverage, demo=a.trade_mode == 0, currency=a.currency,
                         balance=a.balance, equity=a.equity, profit=fl_bots, profit_all=round(a.profit, 2), today_pl_all=tpl_all, margin=a.margin, free=a.margin_free,
                         connected=bool(ti.connected), trade_allowed=bool(ti.trade_allowed),
