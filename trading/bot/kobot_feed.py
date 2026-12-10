@@ -1397,6 +1397,35 @@ def migrate():
     """تعديلات إعدادات لمرة وحدة (بلا ما نوقّف شي). كل وحدة إلها علامة ملف."""
     if ACCT2:
         return                                     # الحساب التاني بياخد إعداداتو من bot/ (sync2)
+    mk6 = os.path.join(D, "migr_acct2_remove.done")
+    if not os.path.exists(mk6):                    # 🗑 10/12 صاحب البوت: «شيل الحساب التاني نهائياً»: أرشفة صفقاتو اليدوية للتلميذ، وبعدين حذف بياناتو وملف دخولو (بس إذا مطفي ونجحت الأرشفة)
+        try:
+            import shutil
+            cfgp, a2 = os.path.join(D, "copy1.json"), os.path.join(D, "acct2")
+            off_ = True
+            if os.path.exists(cfgp):
+                with open(cfgp, encoding="utf-8") as h_:
+                    off_ = json.load(h_).get("on") is False
+            if off_:
+                src, dst = os.path.join(a2, "manual_learn.json"), os.path.join(D, "manual_learn_acct2_archive.json")
+                ok_, n_ = True, 0
+                if os.path.exists(src):
+                    with open(src, encoding="utf-8") as h_:
+                        d_ = json.load(h_)
+                    n_ = len(d_.get("t", []))
+                    wjson(dst, d_)
+                    with open(dst, encoding="utf-8") as h_:
+                        ok_ = len(json.load(h_).get("t", [])) == n_
+                if ok_:
+                    shutil.rmtree(a2, ignore_errors=True)
+                    shutil.rmtree(r"Z:\opt\kobot\bot2", ignore_errors=True)
+                    if os.path.exists(cfgp):
+                        os.remove(cfgp)
+                    with open(mk6, "w") as h_:
+                        h_.write(json.dumps(dict(at=datetime.now(timezone.utc).isoformat(), archived=n_)))
+                    print(f"migr_acct2_remove: أرشفت {n_} صفقة يدوية وحذفت الحساب التاني", flush=True)
+        except Exception as e:
+            print("migr_acct2_remove:", repr(e)[:160], flush=True)
     mk = os.path.join(D, "migr_donch.done")
     if not os.path.exists(mk):                     # 📏 دونشيان (طلب صاحب البوت، كان رابح عالكمبيوتر): الدهب، USDCHF، EURJPY، AUDUSD بلوت 0.01
         on = rj("strat_on.json", {"on": []})

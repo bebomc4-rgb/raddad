@@ -24,7 +24,7 @@ import ffcal
 HERE = os.path.dirname(os.path.abspath(__file__))
 ACCT2 = os.environ.get("KO_ACCT") == "2"
 DK = r"Z:\opt\raddad\data\kobot"
-SRC = [os.path.join(DK, "manual_learn.json"), os.path.join(DK, "acct2", "manual_learn.json")]
+SRC = [os.path.join(DK, "manual_learn.json"), os.path.join(DK, "manual_learn_acct2_archive.json")]   # 10/12: الحساب التاني انحذف، وصفقاتو اليدوية انحفظت بالأرشيف
 OWN = os.path.join(DK, "acct2" if ACCT2 else "", "mimic_learn.json")
 OWN_ALL = [os.path.join(DK, "mimic_learn.json"), os.path.join(DK, "acct2", "mimic_learn.json")]   # أغلاطو بالحسابين
 MAGIC0 = 90400
