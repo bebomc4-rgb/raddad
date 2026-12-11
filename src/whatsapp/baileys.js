@@ -750,7 +750,7 @@ export function contactsDiag(tenantId) {
       return { all: PL.slice(-2500), n: PL.length, vmin: PL.length ? Math.min(...PL.map(x => x.v)) : 0, vmax: PL.length ? Math.max(...PL.map(x => x.v)) : 0, me: String(s?.sock?.user?.id || ''), sum, ex: PL.filter(x => x.ex).slice(-20), hits: PL.filter(x => want.has(x.ph)).slice(-400), recentSent: s?.recentSent || [] }; })(),
     site: siteLast.filter(x => x.t === tenantId).map(x => { const k = pre + x.phone; return { at: x.at, ph: x.phone.slice(-4), name: x.name, real: realNames[k] || '', book: book[k] || '', saved: saved[k] || '' }; }) };
 }
-export function siteNames(tenantId, list) {
+export function siteNames(tenantId, list, why) {
   const out = [], fixes = [];
   for (const x of list || []) {
     const num = String(x.phone || '').replace(/\D/g, ''), nm = String(x.name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
@@ -763,7 +763,7 @@ export function siteNames(tenantId, list) {
   if (!out.length && !fixes.length) return 0;
   clearTimeout(namesT); namesT = setTimeout(() => { try { fs.writeFileSync(NAMES_FILE, JSON.stringify(realNames)); } catch {} }, 1500);
   if (hasService(tenantId, 'contacts_new')) {
-    if (out.length) queueContacts(tenantId, out);
+    if (out.length) queueContacts(tenantId, out, why);
     for (const f of fixes) { enqueue(tenantId, f.phone, { name: f.name, force: 2, why: 'id-confirmed' }); console.log(`[wa] tenant ${tenantId}: name confirmed from the ID card for ${f.phone}: «${f.name}»`); }
   }
   return out.length + fixes.length;
@@ -1252,12 +1252,12 @@ function enqueue(tenantId, phone, { name = '', force = 0, delay = 0, why = '' } 
 }
 // الرقم بحاجة شغل؟ (من غير تأكيد الموبايل، هاد بيتفحص بالسحب)
 function needsWork(tenantId, num) { return verdict(tenantId, num, bookName(tenantId, num), true, false) !== 'ok'; }
-export function queueContacts(tenantId, list) {
+export function queueContacts(tenantId, list, whyFor) {
   let n = 0;
   for (const { phone, name } of list || []) {
     const num = String(phone || '').replace(/\D/g, ''); if (num.length < 8 || isOwnerNum(tenantId, num)) continue;
     const nm = String(name || '').trim();
-    const why = (list || []).length > 5 ? 'bulk' : 'site';
+    const why = whyFor || ((list || []).length > 5 ? 'bulk' : 'site');
     if (nm) { if (enqueue(tenantId, num, { name: nm, force: 1, why })) n++; }
     else if (needsWork(tenantId, num) && !cq[tenantId + ':' + num]) { if (enqueue(tenantId, num, { why })) n++; }
   }
@@ -1508,6 +1508,26 @@ setInterval(async () => {
   } catch (e) { console.error('[wa] reconcile', e.message); }
 }, 60_000).unref?.();
 
+// (11/12/2026) صاحب المتجر: «ناس بتسجّل بالموقع وبتضل "زبون" حتى بعد ما تكتب اسمها». شبكة أمان من العمق: ما منعتمد بس على إنو الموقع يبعت الاسم
+// (كان في طرق تسجيل ما بتبعتو، وأي إرسال وقت إعادة تشغيل البوت كان يضيع). كل 10 دقايق منسحب من الموقع أسماء الحسابات الجديدة (آخر 3 أيام)،
+// وأي رقم منها مو محفوظ أو محفوظ «زبون XXXX» بيتسمّى بأولوية زبون حقيقي
+async function pullSiteNames(why) {
+  const tid = KO_TENANT, s = sessions.get(tid);
+  if (!s || s.status !== 'open' || !isActive() || !hasService(tid, 'contacts_new')) return;
+  try {
+    const { botSignAcctRecent } = await import('../otp.js'); const g = botSignAcctRecent(); let j = null;
+    for (const h of ['https://ko-sport.pages.dev', 'https://ko-sport.online']) {
+      try { const r = await fetch(`${h}/api/acct/recent-names?ts=${g.ts}&sig=${encodeURIComponent(g.sig)}`, { signal: AbortSignal.timeout(20_000) }); if (r.ok) { j = await r.json(); break; } } catch {}
+    }
+    if (!j || !Array.isArray(j.list)) { console.error(`[ko-contacts] could not pull recent names from the site (${why})`); return; }
+    const { intl } = await import('../notify.js'); // الموقع بيحفظ 09xxxxxxxx، والبوت 9639xxxxxxxx
+    j.list = j.list.map((x) => ({ ...x, phone: intl(x.phone || '') })).filter((x) => x.phone);
+    const need = j.list.filter((x) => { const num = String(x.phone || '').replace(/\D/g, ''), have = bookName(tid, num); return x.fix || !have || isPh(tid, have) || (realNames[tid + ':' + num] || '') !== x.name; });
+    if (need.length) { const n = siteNames(tid, need, 'site'); console.log(`[ko-contacts] safety net (${why}): ${j.list.length} recent site accounts, ${need.length} needed a name → ${n} queued`); }
+  } catch (e) { console.error('[ko-contacts] pull', e.message); }
+}
+setTimeout(() => pullSiteNames('start').catch(() => {}), 120_000).unref?.();
+setInterval(() => pullSiteNames('every 10 min').catch(() => {}), 10 * 60_000).unref?.();
 function queueAllKnown(tenantId) {
   const wantNew = hasService(tenantId, 'contacts_new'), wantOld = hasService(tenantId, 'contacts_old');
   if (!wantNew && !wantOld) return;
