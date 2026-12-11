@@ -1522,8 +1522,14 @@ async function pullSiteNames(why) {
     if (!j || !Array.isArray(j.list)) { console.error(`[ko-contacts] could not pull recent names from the site (${why})`); return; }
     const { intl } = await import('../notify.js'); // الموقع بيحفظ 09xxxxxxxx، والبوت 9639xxxxxxxx
     j.list = j.list.map((x) => ({ ...x, phone: intl(x.phone || '') })).filter((x) => x.phone);
-    const need = j.list.filter((x) => { const num = String(x.phone || '').replace(/\D/g, ''), have = bookName(tid, num); return x.fix || !have || isPh(tid, have) || (realNames[tid + ':' + num] || '') !== x.name; });
-    if (need.length) { const n = siteNames(tid, need, 'site'); console.log(`[ko-contacts] safety net (${why}): ${j.list.length} recent site accounts, ${need.length} needed a name → ${n} queued`); }
+    const need = j.list.filter((x) => {
+      const num = String(x.phone || '').replace(/\D/g, ''), nm = String(x.name || '').replace(/\s+/g, ' ').trim().slice(0, 40), have = String(bookName(tid, num) || '').trim();
+      if (!nm || cq[tid + ':' + num]) return false; // بالدور أصلاً: إلو توقيتو وإعاداتو (ما منصحّيه كل 10 دقايق)
+      if (x.fix) return have !== nm; // اسم أكّدو صاحب المتجر من الهوية ولسا مو بالدفتر
+      return !have || isPh(tid, have); // مو محفوظ أو لسا «زبون XXXX» (الاسم الحقيقي المحفوظ ما بيتغيّر)
+    });
+    const n = need.length ? siteNames(tid, need, 'site') : 0;
+    if (n || why === 'start') console.log(`[ko-contacts] safety net (${why}): ${j.list.length} recent site accounts, ${need.length} needed a name → ${n} queued`);
   } catch (e) { console.error('[ko-contacts] pull', e.message); }
 }
 setTimeout(() => pullSiteNames('start').catch(() => {}), 120_000).unref?.();
