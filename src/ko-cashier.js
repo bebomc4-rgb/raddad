@@ -398,7 +398,7 @@ async function gem(parts, { maxTokens = 2048 } = {}) {
         if (!res.ok) {
           const msg = String(d?.error?.message || ''), det = msg + ' ' + JSON.stringify(d?.error?.details || '');
           noteErr(p, m, res.status, msg + ' ' + (det.match(/"quotaId":"[^"]+"|limit: \d+|"retryDelay":"[^"]+"/g) || []).join(' '));
-          cool.set(ck, Date.now() + (res.status === 429 ? (/per ?day|PerDay|daily|limit: 0\b/i.test(det) ? 3 * 3600e3 : /region/i.test(det) ? 20e3 : 60e3) : res.status === 404 ? 6 * 3600e3 : res.status === 401 || res.status === 403 ? 3600e3 : 15e3));
+          cool.set(ck, Date.now() + (res.status === 429 ? (/per ?day|PerDay|daily|limit: 0\b/i.test(det) ? 3 * 3600e3 : /region/i.test(det) ? 6 * 3600e3 : 60e3) : res.status === 404 ? 6 * 3600e3 : res.status === 401 || res.status === 403 ? 3600e3 : 15e3));
           if (res.status === 429) await new Promise((r) => setTimeout(r, 700)); // ما منضرب كل المفاتيح بنفس الثانية
           last = new Error(`${m} ${res.status} ${msg.slice(0, 100)}`);
           if (res.status === 400 && ++bad >= 2) break; // طلبنا نفسو مو مقبول لهالموديل: منجرّب الموديل التاني

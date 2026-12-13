@@ -70,12 +70,18 @@ export function resolveAI(tenant, { prefer = 'smart' } = {}) {
   // سؤال بسيط: العقول السحابية السريعة (Gemini…) قبل المحلي لأن المحلي بطيء عالكمبيوتر
   if (prefer === 'light') out = [...out.filter(b => !isLocal(b)), ...out.filter(isLocal)];
   // Gemini المجانية أول شي دايماً (أشطر بالعربي من Cloudflare). المدفوع بيضل بمكانه، والمحلي بالآخر
-  out = [...out.filter(isFreeGemini), ...out.filter(b => !isFreeGemini(b))];
+  // (14/12/2026) الحمل بيتوزّع عالمفاتيح بالدور (مو أول مفتاح لحالو لحد ما يموت)، وكل مفتاح إلو حد يومي GEM_DAY طلب
+  const gf = out.filter(isFreeGemini).filter(b => gemUsed(b.slot) < GEM_DAY);
+  const st = gf.length ? (gemRR++ % gf.length) : 0;
+  out = [...gf.slice(st), ...gf.slice(0, st), ...out.filter(b => !isFreeGemini(b)), ...out.filter(isFreeGemini).filter(b => gemUsed(b.slot) >= GEM_DAY)];
   // العقول يلي خلصت حصتها منأجّلها لآخر القائمة لمدة شوي بدل ما نستنّاها كل مرة
   const now = Date.now();
   return [...out.filter(b => !(cooldown.get(b.slot) > now)), ...out.filter(b => cooldown.get(b.slot) > now)];
 }
 const cooldown = new Map();
+const GEM_DAY = 200; let gemRR = 0; const gemCount = new Map(); // مفتاح ← [يوم، عدد]
+const gemUsed = (k) => { const d = new Date().toISOString().slice(0, 10), v = gemCount.get(k); return v && v[0] === d ? v[1] : 0; };
+const gemHit = (k) => { const d = new Date().toISOString().slice(0, 10), v = gemCount.get(k); gemCount.set(k, [d, v && v[0] === d ? v[1] + 1 : 1]); };
 let geminiBlockedUntil = 0;
 const isLocal = b => /localhost|127\.0\.0\.1|\[::1\]/.test(b.base_url || '');
 const isFreeGemini = b => b.kind === 'gemini' && !isLocal(b) && !/مدفوع|paid|\$/i.test(b.name || '');
@@ -121,7 +127,7 @@ async function chatRaw(providers, { system, messages, json = true, temperature =
       lastErr = e; console.error(`[ai] ${p.name || p.provider} failed: ${e.message}`);
       if (p.kind === 'gemini') keyDown(p, e);
       if (p.kind === 'gemini' && /location|not supported|FAILED_PRECONDITION|fetch failed|ENOTFOUND|ECONN|ETIMEDOUT|timeout|aborted|\b403\b/i.test(e.message + ' ' + (e.status || ''))) { geminiBlockedUntil = Date.now() + 15 * 60_000; console.error('[ai] Gemini مو واصل من هون — منستعمل Cloudflare/غيرو لربع ساعة'); if (providers.some(x => x.kind !== 'gemini' && x.kind !== 'mock')) { const rest = providers.filter(x => x.kind !== 'gemini'); return chatRaw(rest, { system, messages, json, temperature, maxTokens }); } }
-      if (p.slot) cooldown.set(p.slot, Date.now() + (/حصة|quota|429|rate|limit|رصيد|balance|402/i.test(e.message + ' ' + (e.status || '')) ? 30 : 3) * 60_000);
+      if (p.slot) cooldown.set(p.slot, Date.now() + (/region/i.test(e.message) ? 360 : /حصة|quota|429|rate|limit|رصيد|balance|402/i.test(e.message + ' ' + (e.status || '')) ? 30 : 3) * 60_000); // «region» = غوغل مسكّرو: ما منضربو كل رسالة
     }
   }
   throw lastErr;
@@ -180,7 +186,8 @@ async function gemini(p, { system, messages, json, temperature, maxTokens }) {
     if ([400, 404, 429].includes(res.status)) res = await call(p.model); // 429: حصة Flash خلصت، Lite إلو حصة لحالو
   } else res = await call(p.model);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new AIError(errMsg(res.status, data?.error?.message), res.status);
+  if (p.slot) gemHit(p.slot);
+  if (!res.ok) throw new AIError(errMsg(res.status, data?.error?.message) + (res.status === 429 && /region/i.test(data?.error?.message || '') ? ' [region]' : ''), res.status);
   const text = data?.candidates?.[0]?.content?.parts?.map(x => x.text || '').join('');
   if (!text) throw new AIError('رد فاضي من Gemini (ممكن انحجب بسبب فلتر الأمان)', 502);
   return { text, usage: data.usageMetadata || null };
