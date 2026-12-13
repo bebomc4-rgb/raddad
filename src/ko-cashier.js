@@ -239,15 +239,17 @@ async function warmEmb() {
     embWarm.at = new Date().toISOString();
   } catch (e) { clipErr = clipErr || e.message; } finally { embWarm.busy = false; }
 }
-// أقسام الصورة: منتج واحد = كل الصورة (ومقصوصة على المنتج)، أكتر = أقسام عند الفراغات بين المنتجات
+// أقسام الصورة: منتج واحد = كل الصورة، أكتر = أقسام عند الفراغات بين المنتجات (أقل «حواف»).
+// لكل قسم كذا قصّة (على حواف المنتج، القسم كلو، ونصّو) ومنآخد الأقرب: إذا وحدة ما زبطت، التانية بتزبط
 async function regions(img, meta, n, ltr) {
   const S = await sharp(), W = 160, H = Math.max(8, Math.round((meta.height / meta.width) * W));
-  const g = await S(img).resize(W, H, { fit: 'fill' }).greyscale().raw().toBuffer();
-  const border = []; for (let x = 0; x < W; x++) border.push(g[x], g[(H - 1) * W + x]); for (let y = 0; y < H; y++) border.push(g[y * W], g[y * W + W - 1]);
-  border.sort((a, b) => a - b); const bg = border[border.length >> 1];
-  const fg = (x, y) => (Math.abs(g[y * W + x] - bg) > 28 ? 1 : 0);
-  const col = new Float32Array(W); for (let x = 0; x < W; x++) { let c = 0; for (let y = 0; y < H; y++) c += fg(x, y); col[x] = c / H; }
-  const sm = Float32Array.from(col, (_, x) => { let a = 0, c = 0; for (let d = -2; d <= 2; d++) { const k = x + d; if (k >= 0 && k < W) { a += col[k]; c++; } } return a / c; });
+  const g = await S(img).resize(W, H, { fit: 'fill' }).greyscale().blur(1.2).raw().toBuffer();
+  const E = new Float32Array(W * H);
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x; E[i] = Math.abs(g[i + 1] - g[i - 1]) + Math.abs(g[i + W] - g[i - W]); }
+  let em = 0; for (const v of E) em += v; em /= E.length;
+  const on = (x, y) => (E[y * W + x] > Math.max(12, em * 2) ? 1 : 0); // حافة واضحة (مو نمش الخلفية)
+  const col = new Float32Array(W); for (let x = 0; x < W; x++) { let c = 0; for (let y = 0; y < H; y++) c += on(x, y); col[x] = c / H; }
+  const sm = Float32Array.from(col, (_, x) => { let a = 0, c = 0; for (let d = -3; d <= 3; d++) { const k = x + d; if (k >= 0 && k < W) { a += col[k]; c++; } } return a / c; });
   const cuts = [0];
   for (let k = 1; k < n; k++) { const t = Math.round((k * W) / n), r = Math.max(2, Math.round(W / (2.5 * n))); let best = t, bv = Infinity; for (let x = Math.max(cuts[cuts.length - 1] + 4, t - r); x <= Math.min(W - 4, t + r); x++) if (sm[x] < bv) { bv = sm[x]; best = x; } cuts.push(best); }
   cuts.push(W);
@@ -255,12 +257,18 @@ async function regions(img, meta, n, ltr) {
   const out = [];
   for (let k = 0; k < n; k++) {
     const a = cuts[k], b = cuts[k + 1];
-    let x0 = b, x1 = a, y0 = H, y1 = 0;
-    for (let x = a; x < b; x++) for (let y = 0; y < H; y++) if (fg(x, y)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-    const tight = x1 > x0 && y1 > y0 && (x1 - x0 + 1) * (y1 - y0 + 1) > (b - a) * H * 0.06 ? to1000([y0, x0, y1 + 1, x1 + 1]) : null;
-    const whole = to1000([0, a, H, b]);
-    const crops = []; if (tight) crops.push(await crop(img, meta, tight)); crops.push(await crop(img, meta, whole));
-    out.push({ box: tight || whole, crops });
+    const cd = [], rd = new Float32Array(H);
+    for (let x = a; x < b; x++) { let c = 0; for (let y = 0; y < H; y++) { const f = on(x, y); c += f; rd[y] += f; } cd.push(c / H); }
+    for (let y = 0; y < H; y++) rd[y] /= Math.max(1, b - a);
+    const cm = Math.max(...cd, 0), rm = Math.max(...rd, 0);
+    let x0 = -1, x1 = -1, y0 = -1, y1 = -1;
+    cd.forEach((v, i) => { if (v > cm * 0.25 && v > 0.02) { if (x0 < 0) x0 = a + i; x1 = a + i; } });
+    rd.forEach((v, i) => { if (v > rm * 0.25 && v > 0.02) { if (y0 < 0) y0 = i; y1 = i; } });
+    const tight = x0 >= 0 && y0 >= 0 && x1 - x0 >= 4 && y1 - y0 >= 4 && (x1 - x0 + 1) * (y1 - y0 + 1) < (b - a) * H * 0.92 ? to1000([y0, x0, y1 + 1, x1 + 1]) : null;
+    const whole = to1000([0, a, H, b]), dx = Math.round((b - a) * 0.15), dy = Math.round(H * 0.15);
+    const mid = to1000([dy, a + dx, H - dy, b - dx]);
+    const crops = []; if (tight) crops.push(await crop(img, meta, tight)); crops.push(await crop(img, meta, whole)); crops.push(await crop(img, meta, mid));
+    out.push({ box: tight || mid, crops });
   }
   if (!ltr) out.reverse(); // من اليمين لليسار
   return out;
