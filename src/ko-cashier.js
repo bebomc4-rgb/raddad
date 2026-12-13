@@ -159,6 +159,20 @@ const noteErr = (p, m, st, msg) => { errs.unshift({ at: new Date().toISOString()
 const cool = new Map();
 let rr = 0;
 const img64 = (b) => ({ inline_data: { mime_type: 'image/jpeg', data: b.toString('base64') } });
+// (13/12/2026) Gemini المجاني رافض طلبات سيرفر البوت مباشرة (كل المفاتيح: 429 «Request limit per minute for a region»)،
+// فمنبعت الطلب عن طريق الموقع (Cloudflare، /api/cashier/gem موقّع بمفتاح البوت) وبيرجعلنا جواب Google متل ما هو.
+const sha256hex = (s) => crypto.createHash('sha256').update(s).digest('hex');
+async function relay(p, m, body) {
+  const ts = Date.now(), sig = botSignStr(`cashgem|${ts}|${sha256hex(m + '|' + p.key + '|' + body)}`);
+  for (const o of ORIGINS) {
+    try {
+      const r = await fetch(o + '/api/cashier/gem', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ts, sig, m, k: p.key, b: body }), signal: AbortSignal.timeout(60_000) });
+      const j = await r.json().catch(() => null);
+      if (j && typeof j.st === 'number') return j;
+    } catch {}
+  }
+  return null;
+}
 async function gem(parts, { maxTokens = 2048 } = {}) {
   const B = brains(); if (!B.length) throw new Error('ما في مفتاح Gemini مجاني');
   const s = rr++ % B.length, order = [...B.slice(s), ...B.slice(0, s)];
@@ -171,11 +185,17 @@ async function gem(parts, { maxTokens = 2048 } = {}) {
       if (Date.now() > until) break;
       const url = `${(p.base_url || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, '')}/models/${encodeURIComponent(m)}:generateContent`;
       const body = (think) => JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0.1, maxOutputTokens: maxTokens, responseMimeType: 'application/json', ...(think ? { thinkingConfig: { thinkingBudget: 0 } } : {}) } });
-      const call = (think) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': p.key }, body: body(think), signal: AbortSignal.timeout(45_000) });
+      const call = async (think) => {
+        const b = body(think);
+        const rl = await relay(p, m, b); // أول شي عن طريق الموقع
+        if (rl) { let d = {}; try { d = JSON.parse(rl.body); } catch { d = { error: { message: String(rl.body || '').slice(0, 200) } }; } return { status: rl.st, ok: rl.st >= 200 && rl.st < 300, d }; }
+        const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': p.key }, body: b, signal: AbortSignal.timeout(45_000) });
+        return { status: r.status, ok: r.ok, d: await r.json().catch(() => ({})) };
+      };
       try {
         let res = await call(true);
         if (res.status === 400) res = await call(false);
-        const d = await res.json().catch(() => ({}));
+        const d = res.d || {};
         if (!res.ok) {
           const msg = String(d?.error?.message || ''), det = msg + ' ' + JSON.stringify(d?.error?.details || '');
           noteErr(p, m, res.status, msg + ' ' + (det.match(/"quotaId":"[^"]+"|limit: \d+|"retryDelay":"[^"]+"/g) || []).join(' '));
