@@ -1240,12 +1240,39 @@ async function viewBrains() {
           <button class="btn sm" id="addFree">🎁 ضيف كل العقول المجانية</button>
           <span class="muted" style="font-size:14px">للتجربة: طفّي الكل وشغّل عقل واحد بس، وابعت رسالة للبوت. كل زر بينحفظ لحالو فوراً.</span>
         </div>
+        <div class="panel" style="margin-bottom:14px">
+          <b style="font-size:17px">🔑 ضيف مفاتيح Gemini دفعة وحدة</b>
+          <p class="muted" style="margin:6px 0 8px;font-size:14px">الصق كل المفاتيح هون (كل مفتاح بسطر، أو بينهن فاصلة)، وكبّس «ضيف وجرّب». كل مفتاح بيصير عقل لحالو وبيتجرّب فوراً، ويلي ما بيشتغل بيتطفّى لحالو.</p>
+          <textarea id="gemBulk" dir="ltr" rows="4" autocomplete="off" spellcheck="false" style="width:100%" placeholder="AQ.…&#10;AQ.…"></textarea>
+          <button class="btn primary" id="gemBulkGo" style="margin-top:8px">ضيف وجرّب</button>
+          <div id="gemBulkOut" class="muted" style="margin-top:8px;font-size:14px;white-space:pre-line"></div>
+        </div>
         <div id="blist">${list.map(card).join('') || '<div class="panel muted">ما في عقول. ضيف واحد.</div>'}</div>
         <div class="row" style="gap:8px;flex-wrap:wrap">
           <button class="btn" id="add">+ ضيف عقل</button>
           <button class="btn primary" id="save">حفظ</button>
         </div>
       </div>`);
+    // (13/12/2026) مفاتيح Gemini كتير دفعة وحدة: كل مفتاح عقل لحالو بأول القائمة، بينحفظ وبيتجرّب، ويلي بيفشل بيتطفّى
+    $('#gemBulkGo').onclick = (e) => busy(e.target, async () => {
+      read();
+      const keys = [...new Set(($('#gemBulk').value || '').split(/[\s,،]+/).map(k => k.trim()).filter(k => k.length > 20))];
+      if (!keys.length) return toast('ما في مفاتيح بالخانة');
+      const n0 = list.filter(b => b.provider === 'gemini').length;
+      const added = keys.map((key, i) => ({ provider: 'gemini', name: 'Gemini جديد ' + (n0 + i + 1), level: 'smart', enabled: true, model: '', base_url: '', key }));
+      list = [...added, ...list];
+      await api('/api/ai/brains', { method: 'PUT', body: { routing: $('#route').checked, brains: list } });
+      $('#gemBulk').value = '';
+      const fresh = (await api('/api/ai/brains')).brains; list = fresh;
+      const out = [];
+      for (const b of fresh.filter(x => added.some(a => a.name === x.name))) {
+        try { await api('/api/ai/brains/test', { method: 'POST', body: { id: b.id } }); out.push('✅ ' + b.name + ': شغّال'); }
+        catch (err) { b.enabled = false; out.push('❌ ' + b.name + ': ' + String(err.message || err).slice(0, 80) + ' (انطفى)'); }
+      }
+      await api('/api/ai/brains', { method: 'PUT', body: { routing: $('#route').checked, brains: list } });
+      toast('خلص: ' + out.filter(x => x.startsWith('✅')).length + ' من ' + out.length + ' شغّال');
+      draw(); $('#gemBulkOut').textContent = out.join('\n');
+    });
     $('#add').onclick = () => { read(); list.push({ provider: 'groq', name: '', level: 'smart', enabled: true, model: '', base_url: '' }); draw(); };
     $$('.brain [data-f=provider]').forEach(x => x.onchange = () => { read(); const b = list[+x.closest('.brain').dataset.i]; b.model = ''; b.base_url = ''; if (!b.name) b.name = presets[b.provider]?.label || ''; draw(); });
     $$('.brain [data-a]').forEach(btn => btn.onclick = e => {
