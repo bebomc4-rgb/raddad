@@ -55,7 +55,7 @@ export async function cashList(force) {
 }
 
 // ===== صور المنتجات الصغيرة (للوحات) =====
-const CELL = 150, COLS = 6, PER = 48, GAP = 4;
+const CELL = 150, COLS = 6, PER = 60, GAP = 4;
 const imgUrl = (i) => /^\/img\/[A-Za-z0-9_-]+$/.test(i) ? `${IMG_HOST}/imgs/240q80/${i.slice(5)}` : /^https?:\/\//.test(i) ? i : i ? IMG_HOST + i : '';
 const thFile = (i) => path.join(TH, crypto.createHash('sha1').update(i).digest('hex').slice(0, 20) + '.jpg');
 const thBusy = new Map();
@@ -154,18 +154,21 @@ function brains() {
   return resolveAI(t).filter((b) => b.kind === 'gemini' && b.key && !/localhost|127\.0\.0\.1|\[::1\]/.test(b.base_url || '') && !/مدفوع|paid|\$/i.test(b.name || ''));
 }
 const MODELS = ['gemini-flash-latest', '']; // '' = موديل العقل نفسو (flash-lite)
+const errs = []; // آخر 30 محاولة فشلت (للفحص بـ /api/diag)
+const noteErr = (p, m, st, msg) => { errs.unshift({ at: new Date().toISOString().slice(5, 19), k: p.name || p.slot, m, st, msg: String(msg || '').slice(0, 400) }); if (errs.length > 30) errs.length = 30; };
 const cool = new Map();
 let rr = 0;
 const img64 = (b) => ({ inline_data: { mime_type: 'image/jpeg', data: b.toString('base64') } });
 async function gem(parts, { maxTokens = 2048 } = {}) {
   const B = brains(); if (!B.length) throw new Error('ما في مفتاح Gemini مجاني');
   const s = rr++ % B.length, order = [...B.slice(s), ...B.slice(0, s)];
-  let last = null;
+  let last = null; const until = Date.now() + 45_000;
   for (const model of MODELS) {
     let bad = 0;
     for (const p of order) {
       const m = model || p.model || 'gemini-flash-lite-latest', ck = p.slot + '|' + m;
       if ((cool.get(ck) || 0) > Date.now()) continue;
+      if (Date.now() > until) break;
       const url = `${(p.base_url || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, '')}/models/${encodeURIComponent(m)}:generateContent`;
       const body = (think) => JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0.1, maxOutputTokens: maxTokens, responseMimeType: 'application/json', ...(think ? { thinkingConfig: { thinkingBudget: 0 } } : {}) } });
       const call = (think) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': p.key }, body: body(think), signal: AbortSignal.timeout(45_000) });
@@ -174,36 +177,35 @@ async function gem(parts, { maxTokens = 2048 } = {}) {
         if (res.status === 400) res = await call(false);
         const d = await res.json().catch(() => ({}));
         if (!res.ok) {
-          const msg = String(d?.error?.message || '');
-          cool.set(ck, Date.now() + (res.status === 429 ? (/per ?day|PerDay|daily/i.test(msg) ? 3 * 3600e3 : 60e3) : res.status === 404 ? 6 * 3600e3 : res.status === 401 || res.status === 403 ? 3600e3 : 15e3));
+          const msg = String(d?.error?.message || ''), det = msg + ' ' + JSON.stringify(d?.error?.details || '');
+          noteErr(p, m, res.status, msg + ' ' + (det.match(/"quotaId":"[^"]+"|limit: \d+|"retryDelay":"[^"]+"/g) || []).join(' '));
+          cool.set(ck, Date.now() + (res.status === 429 ? (/per ?day|PerDay|daily|limit: 0\b/i.test(det) ? 3 * 3600e3 : /region/i.test(det) ? 20e3 : 60e3) : res.status === 404 ? 6 * 3600e3 : res.status === 401 || res.status === 403 ? 3600e3 : 15e3));
+          if (res.status === 429) await new Promise((r) => setTimeout(r, 700)); // ما منضرب كل المفاتيح بنفس الثانية
           last = new Error(`${m} ${res.status} ${msg.slice(0, 100)}`);
           if (res.status === 400 && ++bad >= 2) break; // طلبنا نفسو مو مقبول لهالموديل: منجرّب الموديل التاني
           continue;
         }
         const text = (d?.candidates?.[0]?.content?.parts || []).filter((x) => !x.thought).map((x) => x.text || '').join('');
         const j = parseJSON(text);
-        if (!j) { last = new Error('رد مو مفهوم من ' + m); continue; }
+        if (!j) { last = new Error('رد مو مفهوم من ' + m); noteErr(p, m, 200, 'bad json: ' + text.slice(0, 120)); continue; }
         return { j, via: `${p.name || p.slot}/${m}` };
-      } catch (e) { last = e; cool.set(ck, Date.now() + 15e3); }
+      } catch (e) { last = e; cool.set(ck, Date.now() + 15e3); noteErr(p, m, 0, e.message); }
     }
   }
   throw last || new Error('Gemini ما ردّ');
 }
 
 // ===== التعرّف =====
-const DETECT = (hint, mode, cats, catText) => `إنت عين كاشير متجر أدوات رياضية (KO SPORT). صاحب المتجر صوّر منتج أو أكتر من منتجات متجرو${mode === 'sell' ? ' انباعو' : mode === 'in' ? ' وصلو جديد' : ' ليجردهن'}.
+const DETECT = (hint, mode, cats) => `إنت عين كاشير متجر أدوات رياضية (KO SPORT). صاحب المتجر صوّر منتج أو أكتر من منتجات متجرو${mode === 'sell' ? ' انباعو' : mode === 'in' ? ' وصلو جديد' : ' ليجردهن'}.
 ${hint ? `كلامو مع الصورة: «${hint}»\n` : ''}المطلوب: لاقي كل منتج مختلف ظاهر بالصورة (قطع متطابقة من نفس المنتج = منتج واحد، وما تحسب الإيد ولا الخلفية ولا الرفوف ولا الأكياس الفاضية).
 لكل منتج رجّع:
 - box_2d: [ymin, xmin, ymax, xmax] بين 0 و1000
-- what: وصف قصير (النوع، اللون، الماركة، وأي كتابة أو رقم موديل مقروء عليه)
-- cats: اسم قسم أو قسمين من الأقسام تحت (حرفياً متل ما هن)
-- cands: أرقام أقرب 8 منتجات من القائمة تحت (الأقرب أول)
+- what: وصف قصير بالعربي (النوع، اللون، الماركة بالعربي والإنكليزي، وأي كتابة أو رقم موديل مقروء عليه)
+- cats: اسم قسم أو قسمين من الأقسام تحت (حرفياً متل ما هن)، الأقرب أول
 - qty: إذا صاحب المتجر حكى كمية لهالمنتج بالذات (بالترتيب من اليمين، أو بالوصف متل اللون)، حطها رقم${mode === 'count' ? '، و«خالص/خالصة» = 0' : ''}، وإلا null
-رجّع JSON بس: {"items":[{"box_2d":[0,0,0,0],"what":"","cats":[""],"cands":[1],"qty":null}]}
+رجّع JSON بس: {"items":[{"box_2d":[0,0,0,0],"what":"","cats":[""],"qty":null}]}
 إذا ما في منتج واضح: {"items":[]}
-الأقسام: ${cats.join('، ')}
-المنتجات (رقم واسم، تحت قسمها):
-${catText}`;
+الأقسام: ${cats.join('، ')}`;
 const MATCH = (what, names, nSheets, hasRefs) => `أول صورة: منتج صوّرو صاحب متجر KO SPORT هلق${what ? ` (${what})` : ''}.
 بعدها ${nSheets > 1 ? nSheets + ' لوحات' : 'لوحة'} فيها صور منتجات المتجر، وكل صورة عليها رقمها بالزاوية.${hasRefs ? '\nوآخر لوحة: صور حقيقية صوّرها صاحب المتجر قبل لنفس المنتجات (بنفس الأرقام)، وهي أقرب شي لشكل صورتو هلق.' : ''}
 شو رقم المنتج يلي هو نفسو؟ قارن الشكل واللون والماركة والكتابة والتفاصيل الصغيرة. رتّب أقرب 5 أرقام (الأقرب أول)، و sure = قديش متأكد إنو الأول صح (0-100).
@@ -211,11 +213,6 @@ const MATCH = (what, names, nSheets, hasRefs) => `أول صورة: منتج صو
 ${names}
 رجّع JSON بس: {"rank":[0],"sure":0}`;
 
-function catalogText(Lst) {
-  const by = new Map();
-  Lst.forEach((p, k) => { const c = p.c || 'بدون قسم'; if (!by.has(c)) by.set(c, []); by.get(c).push(`${k + 1} ${p.n}`); });
-  return [...by].map(([c, a]) => `[${c}]\n${a.join('\n')}`).join('\n');
-}
 const validBox = (b) => Array.isArray(b) && b.length === 4 && b.every((v) => Number.isFinite(+v)) && +b[2] > +b[0] && +b[3] > +b[1] ? b.map((v) => Math.max(0, Math.min(1000, Math.round(+v)))) : null;
 async function crop(img, meta, box) {
   const S = await sharp();
@@ -230,10 +227,10 @@ async function crop(img, meta, box) {
 function pool(Lst, it) {
   const out = [], add = (k) => { if (k >= 0 && k < Lst.length && Lst[k].i && !out.includes(k)) out.push(k); };
   for (const c of it.cands) add(c - 1);
-  const w = arN(it.what).split(' ').filter((x) => x.length >= 3);
-  if (w.length) Lst.map((p, k) => [k, w.filter((x) => p._t.includes(x)).length]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 12).forEach(([k]) => add(k));
+  const w = [...new Set(arN(it.what).split(' ').filter((x) => x.length >= 3 || /^\d{2,}$/.test(x)))];
+  if (w.length) Lst.map((p, k) => [k, w.filter((x) => p._t.includes(x)).length]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 16).forEach(([k]) => add(k));
   for (const c of it.cats) Lst.forEach((p, k) => { if (p.c === c) add(k); });
-  return out.slice(0, 96);
+  return out.slice(0, 120);
 }
 async function match(Lst, it, cropBuf) {
   const P = pool(Lst, it);
@@ -267,7 +264,7 @@ function assignQty(items, hint, mode) {
 const stat = { scans: 0, fails: 0, last: null, err: '' };
 export function cashStatus() {
   const th = (() => { try { return fs.readdirSync(TH).length; } catch { return 0; } })();
-  return { list: L ? L.length : 0, listAt: LAt ? new Date(LAt).toISOString() : null, thumbs: th, refs: Object.keys(refs).length, keys: brains().length, cooled: [...cool].filter(([, t]) => t > Date.now()).length, waiting: OWN.size, ...stat };
+  return { list: L ? L.length : 0, listAt: LAt ? new Date(LAt).toISOString() : null, thumbs: th, refs: Object.keys(refs).length, keys: brains().length, cooled: [...cool].filter(([, t]) => t > Date.now()).length, waiting: OWN.size, ...stat, errs };
 }
 async function scanCore(a) {
   stat.scans++;
@@ -282,7 +279,13 @@ async function scanCore_({ buf, mode, hint }) {
   const meta = await S(img).metadata();
   const small = img.length > 700_000 ? await S(img).resize(1280, 1280, { fit: 'inside' }).jpeg({ quality: 80 }).toBuffer() : img;
   const cats = [...new Set(Lst.map((p) => p.c).filter(Boolean))];
-  const r1 = await gem([{ text: DETECT(hint, mode, cats, catalogText(Lst)) }, img64(small)], { maxTokens: 2500 });
+  let r1;
+  try { r1 = await gem([{ text: DETECT(hint, mode, cats) }, img64(small)], { maxTokens: 1500 }); }
+  catch (e) { // Gemini المجاني مو عم يرد هلق: منوصف الصورة بغيرو (Cloudflare أول شي) ومندوّر بالأسماء، وصاحب المتجر بيختار
+    const fb = await weakScan(Lst, img, meta, mode, hint, t0).catch((x) => { console.error('[cashier] fallback', x.message); return null; });
+    if (fb) { console.error(`[cashier] Gemini failed (${e.message.slice(0, 120)}) — used a picture description instead`); return fb; }
+    throw e;
+  }
   const items = (Array.isArray(r1.j.items) ? r1.j.items : []).slice(0, 8).map((x) => ({
     box: validBox(x?.box_2d), what: clip(x?.what, 160),
     cats: (Array.isArray(x?.cats) ? x.cats : [x?.cats]).map(String).filter((c) => cats.includes(c)).slice(0, 2),
@@ -298,10 +301,24 @@ async function scanCore_({ buf, mode, hint }) {
   console.log(`[cashier] ${mode}: ${out.length} product(s) in ${Date.now() - t0}ms (${r1.via}${res[0]?.via ? ' + ' + res[0].via : ''}) — sure ${out.map((x) => x.sure).join('/')}`);
   return { scan, items: out, ms: Date.now() - t0, img, meta };
 }
+async function weakScan(Lst, img, meta, mode, hint, t0) {
+  const { describeImage } = await import('./media.js');
+  const desc = await describeImage(getTenant(KO_TENANT_ID), img, 'image/jpeg');
+  if (!desc) return null;
+  const w = [...new Set(arN(desc).split(' ').filter((x) => x.length >= 3))];
+  const ranked = Lst.map((p, k) => [k, w.filter((x) => p._t.includes(x)).length]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 6).map((x) => x[0]);
+  if (!ranked.length) return null;
+  const items = [{ box: null, what: clip(desc, 160), cats: [], cands: ranked.map((k) => k + 1), qty: null }];
+  assignQty(items, hint, mode);
+  const crops = [await crop(img, meta, null)];
+  const scan = crypto.randomBytes(9).toString('base64url');
+  scans.set(scan, { at: Date.now(), crops });
+  return { scan, items: [{ box: null, what: items[0].what, qty: items[0].qty, sure: 0, rank: ranked.map((k) => Lst[k].id) }], ms: Date.now() - t0, img, meta, weak: 1 };
+}
 // من الموقع (صفحة الكاشير): الصورة جاية موقّعة من الموقع (otp.js)
 export async function cashScan({ buf, mode, hint }) {
   const r = await scanCore({ buf, mode, hint });
-  return { scan: r.scan, items: r.items, ms: r.ms };
+  return { scan: r.scan, items: r.items, ms: r.ms, ...(r.weak ? { weak: 1 } : {}) };
 }
 
 // ===== طلبات موقّعة للموقع =====
