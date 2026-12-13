@@ -43,7 +43,7 @@ export async function cashList(force) {
         const j = await r.json().catch(() => null);
         if (r.ok && j && Array.isArray(j.list)) {
           L = j.list.filter((p) => p && p.id && p.n).map((p) => ({ ...p, id: String(p.id), _t: arN(p.n + ' ' + (p.c || '')) }));
-          LAt = Date.now(); warm(); return L;
+          LAt = Date.now(); if (GEM_ON) warm(); warmEmb(); return L;
         }
         err = `${o} ${r.status} ${j?.error || ''}`;
       } catch (e) { err = `${o} ${e.message}`; }
@@ -54,6 +54,8 @@ export async function cashList(force) {
   return LP;
 }
 
+// بعد ما يشتغل البوت بدقيقة: منجيب المنتجات ومنجهّز موديل الصور وبصمات المنتجات بالخلفية، فأول صورة بتنعرف فوراً
+setTimeout(async () => { try { const { isActive } = await import('./failover.js'); if (isActive()) await cashList(); } catch {} }, 60_000).unref?.();
 // ===== صور المنتجات الصغيرة (للوحات) =====
 const CELL = 150, COLS = 6, PER = 60, GAP = 4;
 const imgUrl = (i) => /^\/img\/[A-Za-z0-9_-]+$/.test(i) ? `${IMG_HOST}/imgs/240q80/${i.slice(5)}` : /^https?:\/\//.test(i) ? i : i ? IMG_HOST + i : '';
@@ -134,8 +136,9 @@ async function addRef(id, buf) {
     const f = crypto.createHash('sha1').update(id).digest('hex').slice(0, 16) + '-' + Date.now().toString(36) + '.jpg';
     fs.writeFileSync(path.join(REFS, f), small);
     const a = (refs[id] ||= []); a.unshift(f);
-    while (a.length > 3) { const old = a.pop(); try { fs.unlinkSync(path.join(REFS, old)); } catch {} }
+    while (a.length > 5) { const old = a.pop(); try { fs.unlinkSync(path.join(REFS, old)); } catch {} EMB.delete('ref:' + old); }
     saveRefs();
+    if (sess) { try { EMB.set('ref:' + f, await embed(small)); keepEmb(); } catch {} }
   } catch (e) { console.error('[cashier] ref', e.message); }
 }
 const scans = new Map(); // رقم المسح ← { at, crops } (نص ساعة): لما يتأكّد البيع، الصورة المقصوصة بتصير مرجع للمنتج
@@ -146,6 +149,155 @@ export async function cashLearn(scan, picks) {
   for (const x of picks || []) { const b = s.crops[Number(x?.k)]; if (b && x?.id) { await addRef(String(x.id), b); n++; } }
   if (n) console.log(`[cashier] learned ${n} picture(s) from your confirmation`);
   return n;
+}
+
+// ===== عين الكاشير المحلية (13/12/2026) =====
+// Gemini المجاني مسكّر من أوروبا (السيرفر بفنلندا، وحتى عن طريق Cloudflare بأوروبا): كل المفاتيح 429 «per region» من أول طلب
+// (شروط Google: المجاني مو لمستخدمين بالاتحاد الأوروبي). فالتعرّف صار عالسيرفر نفسو، ببلاش وبلا حدود:
+// موديل صور CLIP (onnxruntime-node، بينزل مرة وحدة من HuggingFace) بيحوّل كل صورة لبصمة (512 رقم)، ومنقارن صورة صاحب المتجر
+// ببصمات صور كل المنتجات (لحد 3 صور للمنتج) وبالصور يلي صوّرها هو وأكّدها قبل (refs: كل تأكيد بيعلّم الكاشير).
+// الصورة الجماعية: الكميات بالترتيب («من اليمين 10، 5، 1») بتقول كم منتج، ومنقسم الصورة لأقسام عند الفراغات بين المنتجات.
+const GEM_ON = false; // رجّعها true بس إذا صار Gemini المجاني يقبل طلبات السيرفر (شوف /api/diag ← cashier.errs)
+const CLIPS = [
+  { tag: 'clip16q', url: 'https://huggingface.co/Xenova/clip-vit-base-patch16/resolve/main/onnx/vision_model_quantized.onnx' },
+  { tag: 'clip32q', url: 'https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/onnx/vision_model_quantized.onnx' },
+];
+const EMB_DIR = path.join(DIR, 'emb'); try { fs.mkdirSync(EMB_DIR, { recursive: true }); } catch {}
+let ort = null, sess = null, sessP = null, clipTag = '', clipErr = '';
+async function clipSession() {
+  if (sess) return sess;
+  if (!sessP) sessP = (async () => {
+    ort = await import('onnxruntime-node');
+    for (const m of CLIPS) {
+      const f = path.join(DIR, m.tag + '.onnx');
+      try {
+        if (!fs.existsSync(f)) {
+          const { Readable } = await import('node:stream'), { pipeline } = await import('node:stream/promises');
+          const r = await fetch(m.url, { signal: AbortSignal.timeout(10 * 60_000) });
+          if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
+          await pipeline(Readable.fromWeb(r.body), fs.createWriteStream(f + '.tmp'));
+          if (fs.statSync(f + '.tmp').size < 1_000_000) throw new Error('الملف صغير كتير');
+          fs.renameSync(f + '.tmp', f);
+          console.log(`[cashier] picture model ${m.tag} downloaded (${Math.round(fs.statSync(f).size / 1048576)} MB)`);
+        }
+        const s = await ort.InferenceSession.create(f, { intraOpNumThreads: 1, interOpNumThreads: 1, graphOptimizationLevel: 'all' }); // نواة وحدة: التانية للبوت
+        sess = s; clipTag = m.tag; clipErr = '';
+        console.log(`[cashier] picture model ready: ${m.tag} (in: ${s.inputNames.join(',')} out: ${s.outputNames.join(',')})`);
+        loadEmb(); return s;
+      } catch (e) { clipErr = `${m.tag}: ${e.message}`; console.error('[cashier] picture model', clipErr); try { fs.unlinkSync(f + '.tmp'); } catch {} }
+    }
+    throw new Error('موديل الصور مو جاهز: ' + clipErr);
+  })().catch((e) => { sessP = null; clipErr = clipErr || e.message; throw e; });
+  return sessP;
+}
+let runQ = Promise.resolve(); // تشغيل وحدة ورا التانية (المعالج للبوت كمان)
+const MEAN = [0.48145466, 0.4578275, 0.40821073], STD = [0.26862954, 0.26130258, 0.27577711];
+async function embed(buf) {
+  const s = await clipSession(), S = await sharp();
+  const { data } = await S(buf).rotate().resize(224, 224, { fit: 'contain', background: '#ffffff' }).flatten({ background: '#ffffff' }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const N = 224 * 224, x = new Float32Array(3 * N);
+  for (let i = 0; i < N; i++) for (let c = 0; c < 3; c++) x[c * N + i] = (data[i * 3 + c] / 255 - MEAN[c]) / STD[c];
+  const job = runQ.then(async () => {
+    const out = await s.run({ [s.inputNames[0]]: new ort.Tensor('float32', x, [1, 3, 224, 224]) });
+    const nm = s.outputNames.includes('image_embeds') ? 'image_embeds' : s.outputNames[0], t = out[nm];
+    let v = Float32Array.from(t.data);
+    if (t.dims.length === 3) v = v.slice(0, t.dims[2]); // [1, رموز, عرض] ← أول رمز
+    let n = 0; for (const a of v) n += a * a; n = Math.sqrt(n) || 1;
+    for (let i = 0; i < v.length; i++) v[i] /= n;
+    return v;
+  });
+  runQ = job.catch(() => {});
+  return job;
+}
+const dot = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
+// البصمات محفوظة بملف لكل موديل: «صورة» ← أرقام
+const EMB = new Map(); let embDirty = false, embT = null, embLoaded = '';
+const embFile = () => path.join(EMB_DIR, clipTag + '.json');
+function loadEmb() { if (embLoaded === clipTag) return; embLoaded = clipTag; EMB.clear(); try { const o = JSON.parse(fs.readFileSync(embFile(), 'utf8')); for (const [k, b64] of Object.entries(o)) { const b = Buffer.from(b64, 'base64'); EMB.set(k, new Float32Array(b.buffer, b.byteOffset, b.length / 4)); } } catch {} }
+function keepEmb() { embDirty = true; clearTimeout(embT); embT = setTimeout(() => { if (!embDirty) return; embDirty = false; try { const o = {}; for (const [k, v] of EMB) o[k] = Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString('base64'); fs.writeFileSync(embFile() + '.tmp', JSON.stringify(o)); fs.renameSync(embFile() + '.tmp', embFile()); } catch (e) { console.error('[cashier] emb file', e.message); } }, 3000); }
+const imgsOf = (p) => [...new Set([p.i, ...(Array.isArray(p.im) ? p.im : [])].filter(Boolean))].slice(0, 3);
+const bigUrl = (i) => /^\/img\/[A-Za-z0-9_-]+$/.test(i) ? `${IMG_HOST}/imgs/320q80/${i.slice(5)}` : imgUrl(i);
+let embWarm = { busy: false, done: 0, need: 0, at: null }, scanning = 0;
+async function warmEmb() {
+  if (embWarm.busy || !L) return; embWarm.busy = true;
+  try {
+    await clipSession();
+    const keys = [...new Set(L.flatMap(imgsOf))].filter((k) => !EMB.has(k));
+    for (const [id, a] of Object.entries(refs)) for (const f of a || []) if (!EMB.has('ref:' + f)) keys.push('ref:' + f);
+    embWarm.need = keys.length; embWarm.done = 0;
+    for (const k of keys) {
+      while (scanning) await new Promise((r) => setTimeout(r, 300)); // صاحب المتجر عم يمسح: هو أول
+      try {
+        let buf;
+        if (k.startsWith('ref:')) buf = fs.readFileSync(path.join(REFS, k.slice(4)));
+        else { const r = await fetch(bigUrl(k), { signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error('HTTP ' + r.status); buf = Buffer.from(await r.arrayBuffer()); }
+        EMB.set(k, await embed(buf)); keepEmb();
+      } catch {}
+      embWarm.done++;
+    }
+    if (keys.length) console.log(`[cashier] picture prints ready: ${EMB.size} (${clipTag})`);
+    embWarm.at = new Date().toISOString();
+  } catch (e) { clipErr = clipErr || e.message; } finally { embWarm.busy = false; }
+}
+// أقسام الصورة: منتج واحد = كل الصورة (ومقصوصة على المنتج)، أكتر = أقسام عند الفراغات بين المنتجات
+async function regions(img, meta, n, ltr) {
+  const S = await sharp(), W = 160, H = Math.max(8, Math.round((meta.height / meta.width) * W));
+  const g = await S(img).resize(W, H, { fit: 'fill' }).greyscale().raw().toBuffer();
+  const border = []; for (let x = 0; x < W; x++) border.push(g[x], g[(H - 1) * W + x]); for (let y = 0; y < H; y++) border.push(g[y * W], g[y * W + W - 1]);
+  border.sort((a, b) => a - b); const bg = border[border.length >> 1];
+  const fg = (x, y) => (Math.abs(g[y * W + x] - bg) > 28 ? 1 : 0);
+  const col = new Float32Array(W); for (let x = 0; x < W; x++) { let c = 0; for (let y = 0; y < H; y++) c += fg(x, y); col[x] = c / H; }
+  const sm = Float32Array.from(col, (_, x) => { let a = 0, c = 0; for (let d = -2; d <= 2; d++) { const k = x + d; if (k >= 0 && k < W) { a += col[k]; c++; } } return a / c; });
+  const cuts = [0];
+  for (let k = 1; k < n; k++) { const t = Math.round((k * W) / n), r = Math.max(2, Math.round(W / (2.5 * n))); let best = t, bv = Infinity; for (let x = Math.max(cuts[cuts.length - 1] + 4, t - r); x <= Math.min(W - 4, t + r); x++) if (sm[x] < bv) { bv = sm[x]; best = x; } cuts.push(best); }
+  cuts.push(W);
+  const to1000 = (b) => [Math.round((b[0] / H) * 1000), Math.round((b[1] / W) * 1000), Math.round((b[2] / H) * 1000), Math.round((b[3] / W) * 1000)];
+  const out = [];
+  for (let k = 0; k < n; k++) {
+    const a = cuts[k], b = cuts[k + 1];
+    let x0 = b, x1 = a, y0 = H, y1 = 0;
+    for (let x = a; x < b; x++) for (let y = 0; y < H; y++) if (fg(x, y)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const tight = x1 > x0 && y1 > y0 && (x1 - x0 + 1) * (y1 - y0 + 1) > (b - a) * H * 0.06 ? to1000([y0, x0, y1 + 1, x1 + 1]) : null;
+    const whole = to1000([0, a, H, b]);
+    const crops = []; if (tight) crops.push(await crop(img, meta, tight)); crops.push(await crop(img, meta, whole));
+    out.push({ box: tight || whole, crops });
+  }
+  if (!ltr) out.reverse(); // من اليمين لليسار
+  return out;
+}
+function rankVecs(vecs) {
+  const res = [];
+  for (const p of L || []) {
+    let best = -2;
+    for (const k of imgsOf(p)) { const e = EMB.get(k); if (e) for (const v of vecs) best = Math.max(best, dot(v, e)); }
+    for (const f of refs[p.id] || []) { const e = EMB.get('ref:' + f); if (e) for (const v of vecs) best = Math.max(best, dot(v, e)); }
+    if (best > -2) res.push([p.id, best]);
+  }
+  return res.sort((a, b) => b[1] - a[1]);
+}
+async function clipScan(Lst, img, meta, mode, hint, t0) {
+  await clipSession();
+  if (!embWarm.busy && Lst.some((p) => imgsOf(p).some((k) => !EMB.has(k)))) warmEmb();
+  const h = arN(hint), nums = (h.match(/\d+/g) || []).map(Number);
+  const iL = h.search(/(يسار|شمال)/), iR = h.search(/يمين/), ltr = iL >= 0 && (iR < 0 || iL < iR);
+  const n = Math.min(8, nums.length >= 2 ? nums.length : 1);
+  scanning++;
+  try {
+    const regs = await regions(img, meta, n, ltr);
+    const items = [];
+    for (const r of regs) {
+      const vecs = []; for (const c of r.crops) vecs.push(await embed(c));
+      const sc = rankVecs(vecs), s1 = sc[0]?.[1] ?? 0, s2 = sc[1]?.[1] ?? 0;
+      const sure = Math.round(100 * Math.min(1, Math.max(0, (s1 - 0.72) / 0.16)) * Math.min(1, Math.max(0, (s1 - s2) / 0.035)));
+      items.push({ box: r.box, what: '', cats: [], cands: [], qty: null, rank: sc.slice(0, 6).map((x) => x[0]), sure, s: [Math.round(s1 * 1000) / 1000, Math.round(s2 * 1000) / 1000], crop: r.crops[0] });
+    }
+    assignQty(items, hint, mode);
+    const scan = crypto.randomBytes(9).toString('base64url');
+    scans.set(scan, { at: Date.now(), crops: items.map((x) => x.crop) });
+    const warm = embWarm.need ? Math.round((100 * embWarm.done) / embWarm.need) : 100;
+    console.log(`[cashier] ${mode}: ${items.length} product(s) in ${Date.now() - t0}ms (${clipTag}) — sure ${items.map((x) => x.sure + ' ' + x.s.join('/')).join(' | ')}${warm < 100 ? ` — prints ${warm}%` : ''}`);
+    return { scan, items: items.map((x) => ({ box: x.box, what: '', qty: x.qty, sure: x.sure, rank: x.rank })), ms: Date.now() - t0, img, meta, ...(warm < 100 ? { warm } : {}) };
+  } finally { scanning--; }
 }
 
 // ===== Gemini (المجاني بس) =====
@@ -284,7 +436,7 @@ function assignQty(items, hint, mode) {
 const stat = { scans: 0, fails: 0, last: null, err: '' };
 export function cashStatus() {
   const th = (() => { try { return fs.readdirSync(TH).length; } catch { return 0; } })();
-  return { list: L ? L.length : 0, listAt: LAt ? new Date(LAt).toISOString() : null, thumbs: th, refs: Object.keys(refs).length, keys: brains().length, cooled: [...cool].filter(([, t]) => t > Date.now()).length, waiting: OWN.size, ...stat, errs };
+  return { engine: GEM_ON ? 'gemini' : 'clip', clip: clipTag || null, clipErr, prints: EMB.size, warm: embWarm, list: L ? L.length : 0, listAt: LAt ? new Date(LAt).toISOString() : null, thumbs: th, refs: Object.keys(refs).length, keys: brains().length, cooled: [...cool].filter(([, t]) => t > Date.now()).length, waiting: OWN.size, ...stat, errs };
 }
 async function scanCore(a) {
   stat.scans++;
@@ -298,6 +450,15 @@ async function scanCore_({ buf, mode, hint }) {
   const img = await S(buf).rotate().resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 86 }).toBuffer();
   const meta = await S(img).metadata();
   const small = img.length > 700_000 ? await S(img).resize(1280, 1280, { fit: 'inside' }).jpeg({ quality: 80 }).toBuffer() : img;
+  if (!GEM_ON) {
+    try { return await clipScan(Lst, img, meta, mode, hint, t0); }
+    catch (e) { // موديل الصور مو جاهز (لسا عم ينزل؟): منوصف الصورة ومندوّر بالأسماء، وصاحب المتجر بيختار
+      console.error('[cashier] picture matcher:', e.message);
+      const fb = await weakScan(Lst, img, meta, mode, hint, t0).catch(() => null);
+      if (fb) return fb;
+      throw e;
+    }
+  }
   const cats = [...new Set(Lst.map((p) => p.c).filter(Boolean))];
   let r1;
   try { r1 = await gem([{ text: DETECT(hint, mode, cats) }, img64(small)], { maxTokens: 1500 }); }
@@ -338,7 +499,7 @@ async function weakScan(Lst, img, meta, mode, hint, t0) {
 // من الموقع (صفحة الكاشير): الصورة جاية موقّعة من الموقع (otp.js)
 export async function cashScan({ buf, mode, hint }) {
   const r = await scanCore({ buf, mode, hint });
-  return { scan: r.scan, items: r.items, ms: r.ms, ...(r.weak ? { weak: 1 } : {}) };
+  return { scan: r.scan, items: r.items, ms: r.ms, ...(r.weak ? { weak: 1 } : {}), ...(r.warm != null ? { warm: r.warm } : {}) };
 }
 
 // ===== طلبات موقّعة للموقع =====
