@@ -157,7 +157,7 @@ export async function cashLearn(scan, picks) {
 // موديل صور CLIP (onnxruntime-node، بينزل مرة وحدة من HuggingFace) بيحوّل كل صورة لبصمة (512 رقم)، ومنقارن صورة صاحب المتجر
 // ببصمات صور كل المنتجات (لحد 3 صور للمنتج) وبالصور يلي صوّرها هو وأكّدها قبل (refs: كل تأكيد بيعلّم الكاشير).
 // الصورة الجماعية: الكميات بالترتيب («من اليمين 10، 5، 1») بتقول كم منتج، ومنقسم الصورة لأقسام عند الفراغات بين المنتجات.
-const GEM_ON = false; // رجّعها true بس إذا صار Gemini المجاني يقبل طلبات السيرفر (شوف /api/diag ← cashier.errs)
+const GEM_ON = true; // (14/12/2026) المفاتيح الجديدة بتشتغل من السيرفر // رجّعها true بس إذا صار Gemini المجاني يقبل طلبات السيرفر (شوف /api/diag ← cashier.errs)
 const CLIPS = [
   { tag: 'clip16q', url: 'https://huggingface.co/Xenova/clip-vit-base-patch16/resolve/main/onnx/vision_model_quantized.onnx' },
   { tag: 'clip32q', url: 'https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/onnx/vision_model_quantized.onnx' },
@@ -510,8 +510,10 @@ async function scanCore_({ buf, mode, hint }) {
   let r1;
   try { r1 = await gem([{ text: DETECT(hint, mode, cats) }, img64(small)], { maxTokens: 1500 }); }
   catch (e) { // Gemini المجاني مو عم يرد هلق: منوصف الصورة بغيرو (Cloudflare أول شي) ومندوّر بالأسماء، وصاحب المتجر بيختار
-    const fb = await weakScan(Lst, img, meta, mode, hint, t0).catch((x) => { console.error('[cashier] fallback', x.message); return null; });
-    if (fb) { console.error(`[cashier] Gemini failed (${e.message.slice(0, 120)}) — used a picture description instead`); return fb; }
+    console.error(`[cashier] Gemini failed (${e.message.slice(0, 120)}) — using the local picture matcher`);
+    try { return await clipScan(Lst, img, meta, mode, hint, t0); } catch {}
+    const fb = await weakScan(Lst, img, meta, mode, hint, t0).catch(() => null);
+    if (fb) return fb;
     throw e;
   }
   const items = (Array.isArray(r1.j.items) ? r1.j.items : []).slice(0, 8).map((x) => ({
@@ -641,6 +643,22 @@ async function productPic(p) {
   if (!p?.i) return null;
   try { const { koImage } = await import('./ko-catalog.js'); const u = /^\/img\//.test(p.i) ? `${IMG_HOST}/imgs/640q80/${p.i.slice(5)}` : imgUrl(p.i); return await koImage(u); } catch { return null; }
 }
+async function doApply(key, pd, say) {
+  const live = pd.items.filter((x) => !x.gone);
+  if (!live.length) { OWN.delete(key); return say('ما ضل ولا منتج، لغيت.'); }
+  const miss = live.filter((x) => x.qty == null || (pd.mode !== 'count' && !(x.qty > 0)));
+  if (miss.length) return say(pd.items.length === 1 ? '✏️ ابعت الكمية (رقم) قبل «تم».' : `✏️ ناقص الكمية لـ ${miss.map((x) => x.k + 1).join('، ')}: ابعت «${miss[0].k + 1}=العدد».`);
+  const op = pd.op || (pd.op = crypto.randomBytes(10).toString('base64url'));
+  const r = await siteCall('/api/cashier/bot-apply', 'cashapply', JSON.stringify({ op, mode: pd.mode, items: live.map((x) => ({ id: x.rank[x.pick], qty: x.qty })) }));
+  if (!r || r.error) return say('✗ ' + (r?.error || 'ما قدرت وصل للموقع. ابعت «تم» كمان مرة بعد شوي (ما رح تنحسب مرتين).'));
+  OWN.delete(key); LAST.set(key, { op: r.op, at: Date.now() });
+  cashLearn(pd.scan, live.map((x) => ({ k: x.ci, id: x.rank[x.pick] }))).catch(() => {});
+  cashList(true);
+  const lines = (r.items || []).map((x) => `• ${x.name}: ${x.a == null ? `${pd.mode === 'sell' ? 'انباع ' : ''}${x.q} (المخزون مو محسوب، ابعت صورتو مع «جرد العدد» ليصير محسوب)` : pd.mode === 'sell' ? `انباع ${x.q}، صفي بالمخزون ${x.a}` : pd.mode === 'in' ? `انضاف ${x.q}، صار بالمخزون ${x.a}` : `صار بالمخزون ${x.a}${x.b != null ? ` (كان ${x.b})` : ''}`}${x.over ? ' ⚠️ بعت أكتر من المسجّل' : ''}`);
+  const fl = (r.flips || []).map((f) => `${f.s ? '🟢 رجع «متوفر» بالموقع' : '🔴 صار «خالص» بالموقع'}: ${f.name}`);
+  const alt = pd.auto && pd.items.length === 1 ? (() => { const it = pd.items[0], A = it.rank.filter((_, j) => j !== it.pick).slice(0, 2); return A.length ? ['', 'مو هاد المنتج؟ ابعت «تراجع» وصوّرو مرة تانية.'] : []; })() : [];
+  return say([`✅ انسجّل ${{ sell: 'البيع', in: 'المخزون الجديد', count: 'الجرد' }[pd.mode]}:`, ...lines, ...fl, ...alt, '', '↩️ غلط؟ ابعت «تراجع» خلال ساعة'].join('\n'));
+}
 // say(text, image) ← بيبعت لصاحب المتجر
 export async function cashHandle(tenant, contact, { text, mediaUrl }, say, typing) {
   const key = tenant.id + ':' + contact.id, t = digitsAr(String(text || '').trim());
@@ -658,6 +676,8 @@ export async function cashHandle(tenant, contact, { text, mediaUrl }, say, typin
       const iL = arN(hint).search(/(يسار|شمال)/), iR = arN(hint).search(/يمين/);
       const pd = { mode, at: Date.now(), scan: r.scan, items, ltr: iL >= 0 && (iR < 0 || iL < iR) };
       OWN.set(key, pd);
+      // (14/12/2026) «بعت من هاد المنتج 2 قطعة» ← إذا منتج واحد ومتأكد والكمية واضحة: بيتسجّل فوراً وبيقلّك شو صفي
+      if (items.length === 1 && items[0].qty != null && (mode === 'count' || items[0].qty > 0) && items[0].sure >= 75) { pd.auto = 1; return doApply(key, pd, say); }
       const msg = summary(pd, byId);
       if (items.length > 1) return say(msg, await annotate(r.img, r.meta, items).catch(() => null));
       return say(msg, await productPic(byId.get(items[0].rank[0])));
@@ -672,7 +692,8 @@ export async function cashHandle(tenant, contact, { text, mediaUrl }, say, typin
     const pd = OWN.get(key); if (!pd) return;
     const Lst = await cashList(), byId = new Map((Lst || []).map((p) => [p.id, p]));
     if (NO.test(t)) { OWN.delete(key); return say('تمام، لغيت. ما انسجّل شي.'); }
-    if (YES.test(t)) {
+    if (YES.test(t)) return await doApply(key, pd, say);
+    if (false) {
       const live = pd.items.filter((x) => !x.gone);
       if (!live.length) { OWN.delete(key); return say('ما ضل ولا منتج، لغيت.'); }
       const miss = live.filter((x) => x.qty == null || (pd.mode !== 'count' && !(x.qty > 0)));
