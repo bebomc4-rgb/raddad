@@ -283,6 +283,43 @@ function rankVecs(vecs) {
   }
   return res.sort((a, b) => b[1] - a[1]);
 }
+// ===== عقل Cloudflare (13/12/2026، صاحب المتجر: «اي زيد»): Gemini مسكّر، فموديل صور من Cloudflare (نفس حساب ردود البوت)
+// بيرتّب أقرب 16 منتج من العين المحلية: صورة وحدة فيها صورة صاحب المتجر فوق ولوحة المرشّحين بأرقام تحت.
+// ببلاش ضمن حصة Cloudflare اليومية، ومحدود بـ CF_DAY طلب باليوم لحتى ما ينصرف شي فوق المجاني.
+const CF_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct', CF_DAY = 60;
+const cfUse = { day: '', n: 0, ok: 0, err: '' };
+function cfSlots() {
+  const t = getTenant(KO_TENANT_ID); if (!t) return [];
+  return resolveAI(t).filter((p) => p.provider === 'cloudflare' && p.key).map((p) => { const m = String(p.base_url || '').match(/^(https?:\/\/[^/]+\/client\/v4\/accounts\/[a-f0-9]{32})\//i); return m ? { key: p.key, run: m[1] + '/ai/run/' } : null; }).filter(Boolean);
+}
+async function cfRerank(cropBuf, ids) {
+  const d = new Date().toISOString().slice(0, 10); if (cfUse.day !== d) { cfUse.day = d; cfUse.n = 0; }
+  if (cfUse.n >= CF_DAY) return null;
+  const slots = cfSlots(); if (!slots.length) return null;
+  const S = await sharp(), byId = new Map(L.map((p) => [p.id, p]));
+  const cells = []; for (let i = 0; i < ids.length; i++) { const p = byId.get(ids[i]); const b = p && (await thumb(p.i)); if (b) cells.push({ no: i + 1, id: ids[i], buf: b }); }
+  if (cells.length < 2) return null;
+  const sh = await sheet(cells), sm = await S(sh).metadata();
+  const top = await S(cropBuf).resize(sm.width, 420, { fit: 'contain', background: '#ffffff' }).flatten({ background: '#ffffff' }).jpeg().toBuffer();
+  const both = await S({ create: { width: sm.width, height: 420 + 8 + sm.height, channels: 3, background: '#8a8a8a' } }).composite([{ input: top, left: 0, top: 0 }, { input: sh, left: 0, top: 428 }]).jpeg({ quality: 82 }).toBuffer();
+  const names = cells.map((c) => `${c.no}: ${byId.get(c.id).n}`).join('\n');
+  const prompt = `بأعلى الصورة: منتج صوّرو صاحب متجر رياضي. تحت: صور منتجات المتجر وكل وحدة عليها رقم بالزاوية.\nأي رقم هو نفس المنتج يلي فوق؟ قارن النوع والشكل واللون والماركة والكتابة.\nالأسماء:\n${names}\nرجّع JSON بس: {"rank":[أقرب 3 أرقام],"sure":0-100}`;
+  cfUse.n++;
+  for (const sl of slots) {
+    try {
+      const r = await fetch(sl.run + CF_MODEL, { method: 'POST', headers: { Authorization: `Bearer ${sl.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + both.toString('base64') } }] }], max_tokens: 120, temperature: 0.1 }), signal: AbortSignal.timeout(40_000) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.success === false) { cfUse.err = `${r.status} ${JSON.stringify(j.errors || j).slice(0, 160)}`; continue; }
+      const out = j.result?.response; const o = typeof out === 'object' && out ? out : parseJSON(String(out || ''));
+      if (!o) { cfUse.err = 'bad: ' + String(out).slice(0, 100); continue; }
+      const rank = (Array.isArray(o.rank) ? o.rank : []).map(Number).filter((n) => n >= 1 && n <= cells.length).map((n) => cells[n - 1].id);
+      if (!rank.length) continue;
+      cfUse.ok++; cfUse.err = '';
+      return { rank: [...new Set([...rank, ...ids])], sure: Math.max(0, Math.min(100, Math.round(+o.sure || 0))) };
+    } catch (e) { cfUse.err = e.message; }
+  }
+  return null;
+}
 async function clipScan(Lst, img, meta, mode, hint, t0) {
   await clipSession();
   if (!embWarm.busy && Lst.some((p) => imgsOf(p).some((k) => !EMB.has(k)))) warmEmb();
@@ -297,13 +334,15 @@ async function clipScan(Lst, img, meta, mode, hint, t0) {
       const vecs = []; for (const c of r.crops) vecs.push(await embed(c));
       const sc = rankVecs(vecs), s1 = sc[0]?.[1] ?? 0, s2 = sc[1]?.[1] ?? 0;
       const sure = Math.round(100 * Math.min(1, Math.max(0, (s1 - 0.72) / 0.16)) * Math.min(1, Math.max(0, (s1 - s2) / 0.035)));
-      items.push({ box: r.box, what: '', cats: [], cands: [], qty: null, rank: sc.slice(0, 6).map((x) => x[0]), sure, s: [Math.round(s1 * 1000) / 1000, Math.round(s2 * 1000) / 1000], crop: r.crops[0] });
+      const it = { box: r.box, what: '', cats: [], cands: [], qty: null, rank: sc.slice(0, 6).map((x) => x[0]), sure, s: [Math.round(s1 * 1000) / 1000, Math.round(s2 * 1000) / 1000], crop: r.crops[0] };
+      if (sure < 90) { const cf = await cfRerank(r.crops[0], sc.slice(0, 16).map((x) => x[0])).catch(() => null); if (cf) { it.rank = cf.rank.slice(0, 6); it.sure = Math.max(cf.sure, it.rank[0] === sc[0]?.[0] ? sure : 0); it.cf = 1; } }
+      items.push(it);
     }
     assignQty(items, hint, mode);
     const scan = crypto.randomBytes(9).toString('base64url');
     scans.set(scan, { at: Date.now(), crops: items.map((x) => x.crop) });
     const warm = embWarm.need ? Math.round((100 * embWarm.done) / embWarm.need) : 100;
-    console.log(`[cashier] ${mode}: ${items.length} product(s) in ${Date.now() - t0}ms (${clipTag}) — sure ${items.map((x) => x.sure + ' ' + x.s.join('/')).join(' | ')}${warm < 100 ? ` — prints ${warm}%` : ''}`);
+    console.log(`[cashier] ${mode}: ${items.length} product(s) in ${Date.now() - t0}ms (${clipTag}) — sure ${items.map((x) => x.sure + (x.cf ? 'cf' : '') + ' ' + x.s.join('/')).join(' | ')}${warm < 100 ? ` — prints ${warm}%` : ''}`);
     return { scan, items: items.map((x) => ({ box: x.box, what: '', qty: x.qty, sure: x.sure, rank: x.rank })), ms: Date.now() - t0, img, meta, ...(warm < 100 ? { warm } : {}) };
   } finally { scanning--; }
 }
@@ -444,7 +483,7 @@ function assignQty(items, hint, mode) {
 const stat = { scans: 0, fails: 0, last: null, err: '' };
 export function cashStatus() {
   const th = (() => { try { return fs.readdirSync(TH).length; } catch { return 0; } })();
-  return { engine: GEM_ON ? 'gemini' : 'clip', clip: clipTag || null, clipErr, prints: EMB.size, warm: embWarm, list: L ? L.length : 0, listAt: LAt ? new Date(LAt).toISOString() : null, thumbs: th, refs: Object.keys(refs).length, keys: brains().length, cooled: [...cool].filter(([, t]) => t > Date.now()).length, waiting: OWN.size, ...stat, errs };
+  return { cf: cfUse, engine: GEM_ON ? 'gemini' : 'clip', clip: clipTag || null, clipErr, prints: EMB.size, warm: embWarm, list: L ? L.length : 0, listAt: LAt ? new Date(LAt).toISOString() : null, thumbs: th, refs: Object.keys(refs).length, keys: brains().length, cooled: [...cool].filter(([, t]) => t > Date.now()).length, waiting: OWN.size, ...stat, errs };
 }
 async function scanCore(a) {
   stat.scans++;
