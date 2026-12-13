@@ -80,6 +80,24 @@ let geminiBlockedUntil = 0;
 const isLocal = b => /localhost|127\.0\.0\.1|\[::1\]/.test(b.base_url || '');
 const isFreeGemini = b => b.kind === 'gemini' && !isLocal(b) && !/مدفوع|paid|\$/i.test(b.name || '');
 
+// (13/12/2026، صاحب المنصة: «ابعتلي اشعار واتس كل ما يتعطل مفتاح جمني»): رسالة وحدة كل 12 ساعة لكل مفتاح،
+// والمفاتيح يلي بتتعطل بنفس الدقيقة بتنجمع برسالة وحدة (ما في سيل رسائل)
+const downAt = new Map(); let downQ = [], downT = null;
+export function keyDown(p, e) {
+  try {
+    const k = p.slot || p.name || 'gemini', now = Date.now();
+    if (now - (downAt.get(k) || 0) < 12 * 3600_000) return;
+    downAt.set(k, now);
+    const m = String(e?.message || e || ''), why = /region/i.test(m) ? 'غوغل رافض من مكان السيرفر (region)' : /حصة|quota|429/i.test(m) ? 'خلصت الحصة أو في ضغط' : /401|403|غلط|صلاحية/.test(m) ? 'المفتاح غلط أو انحظر' : m.slice(0, 80);
+    downQ.push(`• ${p.name || 'Gemini'}: ${why}`);
+    clearTimeout(downT);
+    downT = setTimeout(async () => {
+      const list = downQ.splice(0); if (!list.length) return;
+      try { const { sendFromPlatform, adminPhone } = await import('./notify.js'); await sendFromPlatform(adminPhone(), `⚠️ مفاتيح Gemini تعطّلت (K FAST AI):\n${list.join('\n')}\n\nالبوت عم يرد بالعقل يلي بعدها. رح تجيك رسالة تانية لنفس المفتاح بس إذا ضل معطّل بعد 12 ساعة.`); } catch (x) { console.error('[ai] key-down notify', x.message); }
+    }, 60_000);
+    downT.unref?.();
+  } catch {}
+}
 // استدعاء مع تجربة المزوّد الاحتياطي إذا فشل الأول
 export async function chat(providers, opts) {
   const r = await chatRaw(providers, opts);
@@ -101,6 +119,7 @@ async function chatRaw(providers, { system, messages, json = true, temperature =
       return { ...r, via: p.name || p.slot || 'own' };
     } catch (e) {
       lastErr = e; console.error(`[ai] ${p.name || p.provider} failed: ${e.message}`);
+      if (p.kind === 'gemini') keyDown(p, e);
       if (p.kind === 'gemini' && /location|not supported|FAILED_PRECONDITION|fetch failed|ENOTFOUND|ECONN|ETIMEDOUT|timeout|aborted|\b403\b/i.test(e.message + ' ' + (e.status || ''))) { geminiBlockedUntil = Date.now() + 15 * 60_000; console.error('[ai] Gemini مو واصل من هون — منستعمل Cloudflare/غيرو لربع ساعة'); if (providers.some(x => x.kind !== 'gemini' && x.kind !== 'mock')) { const rest = providers.filter(x => x.kind !== 'gemini'); return chatRaw(rest, { system, messages, json, temperature, maxTokens }); } }
       if (p.slot) cooldown.set(p.slot, Date.now() + (/حصة|quota|429|rate|limit|رصيد|balance|402/i.test(e.message + ' ' + (e.status || '')) ? 30 : 3) * 60_000);
     }
