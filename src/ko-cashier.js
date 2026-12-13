@@ -1,0 +1,462 @@
+// ko-cashier.js — كاشير متجر KO SPORT بالكاميرا (صاحب المتجر 13/12/2026)
+// «صوّر صورة المنتج واكتب كم وحدة بعنا… مخزون جديد… جرد… وصورة جماعية: هاد انباع منو 10 وهاد 5 وهاد 1»
+// - التعرّف هون، بمفاتيح Gemini المجانية بس (صفحة العقول، ما في مدفوع):
+//   1) Gemini بيشوف الصورة كلها مع أسماء كل المنتجات: وين كل منتج بالصورة (box_2d)، قسمو، وأقرب الأسماء.
+//   2) لكل منتج: منقص صورتو ومنعرضها على Gemini مع لوحات صور منتجات المتجر (كل صورة عليها رقم) من نفس القسم،
+//      ومع الصور يلي صوّرها صاحب المتجر قبل وأكّدها (refs: كل تأكيد بيعلّم البوت)، فبيختار الأقرب بالشكل واللون والماركة.
+// - المخزون والسجل بالموقع (/api/cashier/bot-*، طلبات موقّعة بمفتاح البوت). الموقع هو يلي بيعرف الكميات.
+// - الواتساب: صاحب المتجر بيبعت لرقم البوت صورة + «بيع 2» / «وصل 20» / «جرد 5» (أو «جرد خالصة»)، أو صورة جماعية
+//   + «بيع من اليمين 10، 5، 1». البوت بيرد بشو عرف، وصاحب المتجر بيكتب «تم» (أو بيصحّح)، و«تراجع» لحد ساعة بعدها.
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { DATA_DIR } from './config.js';
+import { resolveAI, parseJSON } from './ai.js';
+import { getTenant } from './tenants.js';
+import { KO_STORE, KO_TENANT_ID } from './ko-catalog.js';
+import { botSignStr } from './otp.js';
+import { productsOwner } from './wa-products.js';
+
+const DIR = path.join(DATA_DIR, 'cashier'), TH = path.join(DIR, 'th'), REFS = path.join(DIR, 'refs');
+for (const d of [DIR, TH, REFS]) { try { fs.mkdirSync(d, { recursive: true }); } catch {} }
+const REFS_FILE = path.join(DIR, 'refs.json');
+let refs = {}; try { refs = JSON.parse(fs.readFileSync(REFS_FILE, 'utf8')) || {}; } catch {}
+let refsT = null;
+function saveRefs() { clearTimeout(refsT); refsT = setTimeout(() => { try { fs.writeFileSync(REFS_FILE + '.tmp', JSON.stringify(refs)); fs.renameSync(REFS_FILE + '.tmp', REFS_FILE); } catch (e) { console.error('[cashier] refs file', e.message); } }, 1000); }
+const sharp = async () => (await import('sharp')).default;
+const ORIGINS = [...new Set([KO_STORE, 'https://ko-sport.online'])];
+const IMG_HOST = 'https://ko-sport.online'; // الصور من العنوان الأساسي (ko-sport.pages.dev بيحوّل الصور لهون)
+const clip = (s, n) => String(s ?? '').trim().slice(0, n);
+const digitsAr = (s) => String(s || '').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+const arN = (t) => digitsAr(t).toLowerCase().replace(/[ً-ْـ]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+// ===== منتجات الموقع (مع الكميات) =====
+let L = null, LAt = 0, LP = null;
+export async function cashList(force) {
+  if (L && !force && Date.now() - LAt < 120_000) return L;
+  if (!LP) LP = (async () => {
+    let err = '';
+    for (const o of ORIGINS) {
+      try {
+        const ts = Date.now(), sig = botSignStr(`cashlist|${ts}`);
+        const r = await fetch(`${o}/api/cashier/bot-list?ts=${ts}&sig=${sig}`, { signal: AbortSignal.timeout(15000) });
+        const j = await r.json().catch(() => null);
+        if (r.ok && j && Array.isArray(j.list)) {
+          L = j.list.filter((p) => p && p.id && p.n).map((p) => ({ ...p, id: String(p.id), _t: arN(p.n + ' ' + (p.c || '')) }));
+          LAt = Date.now(); warm(); return L;
+        }
+        err = `${o} ${r.status} ${j?.error || ''}`;
+      } catch (e) { err = `${o} ${e.message}`; }
+    }
+    console.error('[cashier] product list:', err);
+    return L;
+  })().finally(() => { LP = null; });
+  return LP;
+}
+
+// ===== صور المنتجات الصغيرة (للوحات) =====
+const CELL = 150, COLS = 6, PER = 48, GAP = 4;
+const imgUrl = (i) => /^\/img\/[A-Za-z0-9_-]+$/.test(i) ? `${IMG_HOST}/imgs/240q80/${i.slice(5)}` : /^https?:\/\//.test(i) ? i : i ? IMG_HOST + i : '';
+const thFile = (i) => path.join(TH, crypto.createHash('sha1').update(i).digest('hex').slice(0, 20) + '.jpg');
+const thBusy = new Map();
+async function thumb(i) {
+  if (!i) return null;
+  const f = thFile(i);
+  try { return fs.readFileSync(f); } catch {}
+  if (thBusy.has(i)) return thBusy.get(i);
+  const p = (async () => {
+    try {
+      const r = await fetch(imgUrl(i), { signal: AbortSignal.timeout(15000) });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const S = await sharp();
+      const buf = await S(Buffer.from(await r.arrayBuffer())).rotate().resize(CELL, CELL, { fit: 'contain', background: '#ffffff' }).flatten({ background: '#ffffff' }).jpeg({ quality: 82 }).toBuffer();
+      fs.writeFileSync(f, buf); return buf;
+    } catch { return null; } finally { thBusy.delete(i); }
+  })();
+  thBusy.set(i, p); return p;
+}
+let warming = false;
+async function warm() {
+  if (warming || !L) return; warming = true;
+  try {
+    const need = L.filter((p) => p.i && !fs.existsSync(thFile(p.i)));
+    for (let k = 0; k < need.length; k += 6) await Promise.all(need.slice(k, k + 6).map((p) => thumb(p.i)));
+    if (need.length) console.log(`[cashier] ${need.length} product pictures ready for matching`);
+  } finally { warming = false; }
+}
+
+// أرقام اللوحات مرسومة بخطوط (7 قطع) بلا خطوط كتابة: السيرفر ممكن ما يكون عليه خطوط
+const SEG = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg' };
+function digitsSvg(txt, x0, y0, h, color) {
+  const w = Math.round(h * 0.56), t = Math.max(2, Math.round(h / 7)), hh = h / 2;
+  let out = '', x = x0;
+  for (const ch of String(txt)) {
+    if (ch === '1') { out += `<rect x="${x}" y="${y0}" width="${t}" height="${h}" fill="${color}"/>`; x += t + Math.round(t * 1.6); continue; } // الواحد خط واحد (بلا فراغ قبلو)
+    const s = SEG[ch] || '';
+    const R = { a: [x + t, y0, w - 2 * t, t], b: [x + w - t, y0 + t, t, hh - 1.5 * t], c: [x + w - t, y0 + hh + 0.5 * t, t, hh - 1.5 * t], d: [x + t, y0 + h - t, w - 2 * t, t], e: [x, y0 + hh + 0.5 * t, t, hh - 1.5 * t], f: [x, y0 + t, t, hh - 1.5 * t], g: [x + t, y0 + hh - t / 2, w - 2 * t, t] };
+    for (const k of s) { const [a, b, c, d] = R[k]; out += `<rect x="${a.toFixed(1)}" y="${b.toFixed(1)}" width="${c.toFixed(1)}" height="${d.toFixed(1)}" fill="${color}"/>`; }
+    x += w + Math.round(t * 1.6);
+  }
+  return { svg: out, width: x - x0 };
+}
+function labelSvg(no, h = 26) {
+  const d = digitsSvg(no, 7, 5, h, '#ffffff'), W = d.width + 12, H = h + 10;
+  return { buf: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" rx="6" fill="#111111"/>${d.svg}</svg>`), W, H };
+}
+async function sheet(cells) { // cells: [{ no, buf }] ← لوحة صور، كل صورة برقمها
+  const S = await sharp();
+  const rows = Math.ceil(cells.length / COLS), cols = Math.min(COLS, cells.length);
+  const W = cols * CELL + (cols + 1) * GAP, H = rows * CELL + (rows + 1) * GAP;
+  const comps = [];
+  cells.forEach((c, k) => {
+    const x = GAP + (k % COLS) * (CELL + GAP), y = GAP + Math.floor(k / COLS) * (CELL + GAP);
+    comps.push({ input: c.buf, left: x, top: y });
+    comps.push({ input: labelSvg(c.no).buf, left: x + 2, top: y + 2 });
+  });
+  return S({ create: { width: W, height: H, channels: 3, background: '#8a8a8a' } }).composite(comps).jpeg({ quality: 80 }).toBuffer();
+}
+
+// ===== صور صاحب المتجر المؤكّدة (البوت بيتعلّم منها) =====
+const refCache = new Map();
+async function refCell(f) {
+  if (refCache.has(f)) return refCache.get(f);
+  try {
+    const S = await sharp();
+    const b = await S(fs.readFileSync(path.join(REFS, f))).resize(CELL, CELL, { fit: 'contain', background: '#ffffff' }).flatten({ background: '#ffffff' }).jpeg({ quality: 80 }).toBuffer();
+    refCache.set(f, b); if (refCache.size > 400) refCache.delete(refCache.keys().next().value);
+    return b;
+  } catch { return null; }
+}
+async function addRef(id, buf) {
+  try {
+    const S = await sharp();
+    const small = await S(buf).resize(320, 320, { fit: 'inside' }).jpeg({ quality: 80 }).toBuffer();
+    const f = crypto.createHash('sha1').update(id).digest('hex').slice(0, 16) + '-' + Date.now().toString(36) + '.jpg';
+    fs.writeFileSync(path.join(REFS, f), small);
+    const a = (refs[id] ||= []); a.unshift(f);
+    while (a.length > 3) { const old = a.pop(); try { fs.unlinkSync(path.join(REFS, old)); } catch {} }
+    saveRefs();
+  } catch (e) { console.error('[cashier] ref', e.message); }
+}
+const scans = new Map(); // رقم المسح ← { at, crops } (نص ساعة): لما يتأكّد البيع، الصورة المقصوصة بتصير مرجع للمنتج
+setInterval(() => { const n = Date.now(); for (const [k, v] of scans) if (n - v.at > 45 * 60_000) scans.delete(k); }, 5 * 60_000).unref?.();
+export async function cashLearn(scan, picks) {
+  const s = scans.get(String(scan || '')); if (!s) return 0;
+  let n = 0;
+  for (const x of picks || []) { const b = s.crops[Number(x?.k)]; if (b && x?.id) { await addRef(String(x.id), b); n++; } }
+  if (n) console.log(`[cashier] learned ${n} picture(s) from your confirmation`);
+  return n;
+}
+
+// ===== Gemini (المجاني بس) =====
+function brains() {
+  const t = getTenant(KO_TENANT_ID); if (!t) return [];
+  return resolveAI(t).filter((b) => b.kind === 'gemini' && b.key && !/localhost|127\.0\.0\.1|\[::1\]/.test(b.base_url || '') && !/مدفوع|paid|\$/i.test(b.name || ''));
+}
+const MODELS = ['gemini-flash-latest', '']; // '' = موديل العقل نفسو (flash-lite)
+const cool = new Map();
+let rr = 0;
+const img64 = (b) => ({ inline_data: { mime_type: 'image/jpeg', data: b.toString('base64') } });
+async function gem(parts, { maxTokens = 2048 } = {}) {
+  const B = brains(); if (!B.length) throw new Error('ما في مفتاح Gemini مجاني');
+  const s = rr++ % B.length, order = [...B.slice(s), ...B.slice(0, s)];
+  let last = null;
+  for (const model of MODELS) {
+    let bad = 0;
+    for (const p of order) {
+      const m = model || p.model || 'gemini-flash-lite-latest', ck = p.slot + '|' + m;
+      if ((cool.get(ck) || 0) > Date.now()) continue;
+      const url = `${(p.base_url || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, '')}/models/${encodeURIComponent(m)}:generateContent`;
+      const body = (think) => JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0.1, maxOutputTokens: maxTokens, responseMimeType: 'application/json', ...(think ? { thinkingConfig: { thinkingBudget: 0 } } : {}) } });
+      const call = (think) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': p.key }, body: body(think), signal: AbortSignal.timeout(45_000) });
+      try {
+        let res = await call(true);
+        if (res.status === 400) res = await call(false);
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const msg = String(d?.error?.message || '');
+          cool.set(ck, Date.now() + (res.status === 429 ? (/per ?day|PerDay|daily/i.test(msg) ? 3 * 3600e3 : 60e3) : res.status === 404 ? 6 * 3600e3 : res.status === 401 || res.status === 403 ? 3600e3 : 15e3));
+          last = new Error(`${m} ${res.status} ${msg.slice(0, 100)}`);
+          if (res.status === 400 && ++bad >= 2) break; // طلبنا نفسو مو مقبول لهالموديل: منجرّب الموديل التاني
+          continue;
+        }
+        const text = (d?.candidates?.[0]?.content?.parts || []).filter((x) => !x.thought).map((x) => x.text || '').join('');
+        const j = parseJSON(text);
+        if (!j) { last = new Error('رد مو مفهوم من ' + m); continue; }
+        return { j, via: `${p.name || p.slot}/${m}` };
+      } catch (e) { last = e; cool.set(ck, Date.now() + 15e3); }
+    }
+  }
+  throw last || new Error('Gemini ما ردّ');
+}
+
+// ===== التعرّف =====
+const DETECT = (hint, mode, cats, catText) => `إنت عين كاشير متجر أدوات رياضية (KO SPORT). صاحب المتجر صوّر منتج أو أكتر من منتجات متجرو${mode === 'sell' ? ' انباعو' : mode === 'in' ? ' وصلو جديد' : ' ليجردهن'}.
+${hint ? `كلامو مع الصورة: «${hint}»\n` : ''}المطلوب: لاقي كل منتج مختلف ظاهر بالصورة (قطع متطابقة من نفس المنتج = منتج واحد، وما تحسب الإيد ولا الخلفية ولا الرفوف ولا الأكياس الفاضية).
+لكل منتج رجّع:
+- box_2d: [ymin, xmin, ymax, xmax] بين 0 و1000
+- what: وصف قصير (النوع، اللون، الماركة، وأي كتابة أو رقم موديل مقروء عليه)
+- cats: اسم قسم أو قسمين من الأقسام تحت (حرفياً متل ما هن)
+- cands: أرقام أقرب 8 منتجات من القائمة تحت (الأقرب أول)
+- qty: إذا صاحب المتجر حكى كمية لهالمنتج بالذات (بالترتيب من اليمين، أو بالوصف متل اللون)، حطها رقم${mode === 'count' ? '، و«خالص/خالصة» = 0' : ''}، وإلا null
+رجّع JSON بس: {"items":[{"box_2d":[0,0,0,0],"what":"","cats":[""],"cands":[1],"qty":null}]}
+إذا ما في منتج واضح: {"items":[]}
+الأقسام: ${cats.join('، ')}
+المنتجات (رقم واسم، تحت قسمها):
+${catText}`;
+const MATCH = (what, names, nSheets, hasRefs) => `أول صورة: منتج صوّرو صاحب متجر KO SPORT هلق${what ? ` (${what})` : ''}.
+بعدها ${nSheets > 1 ? nSheets + ' لوحات' : 'لوحة'} فيها صور منتجات المتجر، وكل صورة عليها رقمها بالزاوية.${hasRefs ? '\nوآخر لوحة: صور حقيقية صوّرها صاحب المتجر قبل لنفس المنتجات (بنفس الأرقام)، وهي أقرب شي لشكل صورتو هلق.' : ''}
+شو رقم المنتج يلي هو نفسو؟ قارن الشكل واللون والماركة والكتابة والتفاصيل الصغيرة. رتّب أقرب 5 أرقام (الأقرب أول)، و sure = قديش متأكد إنو الأول صح (0-100).
+أسماء الأرقام:
+${names}
+رجّع JSON بس: {"rank":[0],"sure":0}`;
+
+function catalogText(Lst) {
+  const by = new Map();
+  Lst.forEach((p, k) => { const c = p.c || 'بدون قسم'; if (!by.has(c)) by.set(c, []); by.get(c).push(`${k + 1} ${p.n}`); });
+  return [...by].map(([c, a]) => `[${c}]\n${a.join('\n')}`).join('\n');
+}
+const validBox = (b) => Array.isArray(b) && b.length === 4 && b.every((v) => Number.isFinite(+v)) && +b[2] > +b[0] && +b[3] > +b[1] ? b.map((v) => Math.max(0, Math.min(1000, Math.round(+v)))) : null;
+async function crop(img, meta, box) {
+  const S = await sharp();
+  if (!box) return S(img).resize(768, 768, { fit: 'inside' }).jpeg({ quality: 85 }).toBuffer();
+  let [y0, x0, y1, x1] = box; const pw = (x1 - x0) * 0.07, ph = (y1 - y0) * 0.07;
+  x0 = Math.max(0, x0 - pw); x1 = Math.min(1000, x1 + pw); y0 = Math.max(0, y0 - ph); y1 = Math.min(1000, y1 + ph);
+  const W = meta.width, H = meta.height;
+  const left = Math.min(W - 16, Math.round(x0 / 1000 * W)), top = Math.min(H - 16, Math.round(y0 / 1000 * H));
+  const width = Math.max(16, Math.min(W - left, Math.round((x1 - x0) / 1000 * W))), height = Math.max(16, Math.min(H - top, Math.round((y1 - y0) / 1000 * H)));
+  return S(img).extract({ left, top, width, height }).resize(768, 768, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 86 }).toBuffer();
+}
+function pool(Lst, it) {
+  const out = [], add = (k) => { if (k >= 0 && k < Lst.length && Lst[k].i && !out.includes(k)) out.push(k); };
+  for (const c of it.cands) add(c - 1);
+  const w = arN(it.what).split(' ').filter((x) => x.length >= 3);
+  if (w.length) Lst.map((p, k) => [k, w.filter((x) => p._t.includes(x)).length]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 12).forEach(([k]) => add(k));
+  for (const c of it.cats) Lst.forEach((p, k) => { if (p.c === c) add(k); });
+  return out.slice(0, 96);
+}
+async function match(Lst, it, cropBuf) {
+  const P = pool(Lst, it);
+  const cells = (await Promise.all(P.map(async (k) => ({ k, buf: await thumb(Lst[k].i) })))).filter((c) => c.buf);
+  if (!cells.length) return { rank: it.cands.map((c) => c - 1).slice(0, 6), sure: 0 };
+  const sheets = [];
+  for (let a = 0; a < cells.length; a += PER) sheets.push(await sheet(cells.slice(a, a + PER).map((c) => ({ no: c.k + 1, buf: c.buf }))));
+  const rc = [];
+  for (const c of cells) { const f = (refs[Lst[c.k].id] || [])[0]; if (!f) continue; const b = await refCell(f); if (b) rc.push({ no: c.k + 1, buf: b }); if (rc.length >= PER) break; }
+  const nS = sheets.length; if (rc.length) sheets.push(await sheet(rc));
+  const names = cells.map((c) => `${c.k + 1}: ${Lst[c.k].n}`).join('\n');
+  const r = await gem([{ text: MATCH(it.what, names, nS, rc.length > 0) }, img64(cropBuf), ...sheets.map(img64)], { maxTokens: 300 });
+  const ok = new Set(cells.map((c) => c.k));
+  const rank = [...new Set((Array.isArray(r.j.rank) ? r.j.rank : []).map((n) => Number(n) - 1).filter((k) => ok.has(k)))];
+  for (const c of it.cands) if (ok.has(c - 1) && !rank.includes(c - 1)) rank.push(c - 1);
+  return { rank: rank.slice(0, 6), sure: Math.max(0, Math.min(100, Math.round(+r.j.sure || 0))), via: r.via };
+}
+// الكمية من كلام صاحب المتجر: «10، 5، 1» بالترتيب (من اليمين إلا إذا قال من اليسار)، أو رقم واحد لمنتج واحد
+const FILL = new Set(['من', 'اليمين', 'يمين', 'عاليمين', 'لليمين', 'اليسار', 'يسار', 'عاليسار', 'لليسار', 'الشمال', 'شمال', 'عالشمال', 'للشمال', 'بالترتيب', 'ترتيب', 'قطعه', 'قطع', 'قطعات', 'حبه', 'حبات', 'وحده', 'وحدات', 'كل', 'واحد', 'منو', 'منها', 'منن', 'هاد', 'هاي', 'هدول', 'بعدو', 'بعدها', 'والباقي', 'الباقي', 'انباع', 'بعت', 'بيع', 'وصل', 'جرد', 'عدد', 'العدد', 'كميه', 'الكميه', 'صوره', 'الصوره', 'جماعيه']);
+function assignQty(items, hint, mode) {
+  const h = arN(hint), nums = (h.match(/\d+/g) || []).map(Number);
+  const iL = h.search(/(يسار|شمال)/), iR = h.search(/يمين/), ltr = iL >= 0 && (iR < 0 || iL < iR);
+  const cx = (it) => (it.box ? (it.box[1] + it.box[3]) / 2 : 500);
+  items.sort((a, b) => (ltr ? cx(a) - cx(b) : cx(b) - cx(a)));
+  const zero = mode === 'count' && /خالص|خلص|صفر|ما في|مافي|نفد|نفذ/.test(h);
+  const plain = !h.replace(/\d+/g, ' ').split(' ').map((w) => w.replace(/^و(?=..)/, '')).filter((w) => w && !FILL.has(w) && w !== 'و').length;
+  if (items.length === 1) { if (nums.length === 1) items[0].qty = nums[0]; else if (!nums.length && zero) items[0].qty = 0; }
+  else if (nums.length === items.length && plain) items.forEach((it, k) => { it.qty = nums[k]; });
+  for (const it of items) if (it.qty != null) { const q = Math.round(+it.qty); it.qty = Number.isFinite(q) && q >= 0 && q <= 100000 ? q : null; }
+}
+const stat = { scans: 0, fails: 0, last: null, err: '' };
+export function cashStatus() {
+  const th = (() => { try { return fs.readdirSync(TH).length; } catch { return 0; } })();
+  return { list: L ? L.length : 0, listAt: LAt ? new Date(LAt).toISOString() : null, thumbs: th, refs: Object.keys(refs).length, keys: brains().length, cooled: [...cool].filter(([, t]) => t > Date.now()).length, waiting: OWN.size, ...stat };
+}
+async function scanCore(a) {
+  stat.scans++;
+  try { const r = await scanCore_(a); stat.last = { at: new Date().toISOString(), mode: a.mode, n: r.items.length, ms: r.ms, sure: r.items.map((x) => x.sure) }; return r; }
+  catch (e) { stat.fails++; stat.err = new Date().toISOString() + ' ' + String(e.message || e).slice(0, 160); throw e; }
+}
+async function scanCore_({ buf, mode, hint }) {
+  const t0 = Date.now();
+  const Lst = await cashList(); if (!Lst || !Lst.length) throw new Error('ما قدرت جيب منتجات الموقع');
+  const S = await sharp();
+  const img = await S(buf).rotate().resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 86 }).toBuffer();
+  const meta = await S(img).metadata();
+  const small = img.length > 700_000 ? await S(img).resize(1280, 1280, { fit: 'inside' }).jpeg({ quality: 80 }).toBuffer() : img;
+  const cats = [...new Set(Lst.map((p) => p.c).filter(Boolean))];
+  const r1 = await gem([{ text: DETECT(hint, mode, cats, catalogText(Lst)) }, img64(small)], { maxTokens: 2500 });
+  const items = (Array.isArray(r1.j.items) ? r1.j.items : []).slice(0, 8).map((x) => ({
+    box: validBox(x?.box_2d), what: clip(x?.what, 160),
+    cats: (Array.isArray(x?.cats) ? x.cats : [x?.cats]).map(String).filter((c) => cats.includes(c)).slice(0, 2),
+    cands: (Array.isArray(x?.cands) ? x.cands : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= Lst.length).slice(0, 10),
+    qty: x?.qty == null || x?.qty === '' ? null : +x.qty
+  }));
+  assignQty(items, hint, mode);
+  const crops = await Promise.all(items.map((it) => crop(img, meta, it.box)));
+  const res = await Promise.all(items.map((it, k) => match(Lst, it, crops[k]).catch((e) => { console.error('[cashier] match', e.message); return { rank: it.cands.map((c) => c - 1).slice(0, 6), sure: 0 }; })));
+  const scan = crypto.randomBytes(9).toString('base64url');
+  scans.set(scan, { at: Date.now(), crops });
+  const out = items.map((it, k) => ({ box: it.box, what: it.what, qty: it.qty, sure: res[k].sure, rank: res[k].rank.map((i) => Lst[i].id) }));
+  console.log(`[cashier] ${mode}: ${out.length} product(s) in ${Date.now() - t0}ms (${r1.via}${res[0]?.via ? ' + ' + res[0].via : ''}) — sure ${out.map((x) => x.sure).join('/')}`);
+  return { scan, items: out, ms: Date.now() - t0, img, meta };
+}
+// من الموقع (صفحة الكاشير): الصورة جاية موقّعة من الموقع (otp.js)
+export async function cashScan({ buf, mode, hint }) {
+  const r = await scanCore({ buf, mode, hint });
+  return { scan: r.scan, items: r.items, ms: r.ms };
+}
+
+// ===== طلبات موقّعة للموقع =====
+async function siteCall(p, kind, payload) {
+  for (const o of ORIGINS) {
+    try {
+      const ts = Date.now(), sig = botSignStr(`${kind}|${ts}|${payload}`);
+      const r = await fetch(o + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ts, sig, p: payload }), signal: AbortSignal.timeout(25_000) });
+      const j = await r.json().catch(() => null);
+      if (j && r.status < 500) return j;
+    } catch {}
+  }
+  return null;
+}
+
+// ===== الواتساب =====
+const MODE_RE = /^\s*(بيع|بعت|بعنا|انباع|انباعو|انباعت|مبيع|مبيعات|وصل|وصلني|وصلنا|وصلت|وارد|استلمت|استلام|جبنا|جبت|مخزون|جرد|جردة|الجرد)(?=[\s\d،,.:!؟?\-]|$)/u;
+const modeOf = (w) => (/^(جرد|جردة|الجرد)$/.test(w) ? 'count' : /^(وصل|وصلني|وصلنا|وصلت|وارد|استلمت|استلام|جبنا|جبت|مخزون)$/.test(w) ? 'in' : 'sell');
+const YES = /^(تم|تمام|تم التأكيد|اي|إي|ايه|إيه|أيوا|ايوا|اوكي|أوكي|ok|okay|اكيد|أكيد|أكد|اكد|أكّد|نعم|صح|✅|👍|👌)\s*[.!]*$/iu;
+const NO = /^(الغي|إلغي|الغيها|الغاء|إلغاء|لا|كنسل|cancel)\s*[.!]*$/iu;
+const UNDO = /^(تراجع|تراجع عنها|تراجع عن العملية|undo)\s*[.!]*$/iu;
+const LET = ['ب', 'ج', 'د'];
+const letIdx = (c) => LET.indexOf(String(c));
+const NAME = { sell: '🛒 بيع', in: '📦 وصل مخزون', count: '📋 جرد' };
+const OWN = new Map(), LAST = new Map(); // tenant:contact ← العملية يلي ناطرة «تم» | آخر عملية انسجّلت (للتراجع)
+setInterval(() => { const n = Date.now(); for (const [k, v] of OWN) if (n - v.at > 60 * 60_000) OWN.delete(k); for (const [k, v] of LAST) if (n - v.at > 60 * 60_000) LAST.delete(k); }, 5 * 60_000).unref?.();
+const isOwner = (tenant, contact) => { try { return productsOwner(tenant.id, contact.phone || String(contact.jid || '').split('@')[0]); } catch { return false; } };
+function isReply(t, pd) {
+  if (YES.test(t) || NO.test(t) || /^\d+$/.test(t)) return true;
+  if (/^(\d+\s*[=:×x*]\s*\d+|\d+\s*[بجد]|شيل\s*\d+|\d+\s*شيل)$/u.test(t)) return true;
+  if (pd.items.length === 1 && (/^[بجد]$/u.test(t) || (pd.mode === 'count' && /^(خالص|خالصة|خالصه|خلصت|صفر)$/.test(t)))) return true;
+  return false;
+}
+export function cashWants(tenant, contact, { text, mediaUrl }) {
+  if (Number(tenant?.id) !== KO_TENANT_ID || !isOwner(tenant, contact)) return false;
+  const t = digitsAr(String(text || '').trim()), key = tenant.id + ':' + contact.id;
+  if (mediaUrl && MODE_RE.test(t)) return true;
+  const pd = OWN.get(key); if (pd && !mediaUrl && isReply(t, pd)) return true;
+  const la = LAST.get(key); if (la && !mediaUrl && UNDO.test(t)) return true;
+  return false;
+}
+const stockTxt = (mode, q, qty) => {
+  if (mode === 'sell') return q == null ? 'المخزون مو محسوب' : `${q} ← ${qty == null ? '؟' : Math.max(0, q - qty)}`;
+  if (mode === 'in') return q == null ? `بيصير ${qty ?? '؟'}` : `${q} ← ${qty == null ? '؟' : q + qty}`;
+  return q == null ? 'كان مو محسوب' : `كان ${q}`;
+};
+function summary(pd, byId) {
+  const live = pd.items.filter((x) => !x.gone), one = pd.items.length === 1;
+  const nm = (id) => byId.get(id)?.n || 'منتج';
+  const alts = (it) => it.rank.filter((_, j) => j !== it.pick).slice(0, 3);
+  const out = [];
+  if (one) {
+    const it = pd.items[0], p = byId.get(it.rank[it.pick]);
+    out.push(pd.mode === 'count' ? `${NAME.count}: ${nm(p?.id)} = ${it.qty ?? '؟'}` : `${NAME[pd.mode]}: ${it.qty ?? '؟'} × ${nm(p?.id)}`);
+    out.push(`📦 ${stockTxt(pd.mode, p?.q ?? null, it.qty)}`);
+    if (it.sure < 60) out.push('⚠️ مو متأكد كتير، قارن بالصورة');
+    out.push(it.qty == null ? `✏️ ابعت ${pd.mode === 'count' ? 'العدد الحقيقي (أو «خالصة»)' : 'الكمية'} (رقم بس)` : '✅ رد «تم» للتأكيد');
+    const A = alts(it);
+    if (A.length) out.push('', 'مو هاد؟ رد بالحرف:', ...A.map((id, j) => `${LET[j]}) ${nm(id)}`));
+    out.push('', it.qty != null ? '✏️ لتغيير الكمية ابعت الرقم بس · «الغي» للإلغاء' : '«الغي» للإلغاء');
+  } else {
+    out.push(`${NAME[pd.mode]} — ${live.length} منتجات (${pd.ltr ? 'من اليسار' : 'من اليمين'}، متل الأرقام عالصورة):`);
+    for (const it of pd.items) {
+      const n = it.k + 1;
+      if (it.gone) { out.push(`${n}) ~انشال~`); continue; }
+      const p = byId.get(it.rank[it.pick]);
+      out.push(`${n}) ${nm(p?.id)} ${pd.mode === 'count' ? '= ' + (it.qty ?? '؟') : '× ' + (it.qty ?? '؟')} (${stockTxt(pd.mode, p?.q ?? null, it.qty)})${it.sure < 60 ? ' ⚠️' : ''}`);
+      const A = alts(it); if (A.length) out.push(`    بدائل: ${A.map((id, j) => `${n}${LET[j]}) ${nm(id)}`).join(' · ')}`);
+    }
+    const miss = live.filter((x) => x.qty == null);
+    if (miss.length) out.push(`⚠️ ناقص الكمية لـ ${miss.map((x) => x.k + 1).join('، ')}: ابعت «${miss[0].k + 1}=العدد»`);
+    out.push('', '✅ «تم» للتأكيد · ✏️ «2=7» للكمية · «1ب» للبديل · «شيل 2» · «الغي»');
+  }
+  return out.join('\n');
+}
+async function annotate(img, meta, items) { // الصورة الجماعية مع رقم كل منتج
+  const S = await sharp(), W = meta.width, H = meta.height, lw = Math.max(3, Math.round(Math.min(W, H) / 220));
+  let svg = '';
+  for (const it of items) {
+    if (!it.box) continue;
+    const [y0, x0, y1, x1] = it.box.map((v, j) => (v / 1000) * (j % 2 ? W : H));
+    svg += `<rect x="${x0.toFixed(0)}" y="${y0.toFixed(0)}" width="${(x1 - x0).toFixed(0)}" height="${(y1 - y0).toFixed(0)}" rx="${lw * 3}" fill="none" stroke="#f2c230" stroke-width="${lw}"/>`;
+    const hh = Math.max(28, Math.round(Math.min(W, H) / 14)), d = digitsSvg(String(it.k + 1), x0 + lw * 3, y0 + lw * 3, hh, '#111111');
+    svg += `<rect x="${(x0 + lw).toFixed(0)}" y="${(y0 + lw).toFixed(0)}" width="${(d.width + lw * 4).toFixed(0)}" height="${(hh + lw * 4).toFixed(0)}" rx="${lw * 2}" fill="#f2c230"/>${d.svg}`;
+  }
+  const out = await S(img).composite([{ input: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${svg}</svg>`), left: 0, top: 0 }]).jpeg({ quality: 82 }).toBuffer();
+  const name = `cash-${crypto.randomBytes(6).toString('hex')}.jpg`;
+  fs.writeFileSync(path.join(DATA_DIR, 'uploads', name), out);
+  return '/uploads/' + name;
+}
+async function productPic(p) {
+  if (!p?.i) return null;
+  try { const { koImage } = await import('./ko-catalog.js'); const u = /^\/img\//.test(p.i) ? `${IMG_HOST}/imgs/640q80/${p.i.slice(5)}` : imgUrl(p.i); return await koImage(u); } catch { return null; }
+}
+// say(text, image) ← بيبعت لصاحب المتجر
+export async function cashHandle(tenant, contact, { text, mediaUrl }, say, typing) {
+  const key = tenant.id + ':' + contact.id, t = digitsAr(String(text || '').trim());
+  try {
+    const mm = mediaUrl && t.match(MODE_RE);
+    if (mm) {
+      const mode = modeOf(mm[1]), hint = t.slice(mm[0].length).replace(/^[\s:،,.\-]+/, '').slice(0, 200);
+      let buf; try { buf = fs.readFileSync(path.join(DATA_DIR, 'uploads', path.basename(mediaUrl))); } catch { return say('✗ ما وصلتني الصورة منيح، ابعتها كمان مرة.'); }
+      typing?.();
+      const r = await scanCore({ buf, mode, hint });
+      const Lst = await cashList(), byId = new Map((Lst || []).map((p) => [p.id, p]));
+      const items = r.items.map((x, k) => ({ k, ci: k, rank: x.rank.filter((id) => byId.has(id)), pick: 0, qty: x.qty ?? (mode === 'sell' && r.items.length === 1 ? 1 : null), sure: x.sure, box: x.box })).filter((x) => x.rank.length);
+      if (!items.length) { OWN.delete(key); return say('🤔 ما قدرت لاقي منتج من منتجات الموقع بالصورة. صوّرو من قريب وبضو منيح وابعت كمان مرة، أو استعمل صفحة «الكاشير» بالموقع ودوّر بالاسم.'); }
+      items.forEach((x, k) => { x.k = k; });
+      const iL = arN(hint).search(/(يسار|شمال)/), iR = arN(hint).search(/يمين/);
+      const pd = { mode, at: Date.now(), scan: r.scan, items, ltr: iL >= 0 && (iR < 0 || iL < iR) };
+      OWN.set(key, pd);
+      const msg = summary(pd, byId);
+      if (items.length > 1) return say(msg, await annotate(r.img, r.meta, items).catch(() => null));
+      return say(msg, await productPic(byId.get(items[0].rank[0])));
+    }
+    const la = LAST.get(key);
+    if (UNDO.test(t) && la) {
+      const r = await siteCall('/api/cashier/bot-undo', 'cashundo', JSON.stringify({ op: la.op }));
+      if (!r || r.error) return say('✗ ' + (r?.error || 'ما قدرت وصل للموقع، جرّب «تراجع» كمان شوي'));
+      LAST.delete(key); cashList(true);
+      return say(`↩️ رجّعت العملية: المخزون رجع متل ما كان${r.flips?.length ? `\n${r.flips.map((f) => `${f.s ? '🟢 رجع «متوفر»' : '🔴 رجع «خالص»'}: ${f.name}`).join('\n')}` : ''}`);
+    }
+    const pd = OWN.get(key); if (!pd) return;
+    const Lst = await cashList(), byId = new Map((Lst || []).map((p) => [p.id, p]));
+    if (NO.test(t)) { OWN.delete(key); return say('تمام، لغيت. ما انسجّل شي.'); }
+    if (YES.test(t)) {
+      const live = pd.items.filter((x) => !x.gone);
+      if (!live.length) { OWN.delete(key); return say('ما ضل ولا منتج، لغيت.'); }
+      const miss = live.filter((x) => x.qty == null || (pd.mode !== 'count' && !(x.qty > 0)));
+      if (miss.length) return say(pd.items.length === 1 ? '✏️ ابعت الكمية (رقم) قبل «تم».' : `✏️ ناقص الكمية لـ ${miss.map((x) => x.k + 1).join('، ')}: ابعت «${miss[0].k + 1}=العدد».`);
+      const op = pd.op || (pd.op = crypto.randomBytes(10).toString('base64url'));
+      const r = await siteCall('/api/cashier/bot-apply', 'cashapply', JSON.stringify({ op, mode: pd.mode, items: live.map((x) => ({ id: x.rank[x.pick], qty: x.qty })) }));
+      if (!r || r.error) return say('✗ ' + (r?.error || 'ما قدرت وصل للموقع. ابعت «تم» كمان مرة بعد شوي (ما رح تنحسب مرتين).'));
+      OWN.delete(key); LAST.set(key, { op: r.op, at: Date.now() });
+      cashLearn(pd.scan, live.map((x) => ({ k: x.ci, id: x.rank[x.pick] }))).catch(() => {});
+      cashList(true);
+      const lines = (r.items || []).map((x) => `• ${x.name}: ${x.a == null ? `${x.q} (المخزون مو محسوب، اعمل «جرد» لهالمنتج ليصير محسوب)` : pd.mode === 'count' ? `${x.b == null ? 'صار' : x.b + ' ←'} ${x.a}` : `${x.b == null ? 0 : x.b} ← ${x.a}`}${x.over ? ' ⚠️ بعت أكتر من المسجّل' : ''}`);
+      const fl = (r.flips || []).map((f) => `${f.s ? '🟢 رجع «متوفر» بالموقع' : '🔴 صار «خالص» بالموقع'}: ${f.name}`);
+      return say([`✅ انسجّل ${{ sell: 'البيع', in: 'المخزون الجديد', count: 'الجرد' }[pd.mode]}:`, ...lines, ...fl, '', '↩️ غلط؟ ابعت «تراجع» خلال ساعة'].join('\n'));
+    }
+    // تصحيح
+    const one = pd.items.length === 1, it0 = pd.items[0];
+    let m;
+    if (one && /^\d+$/.test(t)) it0.qty = Math.min(100000, +t);
+    else if (one && pd.mode === 'count' && /^(خالص|خالصة|خالصه|خلصت|صفر)$/.test(t)) it0.qty = 0;
+    else if (one && /^[بجد]$/u.test(t)) { const A = it0.rank.map((_, j) => j).filter((j) => j !== it0.pick); const j = A[letIdx(t)]; if (j == null) return say('الحرف مو بالقائمة.'); it0.pick = j; it0.sure = 100; }
+    else if ((m = t.match(/^(\d+)\s*[=:×x*]\s*(\d+)$/))) { const it = pd.items[+m[1] - 1]; if (!it || it.gone) return say('رقم المنتج مو بالقائمة.'); it.qty = Math.min(100000, +m[2]); }
+    else if ((m = t.match(/^(\d+)\s*([بجد])$/u))) { const it = pd.items[+m[1] - 1]; if (!it || it.gone) return say('رقم المنتج مو بالقائمة.'); const A = it.rank.map((_, j) => j).filter((j) => j !== it.pick); const j = A[letIdx(m[2])]; if (j == null) return say('الحرف مو بالقائمة.'); it.pick = j; it.sure = 100; }
+    else if ((m = t.match(/^(?:شيل\s*(\d+)|(\d+)\s*شيل)$/))) { const it = pd.items[+(m[1] || m[2]) - 1]; if (!it) return say('رقم المنتج مو بالقائمة.'); it.gone = true; }
+    else if (/^\d+$/.test(t)) return say(`عندك ${pd.items.length} منتجات: ابعت «رقم المنتج=الكمية»، متل «1=${t}».`);
+    else return;
+    pd.at = Date.now();
+    return say(summary(pd, byId));
+  } catch (e) {
+    console.error('[cashier]', e.message);
+    return say('✗ ما قدرت كمّل: ' + e.message.slice(0, 160));
+  }
+}
