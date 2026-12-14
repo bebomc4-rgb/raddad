@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DATA_DIR } from './config.js';
-import { resolveAI, parseJSON } from './ai.js';
+import { resolveAI, parseJSON, gemWhy, gemMark, gemBlocked } from './ai.js';
 import { getTenant } from './tenants.js';
 import { KO_STORE, KO_TENANT_ID } from './ko-catalog.js';
 import { botSignStr } from './otp.js';
@@ -380,7 +380,7 @@ async function gem(parts, { maxTokens = 2048 } = {}) {
     let bad = 0;
     for (const p of order) {
       const m = model || p.model || 'gemini-flash-lite-latest', ck = p.slot + '|' + m;
-      if ((cool.get(ck) || 0) > Date.now()) continue;
+      if ((cool.get(ck) || 0) > Date.now() || gemBlocked(p.slot)) continue;
       if (Date.now() > until) break;
       const url = `${(p.base_url || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, '')}/models/${encodeURIComponent(m)}:generateContent`;
       const body = (think) => JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0.1, maxOutputTokens: maxTokens, responseMimeType: 'application/json', ...(think ? { thinkingConfig: { thinkingBudget: 0 } } : {}) } });
@@ -396,9 +396,11 @@ async function gem(parts, { maxTokens = 2048 } = {}) {
         if (res.status === 400) res = await call(false);
         const d = res.d || {};
         if (!res.ok) {
-          const msg = String(d?.error?.message || ''), det = msg + ' ' + JSON.stringify(d?.error?.details || '');
-          noteErr(p, m, res.status, msg + ' ' + (det.match(/"quotaId":"[^"]+"|limit: \d+|"retryDelay":"[^"]+"/g) || []).join(' '));
-          cool.set(ck, Date.now() + (res.status === 429 ? (/per ?day|PerDay|daily|limit: 0\b/i.test(det) ? 3 * 3600e3 : /region/i.test(det) ? 6 * 3600e3 : 60e3) : res.status === 404 ? 6 * 3600e3 : res.status === 401 || res.status === 403 ? 3600e3 : 15e3));
+          const msg = String(d?.error?.message || ''), det = msg + ' ' + JSON.stringify(d?.error?.details || ''), w = gemWhy(res.status, d?.error);
+          noteErr(p, m, res.status, `[${w.kind}] ` + msg + ' ' + (det.match(/"quotaId":"[^"]+"|limit: \d+|"retryDelay":"[^"]+"/g) || []).join(' '));
+          // (14/12/2026) نفس تصنيف الردود: الراحة قد ما بدها غوغل بالضبط، والمشروع المسكّر بيتسكّر للكل وبيجي تنبيه
+          cool.set(ck, Date.now() + (w.kind === 'other' && res.status !== 404 ? 15e3 : w.rest));
+          gemMark(p, w);
           if (res.status === 429) await new Promise((r) => setTimeout(r, 700)); // ما منضرب كل المفاتيح بنفس الثانية
           last = new Error(`${m} ${res.status} ${msg.slice(0, 100)}`);
           if (res.status === 400 && ++bad >= 2) break; // طلبنا نفسو مو مقبول لهالموديل: منجرّب الموديل التاني

@@ -24,6 +24,28 @@ export class AIError extends Error {
   constructor(msg, status) { super(msg); this.status = status; }
 }
 
+// (14/12/2026) سبب رفض غوغل الحقيقي من تفاصيل الغلط (QuotaFailure / RetryInfo / ErrorInfo)، مشان كل مفتاح يرتاح قد ما لازم بس:
+// minute = حصة الدقيقة (ثواني) · day = حصة اليوم (لنص الليل بتوقيت كاليفورنيا) · blocked/model0 = الحصة صفر (مسكّر) · dead = المفتاح انمسح · place = مكان السيرفر
+// التنبيه عالواتس بس لـ blocked/dead/model0 (مو لكل ضغط عابر)
+export function nextReset(now = Date.now()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(now)).map(x => [x.type, x.value]));
+  return now + ((24 - +p.hour) * 3600 - +p.minute * 60 - +p.second) * 1000 + 60_000;
+}
+const resetHour = (t) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Damascus', hour: 'numeric', hourCycle: 'h23' }).format(new Date(t));
+export function gemWhy(status, err) {
+  const det = String(err?.message || '') + ' ' + JSON.stringify(err?.details || '');
+  if (/location is not supported|User location|FAILED_PRECONDITION/i.test(det)) return { kind: 'place', rest: 15 * 60_000, why: 'غوغل رافض من مكان السيرفر' };
+  if (status === 401 || /API_KEY_INVALID|API key not valid|API key expired|API_KEY_SERVICE_BLOCKED/i.test(det)) return { kind: 'dead', rest: 12 * 3600_000, why: 'المفتاح انمسح أو غلط' };
+  if (status === 403) return { kind: 'dead', rest: 12 * 3600_000, why: /SUSPEND|denied access/i.test(det) ? 'غوغل موقّف هالمشروع' : 'المفتاح ما إلو صلاحية' };
+  if (status !== 429) return { kind: 'other', rest: (status === 404 ? 360 : 3) * 60_000, why: '' };
+  if (/limit: 0\b|"quotaValue":"0"|"quota_limit_value":"0"/.test(det)) return /model: |"model":/i.test(det) && !/region/i.test(det)
+    ? { kind: 'model0', rest: 6 * 3600_000, why: 'هالموديل صارت حصتو صفر عهالمشروع' }
+    : { kind: 'blocked', rest: 6 * 3600_000, why: 'غوغل مسكّر هالمشروع (حصتو صارت صفر)' };
+  if (/PerDay|per ?day|daily/i.test(det)) { const t = nextReset(); return { kind: 'day', rest: Math.max(10 * 60_000, t - Date.now()), why: `خلصت حصة اليوم، بترجع الساعة ${resetHour(t)} الصبح` }; }
+  const ra = det.match(/"retryDelay":"([\d.]+)s"|retry in ([\d.]+)\s*s/i), sec = ra ? +(ra[1] || ra[2]) : 60;
+  return { kind: 'minute', rest: Math.min(5 * 60_000, Math.max(20_000, sec * 1000 + 2000)), why: 'ضغط بهالدقيقة، بيرجع لحالو' };
+}
+
 // إعدادات الذكاء الاصطناعي الفعلية لمشترك معيّن (مفتاحه، أو مفتاح المنصة)
 // كل العقول (الموديلات) بقائمة وحدة. كل عقل إله مستوى: smart (ذكي/كبير) أو fast (سريع/محلي)
 export function getBrains() {
@@ -76,9 +98,18 @@ export function resolveAI(tenant, { prefer = 'smart' } = {}) {
   out = [...gf.slice(st), ...gf.slice(0, st), ...out.filter(b => !isFreeGemini(b)), ...out.filter(isFreeGemini).filter(b => gemUsed(b.slot) >= GEM_DAY)];
   // العقول يلي خلصت حصتها منأجّلها لآخر القائمة لمدة شوي بدل ما نستنّاها كل مرة
   const now = Date.now();
-  return [...out.filter(b => !(cooldown.get(b.slot) > now)), ...out.filter(b => cooldown.get(b.slot) > now)];
+  const rest = b => cooldown.get(b.slot) > now, shut = b => gemBlocked(b.slot);
+  return [...out.filter(b => !rest(b) && !shut(b)), ...out.filter(b => rest(b) && !shut(b)), ...out.filter(shut)];
 }
 const cooldown = new Map();
+// مشروع مسكّر أو مفتاح ميت: مشترك بين الردود والكاشير، وما منرجع نضربو لحد ما يخلص وقت راحتو
+const projBlock = new Map(), strikes = new Map();
+export const gemBlocked = (slot) => (projBlock.get(slot) || 0) > Date.now();
+export function gemMark(p, w, e) {
+  if (!w || (w.kind !== 'blocked' && w.kind !== 'dead')) return;
+  if (p.slot) { projBlock.set(p.slot, Date.now() + w.rest); cooldown.set(p.slot, Date.now() + w.rest); }
+  keyDown(p, e || { message: w.why, why: w });
+}
 const GEM_DAY = 200; let gemRR = 0; const gemCount = new Map(); // مفتاح ← [يوم، عدد]
 const gemUsed = (k) => { const d = new Date().toISOString().slice(0, 10), v = gemCount.get(k); return v && v[0] === d ? v[1] : 0; };
 const gemHit = (k) => { const d = new Date().toISOString().slice(0, 10), v = gemCount.get(k); gemCount.set(k, [d, v && v[0] === d ? v[1] + 1 : 1]); };
@@ -94,7 +125,7 @@ export function keyDown(p, e) {
     const k = p.slot || p.name || 'gemini', now = Date.now();
     if (now - (downAt.get(k) || 0) < 12 * 3600_000) return;
     downAt.set(k, now);
-    const m = String(e?.message || e || ''), why = /region/i.test(m) ? 'غوغل رافض من مكان السيرفر (region)' : /حصة|quota|429/i.test(m) ? 'خلصت الحصة أو في ضغط' : /401|403|غلط|صلاحية/.test(m) ? 'المفتاح غلط أو انحظر' : m.slice(0, 80);
+    const m = String(e?.message || e || ''), why = e?.why?.why || (/region/i.test(m) ? 'غوغل رافض من مكان السيرفر (region)' : /حصة|quota|429/i.test(m) ? 'خلصت الحصة أو في ضغط' : /401|403|غلط|صلاحية/.test(m) ? 'المفتاح غلط أو انحظر' : m.slice(0, 80));
     downQ.push(`• ${p.name || 'Gemini'}: ${why}`);
     clearTimeout(downT);
     downT = setTimeout(async () => {
@@ -122,12 +153,19 @@ async function chatRaw(providers, { system, messages, json = true, temperature =
       if (p.kind === 'mock') r = mockReply(messages);
       else if (p.kind === 'gemini') r = await gemini(p, { system, messages, json, temperature, maxTokens });
       else r = await openaiCompat(p, { system, messages, json, temperature, maxTokens });
+      if (p.slot) strikes.delete(p.slot);
       return { ...r, via: p.name || p.slot || 'own' };
     } catch (e) {
-      lastErr = e; console.error(`[ai] ${p.name || p.provider} failed: ${e.message}`);
-      if (p.kind === 'gemini') keyDown(p, e);
-      if (p.kind === 'gemini' && /location|not supported|FAILED_PRECONDITION|fetch failed|ENOTFOUND|ECONN|ETIMEDOUT|timeout|aborted|\b403\b/i.test(e.message + ' ' + (e.status || ''))) { geminiBlockedUntil = Date.now() + 15 * 60_000; console.error('[ai] Gemini مو واصل من هون — منستعمل Cloudflare/غيرو لربع ساعة'); if (providers.some(x => x.kind !== 'gemini' && x.kind !== 'mock')) { const rest = providers.filter(x => x.kind !== 'gemini'); return chatRaw(rest, { system, messages, json, temperature, maxTokens }); } }
-      if (p.slot) cooldown.set(p.slot, Date.now() + (/region/i.test(e.message) ? 360 : /حصة|quota|429|rate|limit|رصيد|balance|402/i.test(e.message + ' ' + (e.status || '')) ? 30 : 3) * 60_000); // «region» = غوغل مسكّرو: ما منضربو كل رسالة
+      lastErr = e; const w = e.why;
+      console.error(`[ai] ${p.name || p.provider} failed${w ? ' [' + w.kind + ']' : ''}: ${e.message}`);
+      if (p.kind === 'gemini') {
+        // ضغط الدقيقة 4 مرات ورا بعض بلا ولا نجاح = المشروع مسكّر فعلياً
+        if (w?.kind === 'minute' && p.slot) { const s = (strikes.get(p.slot) || 0) + 1; strikes.set(p.slot, s); if (s >= 4) { Object.assign(w, { kind: 'blocked', rest: 6 * 3600_000, why: 'غوغل رافضو 4 مرات ورا بعض' }); strikes.delete(p.slot); } }
+        if (w?.kind === 'model0') keyDown(p, e); else gemMark(p, w, e);
+      }
+      // ما في وصول لغوغل أبداً (مكان السيرفر أو الشبكة)، مو مفتاح واحد مرفوض (403 لمفتاح وحدو ما بيسكّر الباقيين)
+      if (p.kind === 'gemini' && (w?.kind === 'place' || (!e.status && /fetch failed|ENOTFOUND|ECONN|ETIMEDOUT|timeout|aborted/i.test(e.message)))) { geminiBlockedUntil = Date.now() + 15 * 60_000; console.error('[ai] Gemini مو واصل من هون — منستعمل Cloudflare/غيرو لربع ساعة'); if (providers.some(x => x.kind !== 'gemini' && x.kind !== 'mock')) { const rest = providers.filter(x => x.kind !== 'gemini'); return chatRaw(rest, { system, messages, json, temperature, maxTokens }); } }
+      if (p.slot) cooldown.set(p.slot, Date.now() + (w ? w.rest : (/حصة|quota|429|rate|limit|رصيد|balance|402/i.test(e.message + ' ' + (e.status || '')) ? 30 : 3) * 60_000)); // Gemini: الراحة حسب سبب غوغل الحقيقي
     }
   }
   throw lastErr;
@@ -187,7 +225,7 @@ async function gemini(p, { system, messages, json, temperature, maxTokens }) {
   } else res = await call(p.model);
   const data = await res.json().catch(() => ({}));
   if (p.slot) gemHit(p.slot);
-  if (!res.ok) throw new AIError(errMsg(res.status, data?.error?.message) + (res.status === 429 && /region/i.test(data?.error?.message || '') ? ' [region]' : ''), res.status);
+  if (!res.ok) { const w = gemWhy(res.status, data?.error), e = new AIError(w.why || errMsg(res.status, data?.error?.message), res.status); e.why = w; throw e; }
   const text = data?.candidates?.[0]?.content?.parts?.map(x => x.text || '').join('');
   if (!text) throw new AIError('رد فاضي من Gemini (ممكن انحجب بسبب فلتر الأمان)', 502);
   return { text, usage: data.usageMetadata || null };

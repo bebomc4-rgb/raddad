@@ -1267,7 +1267,7 @@ async function viewBrains() {
       const out = [];
       for (const b of fresh.filter(x => added.some(a => a.name === x.name))) {
         try { await api('/api/ai/brains/test', { method: 'POST', body: { id: b.id } }); out.push('✅ ' + b.name + ': شغّال'); }
-        catch (err) { b.enabled = false; out.push('❌ ' + b.name + ': ' + String(err.message || err).slice(0, 80) + ' (انطفى)'); }
+        catch (err) { const msg = String(err.message || err); if (/حصة اليوم|ضغط بهالدقيقة/.test(msg)) out.push('⏳ ' + b.name + ': ' + msg.slice(0, 80) + ' (المفتاح سليم، ضل شغّال)'); else { b.enabled = false; out.push('❌ ' + b.name + ': ' + msg.slice(0, 80) + ' (انطفى)'); } }
       }
       await api('/api/ai/brains', { method: 'PUT', body: { routing: $('#route').checked, brains: list } });
       toast('خلص: ' + out.filter(x => x.startsWith('✅')).length + ' من ' + out.length + ' شغّال');
