@@ -85,7 +85,7 @@ export function botSignDone(t, phone) {
 // الحارس: كم رمز انفتح من أكتر من 50 ثانية (لحد 10 دقايق) ولسا ما وصلت رسالتو، وما وصل ولا رسالة للبوت من بعد ما انفتح
 export function koWaiting(lastMsgAt) {
   const n = Date.now(); let c = 0;
-  for (const v of open.values()) if (!v.phone && !v.hidden && n - v.at > 50_000 && n - v.at < 600_000 && lastMsgAt < v.at) c++;
+  for (const v of open.values()) if (!v.phone && !v.hidden && n - v.at > 20_000 && n - v.at < 600_000 && lastMsgAt < v.at) c++; // (14/12/2026) 50 ← 20 ثانية
   return c;
 }
 
@@ -182,6 +182,7 @@ async function koOpen_(body) {
   seen.set(nonce, Date.now());
   need(open.size < 20000, 429, 'كتير');
   if (!open.has(t)) open.set(t, { at: Date.now(), phone: early.get(t)?.phone || '', hidden: !!early.get(t)?.hidden });
+  import('./whatsapp/baileys.js').then((B) => B.koPoke && B.koPoke()).catch(() => {}); // (14/12/2026) «أنا نشِط» لواتساب فوراً: رسالة الزبون بتوصل بلحظتها
   early.delete(t);
   return { ok: true };
 }

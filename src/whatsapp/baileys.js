@@ -13,6 +13,34 @@ import * as M from './mirror.js';
 import './baileys-patch.js'; // (1/12/2026) لازم يشتغل قبل ما تنحمّل Baileys: offline="0" = رسالة حية
 
 const sessions = new Map(); // tenantId -> state
+// (14/12/2026) صاحب المتجر: «التأكيد كان بلمح البصر وصار يتأخر — حلّها من العمق وللأبد»: السبب كان هون.
+// كل إعادة اتصال (start) بتعمل جلسة جديدة، والمؤقتات (أسماء مخفية كل 15 د، حفظ الكل كل 10 د، فحص كل 30 ث) كانت تنعمل
+// على الجلسة الجديدة وما حدا يوقّف القديمة ← بعد ساعات بيتكدّسو بالمئات، والمعالج بيعلق، واتساب بيقطع (408)، ورسائل التأكيد بتستنّى.
+// هلق المؤقتات محفوظة لكل مشترك برّا الجلسة: أي اتصال جديد بيوقّف القديمة أول شي، وكل مؤقت بيوقّف حالو إذا جلستو ما عادت الحالية.
+const connTimers = new Map(); // tenantId -> [interval ids]
+function clearConnTimers(tenantId) { for (const t of connTimers.get(tenantId) || []) clearInterval(t); connTimers.delete(tenantId); }
+function connEvery(tenantId, s, ms, fn) {
+  const t = setInterval(() => { if (sessions.get(tenantId) !== s || s.stopped) { clearInterval(t); return; } try { fn(); } catch (e) { console.error('[wa] timer', e.message); } }, ms);
+  t.unref?.(); const a = connTimers.get(tenantId) || []; a.push(t); connTimers.set(tenantId, a); return t;
+}
+const lastPullAt = new Map(); // آخر سحب كامل لجهات الاتصال لكل مشترك (بيضل بعد إعادة الاتصال: ما منعيد السحب الثقيل مع كل اتصال)
+const yieldNow = () => new Promise((r) => setImmediate(r));
+// كاشف التعليق: إذا الحلقة الرئيسية وقفت أكتر من ثانية ونص منسجّل قديش ومين كان شغّال ([lag] بالسجل وبـ /api/diag)
+globalThis.__waHeavy = '';
+{ let lagLast = Date.now(); setInterval(() => { const now = Date.now(), d = now - lagLast - 500; lagLast = now; if (d > 1500) console.log(`[lag] event loop stalled ${(d / 1000).toFixed(1)}s${globalThis.__waHeavy ? ' during ' + globalThis.__waHeavy : ''}`); }, 500).unref(); }
+async function heavy(label, fn) {
+  const prev = globalThis.__waHeavy; globalThis.__waHeavy = label; const t0 = Date.now();
+  try { return await fn(); } finally { globalThis.__waHeavy = prev; const d = Date.now() - t0; if (d > 5000) console.log(`[heavy] ${label} took ${(d / 1000).toFixed(1)}s`); }
+}
+// «وضع نشِط» بواتساب: بعد الدخول، الجهاز لازم يقول لواتساب «أنا نشِط» لحتى يبعتلو الرسائل الجديدة فوراً.
+// Baileys بيبعتها مرة وحدة، وإذا فشلت (رفع المفاتيح علق) الجهاز بيضل «أطرش» لحد ما ينقطع. منبعتها كمان مرة نحنا
+async function waActive(tenantId, why) {
+  const s = sessions.get(tenantId); if (!s?.sock || s.status !== 'open' || typeof s.sock.query !== 'function') return false;
+  try { await s.sock.query({ tag: 'iq', attrs: { to: '@s.whatsapp.net', xmlns: 'passive', type: 'set' }, content: [{ tag: 'active', attrs: {} }] }); if (why !== 'ko') console.log(`[wa] tenant ${tenantId}: active mode ok (${why})`); return true; }
+  catch (e) { console.log(`[wa] tenant ${tenantId}: active mode failed (${why}): ${e.message}`); return false; }
+}
+// الموقع فتح رمز تأكيد (KO-XXXXXX): منتأكد فوراً إنو البوت «نشِط» ورح توصلو رسالة الزبون بلحظتها
+export function koPoke() { waActive(KO_TENANT, 'ko').catch(() => {}); }
 let B = null;               // مكتبة Baileys (بتنحمّل وقت الحاجة)
 
 async function lib() {
@@ -81,6 +109,7 @@ function setState(tenantId, patch) {
 export async function start(tenantId, { pairPhone = null } = {}) {
   const { makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, fetchLatestWaWebVersion, Browsers } = await lib();
   const prev = sessions.get(tenantId);
+  clearConnTimers(tenantId); // مؤقتات الجلسة القديمة بتوقف هون (قبل كانت تضل شغّالة للأبد وتتكدّس)
   if (prev?.sock) { try { prev.stopped = true; prev.sock.end(undefined); } catch {} }
 
   const s = { status: 'connecting', qr: null, code: null, phone: null, error: null, retries: prev?.retries || 0, stopped: false, pairPhone, everOpen: false, qrCount: 0 };
@@ -201,11 +230,15 @@ export async function start(tenantId, { pairPhone = null } = {}) {
       s.lastMsgAt = Date.now(); s.openAt = Date.now();
       sock.ws.on('frame', (fr) => { if (fr && fr.tag === 'message') s.lastMsgAt = Date.now(); });
       setTimeout(() => sock.groupFetchAllParticipating().then(g => M.setGroups(tenantId, g)).catch(() => {}), 30000); // أسماء الكروبات
-      clearInterval(s.lidTimer); s.lidTimer = setInterval(() => resolveLids(tenantId).catch(() => {}), 15 * 60_000);
+      clearConnTimers(tenantId);
+      connEvery(tenantId, s, 15 * 60_000, () => { resolveLids(tenantId).catch(() => {}); });
       // كل 10 دقايق: أي رقم بقاعدة الزباين ما انحفظ بجهات الاتصال بيرجع ينضاف للطابور
-      clearInterval(s.saveTimer); s.saveTimer = setInterval(() => queueAllKnown(tenantId), 10 * 60_000);
-      s.openAt = Date.now(); s.lastPull = 0; s.stateDirty = false; // عامل جهات الاتصال بيسحب كل جهات الاتصال من الواتس بعد 25 ثانية، وبعدين بيحفظ
-      clearInterval(s.auditTimer); s.auditTimer = setInterval(() => { auditContacts(tenantId).catch(e => console.error('[wa] audit', e.message)); resaveFromFile(tenantId); }, 30_000); // ملفات الطلب بتتفحص كل 30 ثانية
+      connEvery(tenantId, s, 10 * 60_000, () => queueAllKnown(tenantId));
+      s.openAt = Date.now(); s.lastPull = lastPullAt.get(tenantId) || 0; s.stateDirty = false; // عامل جهات الاتصال بيسحب كل جهات الاتصال من الواتس بعد 25 ثانية، وبعدين بيحفظ
+      connEvery(tenantId, s, 30_000, () => { auditContacts(tenantId).catch(e => console.error('[wa] audit', e.message)); resaveFromFile(tenantId); }); // ملفات الطلب بتتفحص كل 30 ثانية
+      // «أنا نشِط» كمان مرة بعد الاتصال (ثانيتين) وبعد ما يخلص التراكم (15 ثانية): بلا هالشي الجهاز ممكن يضل أطرش
+      setTimeout(() => { if (sessions.get(tenantId) === s) waActive(tenantId, 'open'); }, 2000);
+      setTimeout(() => { if (sessions.get(tenantId) === s) waActive(tenantId, 'after backlog'); }, 15000);
       setTimeout(() => queueAllKnown(tenantId), 90000); // بعد ما يخلص مزامنة الواتس، منحفظ كل الأرقام يلي راسلت قبل
       if (Number(tenantId) === KO_TENANT) setTimeout(() => { try { learnCards(tenantId, M.myTexts(tenantId, selfJids(sock))); } catch (e) { console.error('[wa] cards', e.message); } }, 100000);
       { const tt = getTenant(tenantId); if (tt?.bot_enabled) trialStatus(tt); } // بيسجّل الرقم للتجربة بس إذا المجيب شغّال (يلي بدو حفظ الأرقام بس ما بتنحرق تجربتو)
@@ -580,9 +613,11 @@ let wdLast = 0;
 setInterval(async () => {
   try {
     const s = sessions.get(KO_TENANT); if (!s?.sock || s.status !== 'open' || !s.lastMsgAt) return;
-    const now = Date.now(); if (now - wdLast < 3 * 60_000 || now - (s.openAt || 0) < 2 * 60_000) return;
+    const now = Date.now();
     const { koWaiting } = await import('../otp.js');
     const w = koWaiting ? koWaiting(s.lastMsgAt) : 0;
+    // (14/12/2026) رمز تأكيد ناطر وما وصل شي: منعيد الاتصال خلال ~20 ثانية (قبل كان لحد 3 دقايق). باقي الحالات متل ما هي
+    if (w ? now - wdLast < 60_000 || now - (s.openAt || 0) < 30_000 : now - wdLast < 3 * 60_000 || now - (s.openAt || 0) < 2 * 60_000) return;
     const h = Number(new Date(now + 3 * 3600_000).getUTCHours()); // دمشق UTC+3
     let why = '';
     if (w) why = `${w} KO code(s) opened >50s ago and no message reached the bot since ${Math.round((now - s.lastMsgAt) / 1000)}s`;
@@ -645,7 +680,8 @@ const AREAS = ['ريف دمشق', 'دمشق', 'الشام', 'حلب', 'حمص', 
 const FIRST_NAMES = new Set(["آدم", "آلاء", "آية", "أحمد", "أريج", "أسامة", "أسامه", "أسماء", "أكرم", "أماني", "أمجد", "أمل", "أنس", "أيمن", "أيهم", "أيوب", "إبراهيم", "إسراء", "إسماعيل", "إلياس", "إياد", "إيلي", "إيمان", "إيناس", "إيهاب", "ابراهيم", "احمد", "ادم", "اريج", "اسامة", "اسامه", "اسراء", "اسماء", "اسماعيل", "اكرم", "الاء", "الياس", "اليان", "اماني", "امجد", "امل", "انس", "اياد", "اية", "ايلي", "ايمان", "ايمن", "ايناس", "ايهاب", "ايهم", "ايوب", "باسل", "باسم", "بتول", "براءة", "بشار", "بشرى", "بشير", "بطرس", "بلال", "بنان", "بهاء", "بيان", "تالا", "تامر", "تسنيم", "تقى", "تماضر", "توفيق", "تيسير", "ثائر", "جابر", "جاد", "جبران", "جلال", "جمال", "جمانة", "جمانه", "جميل", "جنا", "جنى", "جهاد", "جواد", "جود", "جورج", "جوري", "جوزيف", "جوني", "حازم", "حافظ", "حامد", "حبيب", "حسام", "حسن", "حسين", "حكمت", "حلا", "حمدي", "حمزة", "حمزه", "حميد", "حنان", "حنين", "حياة", "حيان", "حيدر", "خالد", "خديجة", "خديجه", "خضر", "خطاب", "خلدون", "خليل", "دانا", "دانة", "دانه", "داود", "داوود", "ديانا", "ديب", "ديما", "دينا", "ذياب", "رأفت", "رائد", "راتب", "رافت", "راما", "رامز", "رامي", "رانيا", "رانيه", "ربا", "ربيع", "رجاء", "رحاب", "رزان", "رستم", "رشا", "رشيد", "رضا", "رعد", "رغد", "رنا", "رنيم", "رهف", "رواد", "روان", "رودي", "رولا", "روني", "رياض", "ريان", "ريم", "ريما", "زكريا", "زهراء", "زهرة", "زهره", "زهير", "زياد", "زيد", "زين", "زينب", "سارة", "ساره", "سالم", "سامح", "سامر", "سامي", "سراج", "سعد", "سعود", "سعيد", "سفيان", "سلمان", "سلمى", "سلوى", "سليم", "سليمان", "سماح", "سمر", "سمية", "سمير", "سميه", "سنان", "سهى", "سهيل", "سوسن", "سومر", "سيلا", "سيلين", "شادي", "شاكر", "شام", "شامل", "شربل", "شريف", "شفيق", "شهاب", "شهد", "شيماء", "صابر", "صادق", "صافي", "صالح", "صخر", "صفاء", "صفوان", "صلاح", "صهيب", "ضحى", "ضياء", "طارق", "طلال", "طه", "طوني", "عائشة", "عائشه", "عادل", "عاصم", "عامر", "عبد", "عبدالحميد", "عبدالرحمن", "عبدالرحيم", "عبدالسلام", "عبدالعزيز", "عبدالغني", "عبدالقادر", "عبدالكريم", "عبدالله", "عبود", "عبير", "عثمان", "عدنان", "عدي", "عرفان", "عزام", "عزت", "عزيز", "عزيزة", "عزيزه", "عصام", "عفاف", "علا", "علاء", "علي", "عماد", "عمار", "عمر", "عمران", "عوض", "عيسى", "غادة", "غاده", "غدير", "غزل", "غسان", "غنى", "غياث", "غيث", "فؤاد", "فاتن", "فادي", "فارس", "فاطمة", "فاطمه", "فايز", "فدوى", "فراس", "فرح", "فريد", "فهد", "فواد", "فيصل", "قاسم", "قتيبة", "قتيبه", "قصي", "قيس", "كامل", "كرم", "كريم", "كمال", "كنان", "كندة", "كنده", "كيفورك", "لؤاي", "لؤى", "لؤي", "لارا", "لانا", "لبنى", "لجين", "لما", "لمى", "لميس", "ليال", "ليث", "ليلا", "ليلى", "لين", "لينا", "ليندا", "ليون", "مأمون", "مؤمن", "مؤيد", "ماجد", "مارك", "ماري", "ماريا", "ماريو", "مازن", "مالك", "مامون", "ماهر", "مايا", "مجاهد", "مجد", "مجدولين", "مجدولينا", "مجدي", "محسن", "محمد", "محمدعلي", "محمود", "مدحت", "مراد", "مروان", "مروة", "مروه", "مريم", "مصطفى", "مصعب", "معاذ", "معاز", "معتز", "مفيد", "مقداد", "ملك", "منار", "منذر", "منى", "منير", "مها", "مهدي", "مهند", "مهيب", "موسى", "موفق", "مومن", "ميار", "ميرا", "ميرنا", "ميس", "ميساء", "ميسم", "ميسون", "ميشال", "ميشيل", "نادر", "نادية", "نادين", "ناديه", "نبيل", "نجلاء", "نجوى", "نديم", "نزار", "نزيه", "نسرين", "نسمة", "نسمه", "نصر", "نضال", "نعمان", "نغم", "نهى", "نوار", "نواف", "نوال", "نور", "نورا", "نورس", "نيرمين", "نيكولا", "هادي", "هالة", "هاله", "هاني", "هبة", "هبه", "هدى", "هشام", "هلال", "همام", "هنادي", "هند", "هيا", "هيام", "هيثم", "وئام", "وائل", "وجد", "وجيه", "وحيد", "وسام", "وسيم", "وعد", "وفاء", "ولاء", "وليد", "يارا", "ياسر", "ياسمين", "ياسين", "يامن", "يحيى", "يزن", "يسرى", "يعقوب", "يمان", "يمن", "يوسف", "يونس"]);
 const NOT_NAME = /^(بدي|بدنا|عندك|عندكن|شو|كيف|كيفك|مرحبا|مرحباً|اهلا|أهلا|اهلين|السلام|سلام|عليكم|عليكن|تمام|منيح|زبون|حاضر|اي|إي|لا|بس|هون|من|عم|رح|ما|مو|شوي|اليوم|هلق|هلا|كان|يا|و|بالله|والله|الله|يعطيك|العافية|العافيه|شكرا|شكراً|مشكور|طلب|طلبية|الطلب|عنوان|العنوان|شارع|جانب|قرب|بجانب|حارة|حي|بناء|بناية|طابق|محل|المحل|محلنا|مقابل|خلف|جادة|ساحة|دوار|ابعتلي|ابعتو|بعتلي|بعات|ارسل|سعر|السعر|قديش|كم|وين|متى|ليش|حبيبي|اخي|أخي|خيي|استاذ|أستاذ|يسلمو|صباح|مساء|الخير|النور|رقم|الرقم|ورقم|والرقم|رقمي|رقمو|موبايل|هاتف|تلفون|تلفونو|جوال|المحافظة|محافظة|المنطقة|منطقة|المدينة|مدينة|قفاز|قفازات|كفوف|شورت|حزام|مقاس|لون|اسود|أسود|احمر|أحمر|ابيض|أبيض|ازرق|أزرق|دولار|ليرة|كاش|توصيل|شحن|الشحن|القدموس|الهرم|الكرنك|مكتب|فرع|كراج|ok|اوك|ياريت|لو|سمحت|اذا|إذا|ممكن|بليز|please|هاد|هيدا|هي|هو|هاي|مع|ثلاثي|الثلاثي|الكامل|الاسم|اسم|الشركة|شركة|الي|اللي|يلي|تبع|بالضبط|بالتحديد|الماركة|ماركة|سواء|بالطول|مسؤول|مسؤولة|مشتريات|والعنوان|وعنوانو|عنوانو|الصيانة|صيانة|عالم|بهل|هل|مشان|كرمال|كمان|برضو|ف|بعد|قبل|حتى|على|عالم|عند)$/i;
 const norm1 = (w) => w.replace(/^أ|^إ|^آ/, 'ا').replace(/ة$/, 'ه');
-const isFirst = (w) => FIRST_NAMES.has(w) || FIRST_NAMES.has(norm1(w)) || [...FIRST_NAMES].some(n => norm1(n) === norm1(w));
+const FIRST_N = new Set([...FIRST_NAMES].map(norm1)); // (14/12/2026) قبل كان يفرش كل الأسماء (400+) مع كل كلمة: تقيل كتير
+const isFirst = (w) => FIRST_NAMES.has(w) || FIRST_N.has(norm1(w));
 const nameWords = (line) => String(line || '').replace(/[ً-ْـ]/g, '').replace(/[^\p{L}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
 // الاسم: أول كلمة لازم تكون اسم معروف (أو «ابو/أم فلان»)، والباقي كنية/عيلة. منوقف عند أول كلمة مو اسم
 function cleanName(ws) {
@@ -856,7 +892,9 @@ function rememberLid(tenantId, lid) {
   const a = histLids[tenantId] = histLids[tenantId] || []; if (a.includes(lid)) return; a.push(lid);
   clearTimeout(lidsT); lidsT = setTimeout(() => { try { fs.writeFileSync(LIDS_FILE, JSON.stringify(histLids)); } catch {} }, 3000);
 }
+const lidsBusy = new Map();
 async function resolveLids(tenantId) {
+  const lb = lidsBusy.get(tenantId) || 0; if (Date.now() - lb < 60_000) return 0; lidsBusy.set(tenantId, Date.now());
   const s = sessions.get(tenantId), map = s?.sock?.signalRepository?.lidMapping, a = histLids[tenantId] || [];
   if (!map?.getPNForLID || !a.length) return 0;
   const left = [], found = [];
@@ -1347,7 +1385,8 @@ function verifyLive(tid) {
   if (ch) keepQueue();
 }
 // سحب كل جهات الاتصال من الواتس (من الصفر): بيصلّح نسخة البوت، وبيتأكد إنو كل رقم محفوظ فعلاً
-async function pullContacts(tid, why) {
+async function pullContacts(tid, why) { return heavy('contacts pull (' + why + ')', () => pullContactsRun(tid, why)); }
+async function pullContactsRun(tid, why) {
   const s = sessions.get(tid); if (!s?.sock?.resyncAppState || s.status !== 'open') return false;
   s.pullTry = Date.now(); s.pulling = true;
   const cap = new Map(); let lidOnly = 0;
@@ -1381,7 +1420,7 @@ async function pullContacts(tid, why) {
   writeJsonSafe(LOST_FILE, lost);
   writeJsonSafe(BOOK_FILE, book); writeJsonSafe(SAVED_FILE, saved); keepBlid();
   try { fs.writeFileSync(bookFlag(tid), new Date().toISOString()); } catch {}
-  s.stateDirty = false; s.lastPull = Date.now(); s.sentSince = 0; s.pullOk = true;
+  s.stateDirty = false; s.lastPull = Date.now(); lastPullAt.set(tid, s.lastPull); s.sentSince = 0; s.pullOk = true;
   // 1) يلي انبعتو: اتأكّدو؟
   const chats = new Set(); try { for (const r of q.all('SELECT DISTINCT phone FROM contacts WHERE tenant_id = ? AND phone IS NOT NULL', tid)) { const d = String(r.phone).replace(/\D/g, ''); if (d.length >= 8) chats.add(d); } } catch {}
   const c = { ok: 0, missing: 0, name: 0, nolid: 0, unconfirmed: 0 }, add = { missing: 0, name: 0, nolid: 0 };
@@ -1534,31 +1573,47 @@ async function pullSiteNames(why) {
 }
 setTimeout(() => pullSiteNames('start').catch(() => {}), 120_000).unref?.();
 setInterval(() => pullSiteNames('every 10 min').catch(() => {}), 10 * 60_000).unref?.();
+// (14/12/2026) ما بيشتغل مرتين بنفس الوقت، ولا أكتر من مرة كل دقيقة؛ وفحص الأسماء بالرسائل صار «من وين وقفنا» وعلى دفعات
+// مع استراحة للحلقة الرئيسية كل 100 رسالة (قبل كان يقرا كل الرسائل من أول يوم، كل 10 دقايق، بضربة وحدة)
+const qakBusy = new Map();
+const NAMESCAN_FILE = path.join(DATA_DIR, 'ko-namescan.json');
+let nameScan = {}; try { nameScan = JSON.parse(fs.readFileSync(NAMESCAN_FILE, 'utf8')) || {}; } catch {}
+let histScanned = false;
 function queueAllKnown(tenantId) {
+  const b = qakBusy.get(tenantId); if (b && (b.run || Date.now() - b.at < 60_000)) return;
+  const st = { run: true, at: Date.now() }; qakBusy.set(tenantId, st);
+  heavy('save all known numbers', () => queueAllKnownRun(tenantId)).catch((e) => console.error('[wa] queue contacts', e.message)).finally(() => { st.run = false; st.at = Date.now(); });
+}
+async function queueAllKnownRun(tenantId) {
   const wantNew = hasService(tenantId, 'contacts_new'), wantOld = hasService(tenantId, 'contacts_old');
   if (!wantNew && !wantOld) return;
   resolveLids(tenantId).catch(() => {});
-  if (!bookReady(tenantId)) { const s = sessions.get(tenantId); if (s) s.lastPull = 0; return; } // ما وصل دفتر العناوين: العامل بيسحبو
-  try {
-    if (Number(tenantId) === KO_TENANT) {
-    // 1) الأسماء من الطلبات القديمة ومن يلي كتبو الزبون بالمحادثات («اسمي…»، «معك…»)
-    let found = 0;
+  if (!bookReady(tenantId)) { const s = sessions.get(tenantId); if (s) s.lastPull = 0; lastPullAt.delete(tenantId); return; } // ما وصل دفتر العناوين: العامل بيسحبو
+  if (Number(tenantId) === KO_TENANT) {
+    // 1) الأسماء من الطلبات ومن يلي كتبو الزبون بالمحادثات («اسمي…»، «معك…») — بس الرسائل الجديدة من آخر مرة
+    let found = 0, n = 0;
     for (const o of q.all("SELECT c.phone, o.customer_name n FROM orders o JOIN contacts c ON c.id = o.contact_id WHERE o.tenant_id = ? AND o.customer_name IS NOT NULL AND o.customer_name != ''", tenantId)) {
       const key = tenantId + ':' + String(o.phone || '').replace(/\D/g, ''); if (o.phone && !realNames[key] && /[\p{L}]{2,}/u.test(o.n) && validName(String(o.n).split(' - ')[0].trim())) { realNames[key] = String(o.n).trim().slice(0, 60); found++; }
     }
-    for (const m of q.all("SELECT c.phone, m.body FROM messages m JOIN contacts c ON c.id = m.contact_id WHERE m.tenant_id = ? AND m.direction = 'in' AND (m.body LIKE '%اسمي%' OR m.body LIKE '%إسمي%' OR m.body LIKE '%معك %' OR m.body LIKE '%معاك %' OR m.body LIKE '%الاسم%') ORDER BY m.id", tenantId)) {
-      const nm = nameFromText(m.body), key = tenantId + ':' + String(m.phone || '').replace(/\D/g, '');
-      if (nm && m.phone && !realNames[key]) { realNames[key] = nm; found++; }
+    const k0 = String(tenantId);
+    for (const m of q.all("SELECT m.id, c.phone, m.body FROM messages m JOIN contacts c ON c.id = m.contact_id WHERE m.tenant_id = ? AND m.id > ? AND m.direction = 'in' AND c.phone IS NOT NULL ORDER BY m.id LIMIT 3000", tenantId, Number(nameScan[k0]) || 0)) {
+      if (/اسمي|إسمي|معك |معاك |الاسم/.test(m.body || '')) { const nm = nameFromText(m.body), key = tenantId + ':' + String(m.phone || '').replace(/\D/g, ''); if (nm && !realNames[key]) { realNames[key] = nm; found++; } }
+      if (learnName(tenantId, String(m.phone).replace(/\D/g, ''), m.body)) found++;
+      nameScan[k0] = m.id;
+      if (++n % 100 === 0) await yieldNow();
     }
-    for (const [k, arr] of Object.entries(histTexts)) { if (!k.startsWith(tenantId + ':')) continue; const ph = k.slice(String(tenantId).length + 1); for (const t of arr) if (learnName(tenantId, ph, t)) found++; }
-    for (const m of q.all("SELECT c.phone, m.body FROM messages m JOIN contacts c ON c.id = m.contact_id WHERE m.tenant_id = ? AND m.direction = 'in' AND c.phone IS NOT NULL ORDER BY m.id", tenantId)) { if (learnName(tenantId, String(m.phone).replace(/\D/g, ''), m.body)) found++; }
-    if (found) { try { fs.writeFileSync(NAMES_FILE, JSON.stringify(realNames)); } catch {} console.log(`[wa] tenant ${tenantId}: found ${found} real names in old chats/orders`); }
+    if (n) { try { fs.writeFileSync(NAMESCAN_FILE, JSON.stringify(nameScan)); } catch {} }
+    if (!histScanned) { // نصوص المحادثات القديمة (من مزامنة الواتس): مرة وحدة بس لكل تشغيل
+      histScanned = true;
+      for (const [k, arr] of Object.entries(histTexts)) { if (!k.startsWith(tenantId + ':')) continue; const ph = k.slice(String(tenantId).length + 1); for (const t of arr) { if (learnName(tenantId, ph, t)) found++; if (++n % 100 === 0) await yieldNow(); } }
     }
-    // 2) كل الأرقام يلي بحاجة شغل: بالاسم الحقيقي إذا منعرفو، وغير هيك «زبون XXXX»
-    const list = (wantNew ? q.all('SELECT phone FROM contacts WHERE tenant_id = ? AND phone IS NOT NULL', tenantId).map(c => ({ phone: c.phone })) : [])
-      .concat(wantOld ? (backupNums[tenantId] || []).filter(p => isOld(tenantId, p)).map(p => ({ phone: p })) : []);
-    queueContacts(tenantId, list);
-  } catch (e) { console.error('[wa] queue contacts', e.message); }
+    if (found) { try { fs.writeFileSync(NAMES_FILE, JSON.stringify(realNames)); } catch {} console.log(`[wa] tenant ${tenantId}: found ${found} real names in chats/orders`); }
+  }
+  await yieldNow();
+  // 2) كل الأرقام يلي بحاجة شغل: بالاسم الحقيقي إذا منعرفو، وغير هيك «زبون XXXX»
+  const list = (wantNew ? q.all('SELECT phone FROM contacts WHERE tenant_id = ? AND phone IS NOT NULL', tenantId).map(c => ({ phone: c.phone })) : [])
+    .concat(wantOld ? (backupNums[tenantId] || []).filter(p => isOld(tenantId, p)).map(p => ({ phone: p })) : []);
+  queueContacts(tenantId, list);
 }
 
 export async function send(tenantId, jid, { text, image, audio, document, fileName, mimetype }) {
