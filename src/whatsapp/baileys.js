@@ -620,7 +620,7 @@ setInterval(async () => {
     if (w ? now - wdLast < 60_000 || now - (s.openAt || 0) < 30_000 : now - wdLast < 3 * 60_000 || now - (s.openAt || 0) < 2 * 60_000) return;
     const h = Number(new Date(now + 3 * 3600_000).getUTCHours()); // دمشق UTC+3
     let why = '';
-    if (w) why = `${w} KO code(s) opened >50s ago and no message reached the bot since ${Math.round((now - s.lastMsgAt) / 1000)}s`;
+    if (w) why = `${w} KO code(s) opened >12s ago and no message reached the bot since ${Math.round((now - s.lastMsgAt) / 1000)}s`;
     else if (h >= 9 && now - s.lastMsgAt > 30 * 60_000) why = `no incoming message for ${Math.round((now - s.lastMsgAt) / 60_000)} min (daytime)`;
     if (!why) return;
     wdLast = now;

@@ -85,7 +85,7 @@ export function botSignDone(t, phone) {
 // الحارس: كم رمز انفتح من أكتر من 50 ثانية (لحد 10 دقايق) ولسا ما وصلت رسالتو، وما وصل ولا رسالة للبوت من بعد ما انفتح
 export function koWaiting(lastMsgAt) {
   const n = Date.now(); let c = 0;
-  for (const v of open.values()) if (!v.phone && !v.hidden && n - v.at > 20_000 && n - v.at < 600_000 && lastMsgAt < v.at) c++; // (14/12/2026) 50 ← 20 ثانية
+  for (const v of open.values()) if (!v.phone && !v.hidden && n - v.at > 12_000 && n - v.at < 600_000 && lastMsgAt < v.at) c++; // (14/12/2026) 50 ← 12 ثانية: إعادة الاتصال بتاخد 3 ثواني والرسالة بتوصل مع التراكم
   return c;
 }
 
