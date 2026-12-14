@@ -431,6 +431,11 @@ export async function start(tenantId, { pairPhone = null } = {}) {
           if (koFast.has(m.key?.id)) continue; // المسار السريع أخدها
           if (await koCode(tenantId, sock, m, jid, phone, text, false)) continue;
         }
+        // (14/12/2026) صاحب المتجر بيبعت صور خاص لرقم البوت وبيقول «ارفعهن عالموقع» ← قسم الجملة (ko-owner-upload.js)
+        if (!m.key.fromMe && Number(tenantId) === KO_TENANT && phone === '963938986875' && isActive()) {
+          try { const O = await import('../ko-owner-upload.js'); const { downloadMediaMessage } = await lib(); if (O.onOwnerMessage(sock, m, jid, text, { downloadMediaMessage, silent })) { sock.readMessages([m.key]).catch(() => {}); continue; } }
+          catch (e) { console.error('[owner-upload] load', e.message); }
+        }
         // تفاعل (❤️👍) أو رسالة فاضية: البوت ما بيرد عليها، بس الرقم لازم ينحفظ
         if (!text && !mediaNote) { if (phone && hasService(tenantId, 'contacts_new')) enqueue(tenantId, phone, { why: 'msg' }); continue; }
         // بس الأرقام يلي البوت رح يرد عليها: منعلّمها مقروءة ومنحلّل صوتها وصورها. الباقي بيضل متل ما هو (مو مقروء) لترد إنت

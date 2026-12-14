@@ -63,7 +63,7 @@ async function refreshOrigs(sharp) {
   }
   if (miss.length) { fs.writeFileSync(ORIG_FILE, JSON.stringify(Object.fromEntries(origHash))); console.log(`[ws-group] fingerprinted ${done}/${miss.length} wholesale originals`); }
 }
-async function addImage(sock, m, downloadMediaMessage, silent) {
+export async function addImage(sock, m, downloadMediaMessage, silent) {
   const { default: sharp } = await import('sharp');
   const raw = await downloadMediaMessage(m, 'buffer', {}, { logger: silent, reuploadRequest: sock.updateMediaMessage });
   const ph = await dhash(sharp, raw);
