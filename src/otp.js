@@ -57,7 +57,7 @@ if (!botPriv) {
   try { fs.writeFileSync(BOT_KEY_FILE, JSON.stringify({ priv: kp.privateKey.export({ format: 'jwk' }), pub: botPubJwk }), { mode: 0o600 }); } catch (e) { console.error('[ko-otp] cannot save the bot key', e.message); }
 }
 export const botPub = () => ({ jwk: botPubJwk });
-// (13/12/2026) الكاشير: أي طلب للموقع موقّع بمفتاح البوت (القائمة، تسجيل البيع/المخزون/الجرد، التراجع)
+// توقيع أي طلب للموقع بمفتاح البوت (كان للكاشير 13/12/2026، والكاشير انشال 16/12/2026)
 export const botSignStr = (str) => crypto.sign('sha256', Buffer.from(String(str)), { key: botPriv, dsaEncoding: 'ieee-p1363' }).toString('base64url');
 // (2/12/2026) طلب «اشتغل على صورة جملة» للموقع: موقّع بنفس مفتاح البوت
 export function botSignWork() {
@@ -258,24 +258,3 @@ const later = [];
 export function holdForLater(item) { if (later.length < 500) later.push({ ...item, at: Date.now() }); }
 export function takeLater() { const n = Date.now(), out = later.filter(x => n - x.at < 24 * 3600_000); later.length = 0; return out; }
 
-// (13/12/2026) الكاشير بصفحة الموقع: الموقع بيبعت صورة صاحب المتجر موقّعة، والبوت بيتعرّف عليها (Gemini المجاني) وبيرجّع المنتجات
-export async function koCashScan(body) {
-  const { img, mode, hint, ts, nonce, sig } = body || {};
-  need(typeof img === 'string' && img.length > 1000 && img.length < 6_000_000, 400, 'الصورة ناقصة'); fresh(ts, nonce);
-  const hx = crypto.createHash('sha256').update(img).digest('hex');
-  need(await verify(`cashscan|${hx}|${String(mode ?? '')}|${String(hint ?? '')}|${ts}|${nonce}`, sig), 403, 'توقيع غلط');
-  seen.set(nonce, Date.now());
-  const { cashScan } = await import('./ko-cashier.js');
-  try { return await cashScan({ buf: Buffer.from(img, 'base64'), mode: ['sell', 'in', 'count'].includes(mode) ? mode : 'sell', hint: String(hint || '').slice(0, 200) }); }
-  catch (e) { console.error('[cashier] scan', e.message); throw new HttpError(422, 'ما قدرت اتعرّف هلق: ' + String(e.message || '').slice(0, 120)); }
-}
-// صاحب المتجر أكّد من صفحة الموقع: الصورة المقصوصة بتصير مرجع للمنتج (البوت بيتعلّم)
-export async function koCashLearn(body) {
-  const { p, ts, nonce, sig } = body || {};
-  need(typeof p === 'string' && p.length < 5000, 400, 'ناقص'); fresh(ts, nonce);
-  need(await verify(`cashlearn|${p}|${ts}|${nonce}`, sig), 403, 'توقيع غلط');
-  seen.set(nonce, Date.now());
-  let x = {}; try { x = JSON.parse(p) || {}; } catch {}
-  const { cashLearn } = await import('./ko-cashier.js');
-  return { ok: true, n: await cashLearn(String(x.scan || ''), Array.isArray(x.picks) ? x.picks.slice(0, 12) : []) };
-}

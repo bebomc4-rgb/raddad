@@ -547,8 +547,6 @@ r.post('/api/otp/ko-contacts', async ctx => (await import('./otp.js')).koContact
 r.post('/api/otp/ko-pdf', async ctx => (await import('./otp.js')).koPdf(ctx.body));
 r.post('/api/otp/ko-stock', async ctx => (await import('./otp.js')).koStock(ctx.body)); // (6/12/2026) «خبّرني لما يرجع»
 r.post('/api/otp/ko-claim', async ctx => (await import('./otp.js')).koClaim(ctx.body));
-r.post('/api/otp/ko-cashscan', async ctx => (await import('./otp.js')).koCashScan(ctx.body)); // (13/12/2026) الكاشير بالكاميرا
-r.post('/api/otp/ko-cashlearn', async ctx => (await import('./otp.js')).koCashLearn(ctx.body));
 r.get('/api/otp/bot-pub', async () => (await import('./otp.js')).botPub()); // (2/12/2026) المفتاح العام تبع البوت (للموقع)
 // الموقع بيسحب «مهمة» المنتجات يلي حضّرها البوت من رسالة صاحب المتجر (مرة وحدة، بتخلص بعد 3 دقايق)
 r.post('/api/products-job', async ctx => { const j = (await import('./wa-products.js')).takeJob(ctx.body?.t); if (!j) throw new (await import('./http.js')).HttpError(404, 'ما في'); return j; });
