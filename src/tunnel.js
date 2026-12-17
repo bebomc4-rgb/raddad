@@ -121,6 +121,13 @@ export function setPublishing(on) {
   }
   if (!on) published = null;
 }
+const PROTOS = ['http2', 'quic', 'auto'];
+let protoIdx = -1;
+// أول مرة: البروتوكول المحدّد بالإعدادات (أو http2)، وكل مرة بعدها البروتوكول التالي بالدور
+function nextProto(preferred) {
+  protoIdx = protoIdx < 0 ? Math.max(0, PROTOS.indexOf(preferred)) : (protoIdx + 1) % PROTOS.length;
+  return PROTOS[protoIdx];
+}
 export const tunnelRunning = () => !!child;
 export async function startTunnel(port, { publish: pub = true } = {}) {
   autoPublish = pub;
@@ -130,8 +137,10 @@ export async function startTunnel(port, { publish: pub = true } = {}) {
   await sweepOld();
   stopTunnel();
   status.state = 'starting'; status.error = null;
-  // http2 (TCP) بدل QUIC (UDP): نت سوريا أحياناً بيسكّر UDP، فالنفق بيضل يحاول QUIC وما بيتصل أبداً (خطأ 1033)
-  const proto = ['http2', 'quic', 'auto'].includes(c.protocol) ? c.protocol : 'http2';
+  // أول نفق بالتشغيلة: http2 (TCP) بدل QUIC (UDP) لأنو نت سوريا أحياناً بيسكّر UDP (خطأ 1033).
+  // (16/12/2026) كل نفق جديد بعدو بيجرّب بروتوكول تاني (http2 ← quic ← auto ← http2…): إذا النفق الجديد ما عم يفتح
+  // من برّا (خطأ 1016) مع إنو التطبيق شغّال، البروتوكول التالي ممكن يتصل بدل ما نكرّر نفس الغلط كل مرة.
+  const proto = nextProto(c.protocol);
   const me = child = spawn(BIN, ['tunnel', '--no-autoupdate', '--protocol', proto, '--url', `http://localhost:${port}`], { windowsHide: true });
   // منسجّل أخطاء cloudflared وإيمت اتصل (أول 40 سطر بس) مشان نعرف ليش النفق ما عم يشتغل إذا علّق
   let logged = 0;

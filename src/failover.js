@@ -63,7 +63,7 @@ async function online() {
 // على الكمبيوتر، كل دقيقتين:
 // - إذا لقى الرابط العام موجّه عالموبايل (يعني الكمبيوتر رجع)، بيرجّعو لعندو
 // - إذا الرابط ما عم يجاوب أبداً والنت شغّال (النفق المؤقت مات، بيصير بعد ما ينقطع النت ويرجع
-//   وبيطلع خطأ 1016 أو 530)، مرتين ورا بعض → بيعمل نفق جديد وبيحدّث الرابط لحالو
+//   وبيطلع خطأ 1016 أو 530)، 4 مرات ورا بعض (4 دقايق) → بيعمل نفق جديد وبيحدّث الرابط لحالو
 export function startPrimaryWatch(republish) {
   if (STANDBY) return;
   let dead = 0;
@@ -75,7 +75,7 @@ export function startPrimaryWatch(republish) {
       return;
     }
     if (!linkUrl() || !(await online())) return;
-    if (++dead < 2) return;
+    if (++dead < 4) return; // (16/12/2026) 4 دقايق بدل 2: النفق الجديد بياخد وقت لحتى يفتح من برّا، ولا نبدّلو كل شوي
     dead = 0;
     console.log('[failover] the public link is not answering (tunnel died) — starting a new tunnel');
     republish();
