@@ -575,6 +575,60 @@ async function koSiteDone(t, phone) {
   }
   return null;
 }
+// (20/12/2026) صاحب المتجر: «مارد!» — رد «دخول لحسابي» (00:46) انسجّل عند البوت إنو انبعت، بس الواتساب ما وصّلو (ما طلع على موبايلو ولا عند الزبون).
+// قبل: sendMessage مرة وحدة وبلا ما نعرف إذا الواتساب قبلها. هلق: منستنى ack السيرفر (بلا error) أو إيصال من جهاز الزبون لهالرسالة بالذات.
+// إذا انرفضت (error) أو ما إجا شي خلال 10 ثواني: منعيد من الاتصال الشغّال هلق، ومرة على رقم الزبون العادي بدل @lid. لحد 3 محاولات، والنتيجة والسبب بالسجل [ko-otp].
+// إذا التلاتة فشلو: إشعار لصاحب المتجر عالواتس ليرد بإيدو
+async function koSendAcked(sock, to, txt, ms) {
+  const { randomBytes } = await import('node:crypto');
+  const id = '3EB0' + randomBytes(9).toString('hex').toUpperCase();
+  let verdict = null, why = '';
+  const hit = (v, w) => { if (verdict === 'rejected') return; if (v === 'rejected') { verdict = v; why = w || ''; } else if (!verdict) verdict = v; };
+  const onFrame = (fr) => {
+    try {
+      if (fr.tag !== 'ack' && fr.tag !== 'receipt') return;
+      const a = fr.attrs || {};
+      if (fr.tag === 'ack' && a.class && a.class !== 'message') return;
+      if (fr.tag === 'receipt' && /^(retry|server-error|enc_rekey_retry)$/.test(a.type || '')) return; // جهاز الزبون ما قدر يفك الرسالة: مو توصيل
+      const list = [a.id];
+      if (Array.isArray(fr.content)) for (const c of fr.content) if (c.tag === 'list' && Array.isArray(c.content)) for (const it of c.content) if (it.attrs?.id) list.push(it.attrs.id);
+      if (!list.includes(id)) return;
+      if (fr.tag === 'ack') hit(a.error ? 'rejected' : 'ok', a.error); else hit('delivered');
+    } catch {}
+  };
+  const onUpd = (ups) => { for (const u of ups || []) if (u.key?.id === id && u.update?.status != null) { if (u.update.status === 0) hit('rejected', (u.update.messageStubParameters || []).join(',')); else if (u.update.status >= 2) hit(u.update.status >= 3 ? 'delivered' : 'ok'); } };
+  sock.ws.on('frame', onFrame); sock.ev.on('messages.update', onUpd);
+  try {
+    await sock.sendMessage(to, { text: txt }, { messageId: id });
+    for (let i = 0; i < ms / 250 && !verdict; i++) await new Promise(r => setTimeout(r, 250));
+    return { v: verdict || 'no-ack', why, id };
+  } catch (e) { return { v: 'send-failed', why: e.message, id }; }
+  finally { try { sock.ws.off('frame', onFrame); sock.ev.off('messages.update', onUpd); } catch {} }
+}
+async function koSendSure(tenantId, sock0, jid, phone, txt, markBotSent) {
+  const pn = phone ? `${phone}@s.whatsapp.net` : '';
+  const tries = [jid, pn && pn !== jid ? pn : jid, jid];
+  let last = null;
+  for (let i = 0; i < tries.length; i++) {
+    // الاتصال الشغّال هلق (إذا انعاد الاتصال بالنص، القديم ما بيبعت شي)
+    let sock = sock0;
+    for (let w = 0; w < 30; w++) { const s = sessions.get(tenantId); if (s?.sock && s.status === 'open') { sock = s.sock; break; } await new Promise(r => setTimeout(r, 1000)); }
+    const r = await koSendAcked(sock, tries[i], txt, 10_000);
+    last = r;
+    if (r.id && typeof markBotSent === 'function') markBotSent(r.id);
+    console.log(`[ko-otp] reply to ${phone || jid} try ${i + 1} (${/@lid$/.test(tries[i]) ? 'lid' : 'pn'}): ${r.v}${r.why ? ' ' + r.why : ''}`);
+    if (r.v === 'ok' || r.v === 'delivered') return true;
+    await new Promise(res => setTimeout(res, r.why === '463' ? 5000 : 2500)); // 463: Baileys عم يطلب رمز الخصوصية بالخلفية، منعطيه وقت
+  }
+  try {
+    const { sendFromPlatform } = await import('../notify.js'); const { getSetting } = await import('../db.js');
+    const local = phone ? '0' + String(phone).replace(/^963/, '') : jid.split('@')[0];
+    const nm = (phone && (realNames[tenantId + ':' + phone] || saved[tenantId + ':' + phone])) || '';
+    const msg = `⚠️ البوت ما قدر يوصّل رد التأكيد لزبون بموقع KO SPORT\n\nالرقم: ${local}${nm ? `\nالاسم: ${nm}` : ''}\nالسبب: ${last?.v || '-'}${last?.why ? ' ' + last.why : ''}\n\nرد عليه بإيدك بهالرسالة:\n${txt}`;
+    for (const o of (getSetting('ko_order_notify', ['963938986875']) || ['963938986875']).slice(0, 3)) await sendFromPlatform(o, msg).catch(() => false);
+  } catch (e) { console.error('[ko-otp] owner alert', e.message); }
+  return false;
+}
 // (1/12/2026) صاحب المتجر: «البوت يرد عليه إنو تأكّد حسابك، فيك ترجع أو تفوت من هالرابط»: الرابط /?w=<الرمز> بيفوّت على الحساب مرة وحدة
 const koLink = (t) => `${String(getSetting('ko_site_url', 'https://ko-sport.online')).replace(/\/+$/, '')}/?w=${t}`;
 const koReply = (j, late, t) => j?.blocked ? 'الحساب على هالرقم موقوف. إذا في شي، احكينا هون 🙏'
@@ -645,11 +699,11 @@ async function koCode(tenantId, sock, m, jid, phone, text, late) {
     if (phone) console.log(`[ko-otp] hidden number matched after waiting: ${phone}`);
   }
   const { markBotSent } = await import('../agent.js').catch(() => ({}));
-  const reply = async (txt) => { const sent = await sock.sendMessage(jid, { text: txt }).catch(() => null); if (sent?.key?.id && typeof markBotSent === 'function') markBotSent(sent.key.id); };
+  const reply = (txt) => koSendSure(tenantId, sock, jid, phone, txt, markBotSent);
   // ما زبط: منعلّم الرمز، والموقع بيطلب من الزبون يكتب رقمو ومنبعتلو كود
   if (!phone && waClaim(text, '', true)) {
     sock.readMessages([m.key]).catch(() => {});
-    await reply('وصلتنا رسالتك 🙏 ارجع لموقع KO SPORT واكتب رقم موبايلك، ومنبعتلك كود التأكيد هون عالواتساب.');
+    reply('وصلتنا رسالتك 🙏 ارجع لموقع KO SPORT واكتب رقم موبايلك، ومنبعتلك كود التأكيد هون عالواتساب.').catch(e => console.error('[ko-otp] reply', e.message)); // بلا انتظار: التأكد من الوصول ما بيوقّف باقي الرسايل
     console.log(`[wa] tenant ${tenantId}: KO code from a hidden number (${jid}): the site asks for the number`);
     return true;
   }
