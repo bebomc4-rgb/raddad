@@ -13,11 +13,11 @@ function cfRunBase(p) {
   const m = String(p.base_url || '').match(/^(https?:\/\/[^/]+\/client\/v4\/accounts\/[a-f0-9]{32})\//i);
   return m ? `${m[1]}/ai/run/` : null;
 }
-function cloudflareSlots(tenant) {
+export function cloudflareSlots(tenant) {
   return resolveAI(tenant).filter(p => p.provider === 'cloudflare' && cfRunBase(p) && p.key);
 }
 
-async function cfRun(p, model, body, isBinary = false) {
+export async function cfRun(p, model, body, isBinary = false) {
   const res = await fetch(cfRunBase(p) + model, {
     method: 'POST',
     headers: { Authorization: `Bearer ${p.key}`, ...(isBinary ? {} : { 'Content-Type': 'application/json' }) },

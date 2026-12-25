@@ -30,8 +30,8 @@ main() {
     echo "$CHANGED" | grep -q '^hero-sync/' && systemctl start --no-block hero-sync.service
   fi
   echo "[$(date -Is)] updated to $(git log -1 --format='%h %s')" >> /opt/raddad/data/update.log
-  # تعديلات ما بتأثر عالمجيب (طلب سجل، GitHub، ملاحظات، صفحات public/ لأنها بتنقرا من الديسك): ما منعيد التشغيل
-  if [ -n "$CHANGED" ] && ! echo "$CHANGED" | grep -qvE '^(deploy/diag-request|deploy/diag\.pub\.pem|\.github/|hero-sync/|public/|README|.*\.md$)'; then return 0; fi
+  # تعديلات ما بتأثر عالمجيب (طلب سجل، GitHub، ملاحظات، صفحات public/ لأنها بتنقرا من الديسك، وsrc/ship/ لأن ko-ship.js بيحمّل الجديد لحالو): ما منعيد التشغيل
+  if [ -n "$CHANGED" ] && ! echo "$CHANGED" | grep -qvE '^(deploy/diag-request|deploy/diag\.pub\.pem|\.github/|hero-sync/|public/|src/ship/|tools/|README|.*\.md$)'; then return 0; fi
   systemctl restart raddad
 }
 main "$@"; exit 0

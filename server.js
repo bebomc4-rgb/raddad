@@ -19,6 +19,7 @@ import './src/routes-v2.js'; // نقاط الواجهة الجديدة (/next)
 import './src/ko-wholesale.js'; // (2/12/2026) شغل صور الجملة بالخلفية (قراءة + تعديل) حتى لو اللوحة مسكّرة
 import './src/hetzner-watch.js'; // (7/12/2026) بيسأل Hetzner كل ساعة إذا CX33 توفّر، وبيبعت لصاحب المتجر واتساب
 import { siteWatchInfo } from './src/site-watch.js'; // (25/12/2026) بيفتح موقع KO SPORT كل دقيقتين، وإذا وقف بيبعت لصاحب المتجر واتساب
+import { shipInfo } from './src/ko-ship.js'; // (25/12/2026) صور وصولات الشحن من صاحب المتجر ← لرقم الزبون المكتوب بالوصل
 import './src/ko-stock.js'; // (6/12/2026) طابور رسائل «خبّرني لما يرجع» (بيبعت على مهل، ومحفوظ بملف)
 import { HttpError, readBody, json, parseCookies, serveFile, fileVersion } from './src/http.js';
 import { userFromToken } from './src/security.js';
@@ -81,7 +82,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // مين شغّال هلق (الكمبيوتر ولا الموبايل الاحتياط) — بيسألو الموبايل كل 30 ثانية
-    if (pathname === '/api/whoami') return json(res, 200, { ...failoverStatus(), version: CODE_VERSION, wa: statusAll()[process.env.KO_TENANT_ID || 1]?.status || 'off', site: siteWatchInfo() }); // wa: واتساب المتجر متصل؟ (open)، site: آخر فحص للموقع
+    if (pathname === '/api/whoami') return json(res, 200, { ...failoverStatus(), version: CODE_VERSION, wa: statusAll()[process.env.KO_TENANT_ID || 1]?.status || 'off', site: siteWatchInfo(), ship: shipInfo() }); // wa: واتساب المتجر متصل؟ (open)، site: آخر فحص للموقع
     // KO SPORT: كل مناطق دمشق وريف دمشق من OpenStreetMap (أسماء أماكن عامة، بلا معلومات شخصية).
     // Cloudflare ممنوع من Overpass، فالسيرفر بيجيبها وبيحفظها 30 يوم، وموقع KO بيقراها من هون.
     if (pathname === '/api/ko-places') {

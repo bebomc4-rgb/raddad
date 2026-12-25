@@ -599,11 +599,27 @@ async function koSendAcked(sock, to, txt, ms) {
   const onUpd = (ups) => { for (const u of ups || []) if (u.key?.id === id && u.update?.status != null) { if (u.update.status === 0) hit('rejected', (u.update.messageStubParameters || []).join(',')); else if (u.update.status >= 2) hit(u.update.status >= 3 ? 'delivered' : 'ok'); } };
   sock.ws.on('frame', onFrame); sock.ev.on('messages.update', onUpd);
   try {
-    await sock.sendMessage(to, { text: txt }, { messageId: id });
+    await sock.sendMessage(to, typeof txt === 'string' ? { text: txt } : txt, { messageId: id });
     for (let i = 0; i < ms / 250 && !verdict; i++) await new Promise(r => setTimeout(r, 250));
     return { v: verdict || 'no-ack', why, id };
   } catch (e) { return { v: 'send-failed', why: e.message, id }; }
   finally { try { sock.ws.off('frame', onFrame); sock.ev.off('messages.update', onUpd); } catch {} }
+}
+// (25/12/2026) الاتصال الشغّال هلق (لـ ko-ship.js)، وصورة وصل الشحن للزبون: منستنى تأكيد الواتساب متل رد التأكيد.
+// ← { ok, id } أو { ok: false, why }: nowa = الرقم ما عليه واتساب، off = البوت مو متصل، أو سبب الرفض
+export const openSock = (tenantId) => { const s = sessions.get(tenantId); return s?.sock && s.status === 'open' ? s.sock : null; };
+export async function sendSure(tenantId, phone, content, { tries = 2, ms = 20_000 } = {}) {
+  const live = async () => { for (let w = 0; w < 30; w++) { const k = openSock(tenantId); if (k) return k; await new Promise(r => setTimeout(r, 1000)); } return null; };
+  if (!(await live())) return { ok: false, why: 'off' };
+  if ((await hasWhatsApp(tenantId, phone, 8000)) === false) return { ok: false, why: 'nowa' };
+  const { markBotSent } = await import('../agent.js'); let r = null;
+  for (let i = 0; i < tries; i++) {
+    const sock = await live(); if (!sock) return { ok: false, why: 'off' };
+    r = await koSendAcked(sock, `${phone}@s.whatsapp.net`, content, ms); if (r.id) markBotSent(r.id);
+    if (r.v === 'ok' || r.v === 'delivered') return { ok: true, id: r.id };
+    await new Promise(res => setTimeout(res, r.why === '463' ? 6000 : 2500)); // 463: Baileys عم يطلب رمز الخصوصية بالخلفية (أول رسالة لرقم جديد)
+  }
+  return { ok: false, why: `${r?.v || '-'}${r?.why ? ' ' + String(r.why).slice(0, 60) : ''}` };
 }
 async function koSendSure(tenantId, sock0, jid, phone, txt, markBotSent) {
   const pn = phone ? `${phone}@s.whatsapp.net` : '';
