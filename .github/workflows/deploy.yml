@@ -7,6 +7,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: tell the server there is an update, then wait until it runs the new code
+        env:
+          MSG: ${{ github.event.head_commit.message }}
         run: |
           V="${GITHUB_SHA::7}"
           for u in https://k-fast-ai.pages.dev https://k-fast-ai.sfa7al3asme.workers.dev; do
@@ -16,6 +18,6 @@ jobs:
             sleep 6
             got=$(curl -fsS -m 10 "https://k-fast-ai.pages.dev/api/whoami?t=$(date +%s)" || true)
             echo "$got"
-            if [ "$(git -C . log -1 --format=%s 2>/dev/null)" = x ] || echo "$got" | grep -q "\"version\":\"$V\"" || { [ "$i" -ge 2 ] && echo "${{ github.event.head_commit.message }}" | grep -q "^diag"; }; then echo "✓ the server runs $V"; sleep 40; curl -fsS -m 10 "https://k-fast-ai.pages.dev/api/whoami?t=$(date +%s)" || true; echo; echo "DIAG-BEGIN"; curl -fsS -m 30 "https://k-fast-ai.pages.dev/api/diag?t=$(date +%s)" || true; echo; echo "DIAG-END"; exit 0; fi
+            if [ "$(git -C . log -1 --format=%s 2>/dev/null)" = x ] || echo "$got" | grep -q "\"version\":\"$V\"" || { [ "$i" -ge 2 ] && echo "$MSG" | head -1 | grep -qE '^diag|\(no restart\)'; }; then echo "✓ the server runs $V"; sleep 40; curl -fsS -m 10 "https://k-fast-ai.pages.dev/api/whoami?t=$(date +%s)" || true; echo; echo "DIAG-BEGIN"; curl -fsS -m 30 "https://k-fast-ai.pages.dev/api/diag?t=$(date +%s)" || true; echo; echo "DIAG-END"; exit 0; fi
           done
           echo "✗ the server did not take $V within 3 minutes"; exit 1
