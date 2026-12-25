@@ -377,6 +377,22 @@ const migrations = [
     tok_out INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (tenant_id, day, via)
   );
+  `,
+  // 25: (25/12/2026) الزباين يلي ناطرين جواب (بيضلو محفوظين إذا البوت عاد التشغيل أو الذكاء وقف)، والطلب يلي ناطر تأكيد الزبون بالواتساب
+  `
+  CREATE TABLE IF NOT EXISTS waiting (
+    contact_id INTEGER PRIMARY KEY REFERENCES contacts(id) ON DELETE CASCADE,
+    tenant_id INTEGER NOT NULL,
+    since INTEGER NOT NULL,               -- وقت أول رسالة بلا جواب
+    next_at INTEGER NOT NULL,             -- إيمت منرجع نجرّب
+    tries INTEGER NOT NULL DEFAULT 0,
+    told INTEGER NOT NULL DEFAULT 0       -- 1 = صاحب المتجر وصلو خبر
+  );
+  CREATE TABLE IF NOT EXISTS ko_pending (
+    contact_id INTEGER PRIMARY KEY REFERENCES contacts(id) ON DELETE CASCADE,
+    data TEXT NOT NULL,
+    at INTEGER NOT NULL
+  );
   `
 ];
 

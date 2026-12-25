@@ -5,16 +5,18 @@ const voiceRepliesOn = () => { try { return getSetting('voice_replies', false) =
 import { emit } from './events.js';
 import { getTenant, aiAllowance, subscriptionExpired } from './tenants.js';
 import { trialStatus } from './trial.js';
-import { chat, resolveAI, parseJSON } from './ai.js';
+import { chat, resolveAI, parseJSON, brainRest } from './ai.js';
 import { searchProducts, catalogSummary, featuredProducts, productForAI } from './products.js';
-import { isKoTenant, koSearch, koFeatured, koGet, koCaption, koFresh, koSent, koMentioned, koCleanReply, koImage, koSpellNote, koIdsInText, koHistoryText, koColors, ASKS_COLOR, koAskedSpec, koMatchSpec, koManagerMsg, ASKS_PHOTO, koLearn, koLearnedNote, koStripColors, KO_CARDS, ASKS_PRODUCT } from './ko-catalog.js';
+import { isKoTenant, koSearch, koFeatured, koGet, koCaption, koFresh, koSent, koMentioned, koCleanReply, koImage, koSpellNote, koIdsInText, koHistoryText, koColors, ASKS_COLOR, koAskedSpec, koMatchSpec, koManagerMsg, ASKS_PHOTO, koLearn, koLearnedNote, koStripColors, KO_CARDS, ASKS_PRODUCT, koWant, koByName, koCardsIn, koQuoted, koShipLine, koRate, koCatSummary, koFee, koLinked } from './ko-catalog.js';
+import { Live as C } from './ko-live.js';
+import { koPend, koPendDel, koOrderAnswer, koOrderDraft, koOrderNag, koOrderNote } from './ko-order.js';
 import { normalize, clamp, phoneFromJid } from './text.js';
-import { sendToCustomer, saveContact, realName, setRealName, bookName } from './whatsapp/index.js';
+import { sendToCustomer, saveContact, realName, setRealName, bookName, status as waStatus } from './whatsapp/index.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './config.js';
 import { isActive } from './failover.js';
-import { koMenu, koMenuHint } from './ko-menu.js';
+import { koMenu, koMenuHint, koMenuOpen } from './ko-menu.js';
 import { similarExamples, learnFromLive } from './style.js';
 import { editImage, EDIT_WORDS } from './imageedit.js';
 import { productsWants, productsHandle } from './wa-products.js';
@@ -32,7 +34,17 @@ function scheduleLearn(tenant, contactId) {
 }
 
 const HISTORY = 24;
-const state = new Map(); // key -> { timer, running, again }
+const state = new Map(); // key -> { timer, running, again, first, redo }
+const now = () => Math.floor(Date.now() / 1000);
+
+// ===== (25/12/2026) الزباين يلي ناطرين جواب: محفوظين بقاعدة البيانات، فإذا الذكاء وقف أو البوت عاد التشغيل بنص الرد، منرجع نرد عليهن =====
+const WAIT_VIA = 'انتظار'; // رسالة «ثواني وبرد عليك»: بتبين باللوحة، بس ما بتنحسب جواب
+const LATE = 600;          // رسالة عمرها أكتر من 10 دقايق (كان البوت طافي): منعتذر عن التأخير
+const KEEP = 24 * 3600;    // أقدم من يوم: ما منرد لحالنا، منخبّر صاحب المتجر
+const lastReal = (cid) => q.get("SELECT id, direction, sender, body, created_at FROM messages WHERE contact_id = ? AND COALESCE(ai_via, '') <> ? ORDER BY id DESC LIMIT 1", cid, WAIT_VIA);
+const unanswered = (cid) => q.all(`SELECT id, body, media_url, created_at FROM messages WHERE contact_id = ? AND direction = 'in' AND id > COALESCE((SELECT MAX(id) FROM messages WHERE contact_id = ? AND direction = 'out' AND COALESCE(ai_via, '') <> ?), 0) ORDER BY id DESC LIMIT 30`, cid, cid, WAIT_VIA).reverse();
+const owe = (tenant, contact, at, nextAt) => q.run('INSERT INTO waiting (contact_id, tenant_id, since, next_at) VALUES (?, ?, ?, ?) ON CONFLICT(contact_id) DO UPDATE SET next_at = excluded.next_at', contact.id, tenant.id, at, nextAt);
+const paid = (cid) => q.run('DELETE FROM waiting WHERE contact_id = ?', cid);
 
 // ===== جهات الاتصال والرسائل =====
 export function upsertContact(tenantId, { jid, phone, name }) {
@@ -47,9 +59,9 @@ export function upsertContact(tenantId, { jid, phone, name }) {
   return c;
 }
 
-export function logMessage(tenantId, contactId, { direction, sender, body, media_url = null, wa_id = null, ai_via = null }) {
-  const r = q.run('INSERT INTO messages (tenant_id, contact_id, direction, sender, body, media_url, wa_id, ai_via) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    tenantId, contactId, direction, sender, body ?? '', media_url, wa_id, ai_via);
+export function logMessage(tenantId, contactId, { direction, sender, body, media_url = null, wa_id = null, ai_via = null, at = 0 }) {
+  const r = q.run('INSERT INTO messages (tenant_id, contact_id, direction, sender, body, media_url, wa_id, ai_via, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    tenantId, contactId, direction, sender, body ?? '', media_url, wa_id, ai_via, at || now());
   q.run(`UPDATE contacts SET last_message = ?, last_at = unixepoch(), unread = CASE WHEN ? = 'in' THEN unread + 1 ELSE unread END WHERE id = ?`,
     clamp(body || (media_url ? '📷 صورة' : ''), 200), direction, contactId);
   bumpUsage(tenantId, direction === 'in' ? 'msgs_in' : 'msgs_out');
@@ -59,7 +71,8 @@ export function logMessage(tenantId, contactId, { direction, sender, body, media
 }
 
 // ===== نقطة الدخول: كل رسالة واردة من واتساب بتمر من هون =====
-export function handleInbound(tenantId, { jid, phone, name, text, waId, fromMe = false, mediaNote = null, mediaUrl = null }) {
+// at = وقت الرسالة الحقيقي إذا وصلت متأخرة (كان البوت طافي)
+export function handleInbound(tenantId, { jid, phone, name, text, waId, fromMe = false, mediaNote = null, mediaUrl = null, at = 0 }) {
   const tenant = getTenant(tenantId);
   if (!tenant) return;
   // ميتا أحياناً بتعيد إرسال نفس الرسالة — منتجاهل المكرر
@@ -69,7 +82,7 @@ export function handleInbound(tenantId, { jid, phone, name, text, waId, fromMe =
 
   if (fromMe) {
     // صاحب المتجر رد بنفسه من موبايله → البوت بيسكت لهالعميل فترة
-    logMessage(tenantId, contact.id, { direction: 'out', sender: 'human', body, wa_id: waId });
+    logMessage(tenantId, contact.id, { direction: 'out', sender: 'human', body, wa_id: waId, at });
     scheduleLearn(tenant, contact.id);
     const mins = Number(tenant.settings.human_takeover_minutes) || 0;
     // رسالة تلقائية من واتساب بزنس (رسالة الغياب/الترحيب) مو رد حقيقي منك: ما منوقّف البوت
@@ -77,14 +90,16 @@ export function handleInbound(tenantId, { jid, phone, name, text, waId, fromMe =
     const lastInT = lastIn ? (typeof lastIn.created_at === 'number' ? lastIn.created_at * (lastIn.created_at < 1e12 ? 1000 : 1) : Date.parse(String(lastIn.created_at).replace(' ', 'T') + (/[zZ+]/.test(String(lastIn.created_at)) ? '' : 'Z'))) : 0;
     const autoMsg = /غير متوفرين|مو متوفرين|خارج (أوقات|ساعات)? ?الدوام|الدوام م[نـ]|شكراً لتواصلك|سنرد عليك|منرد عليك بأقرب/.test(body) || (lastInT && Date.now() - lastInT < 4000);
     if (autoMsg) console.log(`[agent] tenant ${tenantId}: auto-reply from WhatsApp Business — bot keeps replying`);
-    if (mins > 0 && !autoMsg) {
-      q.run('UPDATE contacts SET bot_paused_until = MAX(bot_paused_until, unixepoch() + ?) WHERE id = ?', mins * 60, contact.id);
+    if (!autoMsg) { // إنسان رد: المحادثة صارت معو، والبوت ما بيرجع لحالو إلا على رسالة جديدة بعد ما تخلص ساعتو
+      paid(contact.id); q.run('UPDATE contacts SET needs_human = 0 WHERE id = ? AND needs_human = 1', contact.id);
+      const until = (at || now()) + mins * 60;
+      if (mins > 0 && until > now()) q.run('UPDATE contacts SET bot_paused_until = MAX(bot_paused_until, ?) WHERE id = ?', until, contact.id);
       emit(tenantId, 'contact', { contact_id: contact.id });
     }
     return;
   }
 
-  logMessage(tenantId, contact.id, { direction: 'in', sender: 'customer', body, media_url: mediaUrl, wa_id: waId });
+  logMessage(tenantId, contact.id, { direction: 'in', sender: 'customer', body, media_url: mediaUrl, wa_id: waId, at });
   // تعديل الصور عالواتس ملغى نهائياً (صاحب المتجر طلب). الصور بتنعامل متل أي رسالة عادية
   if (false && isOwner(tenant, contact) && ownerImageCommand(tenant, contact, text, mediaUrl)) return;
   if (!isActive()) return; // الموبايل الاحتياط: بيسجّل الرسالة بس، الكمبيوتر هوي يلي بيرد
@@ -94,7 +109,13 @@ export function handleInbound(tenantId, { jid, phone, name, text, waId, fromMe =
     productsHandle(tenant, contact, { text, mediaUrl, mediaNote }, t => t && send(tenant, contact, { text: t, via: 'منتجات الموقع' }).catch(e => console.error('[wa-products] send', e.message)));
     return;
   }
-  scheduleReply(tenant, contact.id);
+  // الزبون ناطر جواب: منحفظو قبل أي شي. (وضع التجربة أو البوت موقوف أو عم يحكي مع صاحب المتجر: مو شغل البوت)
+  const t0 = at || now(), late = t0 < now() - LATE;
+  if (t0 < now() - KEEP) { tooOld(tenant, contact, body); return; }
+  if (!canBotReply(tenant, contact)) owe(tenant, contact, t0, late ? now() + 5 : now() + 45);
+  else if (contact.needs_human && contact.bot_paused_until > now() && contact.bot_paused_until < now() + 3700) owe(tenant, contact, t0, contact.bot_paused_until + 5); // حوّلناه لموظف: إذا ما حدا رد خلال ساعة، البوت بيرجع يساعدو
+  if (late) return; // sweepWaiting بيرد عليهن على مهل (4 سوا)، مو كلهن بنفس اللحظة
+  scheduleReply(tenant, contact.id, { text, media: !!(mediaNote || mediaUrl) });
 }
 
 // ===== صاحب المتجر بيعدّل صور بالكلام =====
@@ -156,6 +177,8 @@ export function botWillHandle(tenantId, { jid, phone }) {
 }
 // منجهّز الصوت المجاني (Piper + ffmpeg) بالخلفية من أول ما يقوم المجيب
 setTimeout(() => import('./tts.js').catch(e => console.error('[tts] load', e.message)), 5000);
+// كلام الزبون نفسو: بلا الرسالة يلي ردّ عليها، وبلا وصف الصورة يلي كتبو الذكاء (الصوتية: يلي قالو)
+const spoken = (t) => noQuote(t).replace(/📷 \([^)]*\)\s*:[\s\S]*$/u, '').replace(/🎤 \([^)]*\)\s*:/u, '').replace(/\[(?:العميل|ملصق|ملف|جهة اتصال|موقع العميل)[^\]]*\]/g, '').trim();
 const noQuote = (t) => String(t || '').replace(/↩️ \(الزبون عم يرد على هالرسالة: «[\s\S]*?»\)/g, ' ').trim();
 function canBotReply(tenant, contact) {
   if (tenant.status !== 'active' || !tenant.bot_enabled) return 'البوت موقوف';
@@ -188,75 +211,187 @@ function isWorkTime(s) {
   return a <= b ? mins >= a && mins < b : mins >= a || mins < b;
 }
 
-function scheduleReply(tenant, contactId) {
+// (25/12/2026) الزبون بيكتب على دفعات («مرحبا» «بدي كفوف» «ملاكمة» «قياس 14»): منستنى ليخلّص ومنرد رد واحد كامل.
+// كل رسالة جديدة بترجع تبلّش العد، وأكتر شي 25 ثانية من أول رسالة
+const MAX_RUN = 8; let runs = 0;
+function scheduleReply(tenant, contactId, { text = '', media = false, wait = null } = {}) {
   const key = `${tenant.id}:${contactId}`;
   const st = state.get(key) || {};
   state.set(key, st);
   if (st.running) { st.again = true; return; }
   clearTimeout(st.timer);
-  const delay = Math.max(0, Math.min(30, Number(tenant.settings.reply_delay_sec) || 0)) * 1000;
-  st.timer = setTimeout(() => runReply(tenant.id, contactId, key), delay);
+  const t = Date.now(); if (!st.first) st.first = t;
+  const ko = isKoTenant(tenant), least = Math.max(0, Math.min(30, Number(tenant.settings.reply_delay_sec) || 0)) * 1000;
+  let ms = wait ?? Math.max(least, ko ? C.waitFor(text, { media, menu: koMenuOpen(contactId), confirm: !!koPend(contactId) }) : C.waitFor(text, { media }));
+  ms = Math.max(300, Math.min(ms, Math.max(least, st.first + C.WAIT_MAX - t)));
+  const go = () => { if (runs >= MAX_RUN) { st.timer = setTimeout(go, 700); return; } st.timer = null; runReply(tenant.id, contactId, key); }; // زحمة: 8 ردود سوا، والباقي بالدور
+  st.timer = setTimeout(go, ms);
 }
 
-async function runReply(tenantId, contactId, key) {
-  const st = state.get(key);
-  st.running = true; st.again = false;
+// «ثواني وبرد عليك»: مرة وحدة لكل سؤال، وبعدها الجواب بيجي لحالو
+async function sayWait(tenant, contact) {
   try {
-    const tenant = getTenant(tenantId);
-    const contact = q.get('SELECT * FROM contacts WHERE id = ?', contactId);
+    const from = q.get("SELECT COALESCE(MAX(id), 0) AS id FROM messages WHERE contact_id = ? AND direction = 'out' AND COALESCE(ai_via, '') <> ?", contact.id, WAIT_VIA).id;
+    const first = unanswered(contact.id)[0]; if (!first || first.created_at < now() - LATE) return; // رسالة قديمة: ما منوعدو بـ «ثواني»
+    if (q.get('SELECT 1 FROM messages WHERE contact_id = ? AND ai_via = ? AND id > ?', contact.id, WAIT_VIA, from)) return;
+    await send(tenant, contact, { text: 'ثواني وبرد عليك 🙏', via: WAIT_VIA });
+  } catch (e) { console.error('[wait]', e.message); }
+}
+
+const BACK = [20, 45, 120, 300, 600]; // بعد كم ثانية منرجع نجرّب
+async function runReply(tenantId, contactId, key) {
+  const st = state.get(key) || {}; state.set(key, st);
+  st.running = true; st.again = false; st.first = 0; runs++;
+  let slow = null, tenant = null, contact = null;
+  try {
+    tenant = getTenant(tenantId);
+    contact = q.get('SELECT * FROM contacts WHERE id = ?', contactId);
     if (!tenant || !contact) return;
-    const last = q.get('SELECT direction FROM messages WHERE contact_id = ? ORDER BY id DESC LIMIT 1', contactId);
-    if (last?.direction !== 'in') return; // ما في شي جديد ليرد عليه
+    if (lastReal(contactId)?.direction !== 'in') { paid(contactId); return; } // ما في شي جديد ليرد عليه
     const blocked = canBotReply(tenant, contact);
     if (blocked) { console.log(`[agent] tenant ${tenantId}: not replying to ${contact.phone || contact.jid} — ${blocked}`); emit(tenantId, 'skip', { contact_id: contactId, reason: blocked }); return; }
     console.log(`[agent] tenant ${tenantId}: replying to ${contact.phone || contact.jid}`);
+    const ko = isKoTenant(tenant), asked = unanswered(contactId), upTo = asked.at(-1).id, late = asked[0].created_at < now() - LATE;
+    const text = asked.map(m => spoken(m.body)).filter(Boolean).join('\n'), row = q.get('SELECT tries FROM waiting WHERE contact_id = ?', contactId);
+    const done = () => { if (!st.again) paid(contactId); };
 
-    // طلب موظف بكلمة مفتاحية → تحويل مباشر بدون ذكاء اصطناعي
-    const lastIn = q.get("SELECT body FROM messages WHERE contact_id = ? AND direction = 'in' ORDER BY id DESC LIMIT 1", contactId);
-    const kws = String(tenant.settings.handoff_keywords || '').split(/[,،\n]/).map(k => normalize(k)).filter(Boolean);
-    if (kws.length && kws.some(k => normalize(lastIn?.body || '').includes(k))) {
-      await doHandoff(tenant, contact, 'العميل طلب موظف');
+    // بدو موظف عن جد (مو كل ما ذكر كلمة «موظف»): تحويل مباشر بلا ذكاء
+    if (C.wantsHuman(text, tenant.settings.handoff_keywords)) {
       await send(tenant, contact, { text: 'أكيد 🙏 حوّلت محادثتك لفريقنا وبيرد عليك حدا بأقرب وقت.' });
+      await doHandoff(tenant, contact, 'طلب يحكي مع موظف', text); done();
       return;
     }
 
-    // Ko Sport: قائمة الأقسام بالأرقام («ko» ← رقم ← صور القسم)، بدون ذكاء اصطناعي
-    if (isKoTenant(tenant)) {
+    if (ko) {
+      // Ko Sport: قائمة الأقسام بالأرقام («ko» ← رقم ← صور القسم)، بدون ذكاء اصطناعي
       try {
-        const menuSend = (text, image) => send(tenant, contact, { text, image, via: 'قائمة الأقسام' });
-        if (await koMenu(contact, noQuote(lastIn?.body || ''), menuSend)) return;
+        const menuSend = (t, image) => send(tenant, contact, { text: t, image, via: 'قائمة الأقسام' });
+        if (await koMenu(contact, noQuote(asked.at(-1).body || ''), menuSend)) { done(); return; }
       } catch (e) { console.error('[ko-menu]', e.message); }
+      const ctx = koCtx(tenant, contact, q.all("SELECT direction, body FROM (SELECT id, direction, body FROM messages WHERE contact_id = ? AND COALESCE(ai_via, '') <> ? ORDER BY id DESC LIMIT ?) ORDER BY id", contactId, WAIT_VIA, HISTORY));
+      if (C.asksFacts(text).includes('fee')) ctx.fee = await koFee(ctx.gov, ctx.area).catch(() => null); // «قديش التوصيل على جرمانا؟»: الرقم من الموقع
+      // «أكّد» أو جواب عن معلومة ناقصة بالطلب
+      const a = await koOrderAnswer(contactId, text, ctx);
+      if (a) {
+        const facts = C.factBlocks(text, ctx).filter(b => b.k === 'ret').map(b => b.text);
+        await send(tenant, contact, { text: [...facts, a.text].join('\n\n'), via: 'الطلب' });
+        if (a.order) { koPendDel(contactId); keepOrder(tenant, contact, a.order, a.items); }
+        done(); return;
+      }
+      const quick = C.koQuick(tenant, text, ctx); // «كيف الدفع؟»، «إنت بوت؟»…: جواب أكيد فوراً
+      if (quick) { await send(tenant, contact, { text: lateNote(late) + quick + nag(contactId, ctx.girl), via: 'جواب جاهز' }); done(); return; }
     }
 
     const allow = aiAllowance(tenant);
     if (!allow.ok) {
       notifyOnce(tenant, `limit:${new Date().toISOString().slice(0, 10)}`, `⚠️ وصلت للحد اليومي للردود الذكية (${allow.limit}). البوت متوقف لبكرا. فيك ترقّي الخطة أو تضيف مفتاحك الخاص من الإعدادات.`);
+      q.run('UPDATE waiting SET next_at = ? WHERE contact_id = ?', now() + 1800, contactId);
       return;
     }
 
     if (tenant.settings.typing_indicator) sendTyping(tenant, contact);
-    const history = q.all('SELECT * FROM (SELECT * FROM messages WHERE contact_id = ? ORDER BY id DESC LIMIT ?) ORDER BY id', contactId, HISTORY);
-    const result = await think(tenant, contact, history);
+    slow = setTimeout(() => sayWait(tenant, contact), 12_000);
+    const history = q.all("SELECT * FROM (SELECT * FROM messages WHERE contact_id = ? AND COALESCE(ai_via, '') <> ? ORDER BY id DESC LIMIT ?) ORDER BY id", contactId, WAIT_VIA, HISTORY);
+    const result = await think(tenant, contact, history, { tries: row?.tries || 0 });
+    clearTimeout(slow); slow = null;
     bumpUsage(tenantId, 'ai_replies');
+    // كتب شي جديد والبوت عم يفكر: منرجع نفكر بكل رسايلو سوا (مرتين بالكتير)، بدل ما يوصلو رد ناقص
+    if (q.get("SELECT 1 FROM messages WHERE contact_id = ? AND direction = 'in' AND id > ?", contactId, upTo) && (st.redo || 0) < 2) { st.redo = (st.redo || 0) + 1; st.again = true; return; }
+    st.redo = 0; result._late = late;
     await act(tenant, contact, result);
+    done();
   } catch (e) {
+    clearTimeout(slow);
     console.error(`[agent] tenant ${tenantId}:`, e.message);
     emit(tenantId, 'agent_error', { contact_id: contactId, error: e.message });
-    const t = getTenant(tenantId);
-    if (t) notifyOnce(t, `err:${e.message.slice(0, 40)}`, `⚠️ البوت ما قدر يرد: ${e.message}`);
+    if (tenant && contact) {
+      const w = q.get('SELECT tries FROM waiting WHERE contact_id = ?', contactId), n = w?.tries || 0;
+      if (w) q.run('UPDATE waiting SET tries = tries + 1, next_at = ? WHERE contact_id = ?', now() + BACK[Math.min(n, BACK.length - 1)], contactId);
+      await sayWait(tenant, contact); // sweepWaiting بيرجع يجرّب، وإذا ضل بلا جواب ربع ساعة بيوصل خبر لصاحب المتجر
+    }
   } finally {
-    st.running = false;
-    if (st.again) { const t = getTenant(tenantId); if (t) scheduleReply(t, contactId); }
+    clearTimeout(slow);
+    st.running = false; runs--;
+    if (st.again) { const t = getTenant(tenantId), last = lastReal(contactId); if (t && last?.direction === 'in') scheduleReply(t, contactId, { text: last.body || '' }); }
   }
 }
+const lateNote = (late) => (late ? 'عذراً على التأخير 🙏\n' : '');
+const nag = (cid, girl) => { const t = koOrderNag(cid, girl); return t ? '\n\n' + t : ''; };
+
+// كل 10 ثواني: مين لساتو ناطر جواب؟ (ذكاء كان واقف، إعادة تشغيل بنص الرد، رسائل وصلت والبوت طافي، أو حوّلناه لموظف وما حدا رد خلال ساعة)
+const STUCK = Number(process.env.STUCK_SEC) || 900;
+let sweeping = false;
+export async function sweepWaiting() {
+  if (sweeping || !isActive()) return; sweeping = true;
+  try {
+    let started = 0;
+    for (const w of q.all('SELECT * FROM waiting WHERE next_at <= ? ORDER BY since LIMIT 60', now())) {
+      const key = `${w.tenant_id}:${w.contact_id}`, st = state.get(key);
+      if (st?.running || st?.timer) continue;
+      const tenant = getTenant(w.tenant_id), contact = q.get('SELECT * FROM contacts WHERE id = ?', w.contact_id);
+      if (!tenant || !contact || lastReal(w.contact_id)?.direction !== 'in' || w.since < now() - KEEP) { paid(w.contact_id); continue; }
+      if (waStatus(tenant)?.status !== 'open') continue;
+      if (canBotReply(tenant, contact)) { // تحويل لموظف لساتو شغّال: منستنى يخلص. غير هيك (وضع التجربة، البوت انطفى…) مو شغلنا
+        if (contact.bot_paused_until > now() && contact.bot_paused_until < now() + 3700) q.run('UPDATE waiting SET next_at = ? WHERE contact_id = ?', contact.bot_paused_until + 5, w.contact_id); else paid(w.contact_id);
+        continue;
+      }
+      if (started >= 4 || runs >= MAX_RUN) break;
+      started++; q.run('UPDATE waiting SET next_at = ? WHERE contact_id = ?', now() + 60, w.contact_id);
+      runReply(w.tenant_id, w.contact_id, key);
+    }
+    // ربع ساعة بلا جواب: خبر لصاحب المتجر (مرة وحدة لكل زبون، وكلهن برسالة وحدة)
+    const stuck = q.all('SELECT w.*, c.name, c.phone, c.jid, c.bot_paused_until FROM waiting w JOIN contacts c ON c.id = w.contact_id WHERE w.told = 0 AND w.since < ? AND c.bot_paused_until <= ? ORDER BY w.since LIMIT 15', now() - STUCK, now());
+    for (const tid of new Set(stuck.map(x => x.tenant_id))) {
+      const tenant = getTenant(tid), L = stuck.filter(x => x.tenant_id === tid && (x.tries > 0 || x.since < now() - STUCK * 2)); if (!tenant || !L.length || waStatus(tenant)?.status !== 'open') continue;
+      for (const x of L) q.run('UPDATE waiting SET told = 1 WHERE contact_id = ?', x.contact_id);
+      await notifyOwner(tenant, `⚠️ *ما قدرت رد على ${L.length === 1 ? 'هالزبون' : L.length + ' زباين'} لهلق*\n${L.map(x => who(tenant, x) + ' «' + clamp(noQuote(lastReal(x.contact_id)?.body || '').replace(/\s+/g, ' '), 80) + '»').join('\n')}\nعم حاول كل شوي، وإذا فيك ردّ عليهن إنت.`);
+    }
+  } catch (e) { console.error('[waiting]', e.message); }
+  finally { sweeping = false; }
+}
+setInterval(sweepWaiting, Number(process.env.SWEEP_MS) || 10_000).unref?.();
+// زباين كان البوت ساكت عنهن للأبد (التحويل القديم): بيرجع يحكي معهن عادي. (يلي وقّفتو إنت من اللوحة بيضل موقوف)
+try { const n = q.run('UPDATE contacts SET bot_paused_until = 0 WHERE needs_human = 1 AND bot_paused_until >= 4102444800').changes; if (n) console.log(`[handoff] ${n} chat(s) from the old forever-pause are open again`); } catch (e) { console.error('[handoff]', e.message); }
+// «اسم + رقم + رابط» للتنبيهات
+function who(tenant, c) {
+  const ph = c.phone || phoneFromJid(c.jid), nm = (ph && realName(tenant, ph)) || c.name || '';
+  return `👤 ${nm || 'زبون'}${ph ? ` — +${ph}\nhttps://wa.me/${ph}` : ''}`;
+}
+// رسائل أقدم من يوم (البوت كان طافي أكتر من هيك): ما منرد لحالنا، منخبّر صاحب المتجر مين هنّي
+let oldQ = [], oldT = null;
+function tooOld(tenant, contact, body) {
+  if (canBotReply(tenant, contact)) return;
+  if (!oldQ.some(x => x.id === contact.id)) oldQ.push({ id: contact.id, t: `${who(tenant, contact)} «${clamp(noQuote(body).replace(/\s+/g, ' '), 60)}»` });
+  clearTimeout(oldT); oldT = setTimeout(() => { const L = oldQ.splice(0); if (L.length) notifyOwner(tenant, `⚠️ *في ${L.length} زباين كتبو من أكتر من يوم والبوت كان طافي.* ما رديت عليهن لحالي:\n${L.slice(0, 20).map(x => x.t).join('\n')}`); }, 30_000);
+}
+
+// ===== كلشي بيعرفو البوت عن هالزبون بهالمحادثة =====
+const GIRL = /(^|\s)(انا|أنا)\s*(بنت|صبيه|صبية|مرا|امرأة|سيدة|ست)(\s|$)/;
+function koCtx(tenant, contact, history) {
+  const ph = String(contact?.phone || phoneFromJid(contact?.jid || '') || '').replace(/\D/g, ''), saved = contact && ph ? realName(tenant, ph) : '';
+  const ins = history.filter(m => m.direction === 'in').map(m => spoken(m.body)), outs = history.filter(m => m.direction === 'out').map(m => m.body || '');
+  let gov = '', area = ''; // آخر محافظة حكى عنها، وإلا المنطقة المحفوظة مع اسمو، وإلا آخر طلب
+  for (let i = ins.length - 1; i >= 0 && !gov; i--) { const g = C.govOf(ins[i]); if (g) { gov = g.gov; area = g.area; } }
+  const last = history.at(-1); if (!gov && last?.direction === 'in' && /(محافظة|وين التوصيل|منطقة|من وين|لوين)/.test(outs.at(-1) || '')) { const g = C.govOf(spoken(last.body), { answer: true }); if (g) { gov = g.gov; area = g.area; } }
+  if (!gov && / - /.test(saved)) gov = C.govOf(saved.split(' - ').slice(1).join(' '), { answer: true })?.gov || '';
+  if (!gov && contact?.id) gov = C.govOf(q.get('SELECT address FROM orders WHERE contact_id = ? ORDER BY id DESC LIMIT 1', contact.id)?.address || '', { answer: true })?.gov || '';
+  const cards = koCardsIn(history), news = history.slice(history.map(m => m.direction).lastIndexOf('out') + 1).filter(m => m.direction === 'in').map(m => m.body || '').join('\n');
+  const linked = koLinked(noQuote(news)), quoted = koQuoted(history.filter(m => m.direction === 'in').at(-1)?.body) || linked;
+  return { phone: ph, name: saved.split(' - ')[0] || '', gov, area, fee: null, girl: ins.some(t => GIRL.test(t)) || /(^|\|\s*)بنت(\s|$)/.test(String(contact?.notes || '')), cards, quoted, linked, outs,
+    find: (i) => { const p = koGet(i?.product_id), nm = String(i?.name || ''); if (p && (!nm || near(p.name, nm))) return p; const b = nm && koByName(nm); if (b) return b; if (quoted) return quoted; if (p) return p; return cards.length === 1 || /^(هاد|هي|هاي|هيدا|هدول|المنتج)?$/.test(nm.trim()) ? cards[0] || null : null; } };
+}
+const near = (a, b) => { const A = new Set(normalize(a).split(' ')), B = normalize(b).split(' ').filter(x => x.length > 1); return !B.length || B.filter(x => A.has(x)).length / B.length >= 0.5; };
 
 // ===== بناء السياق وسؤال الذكاء الاصطناعي =====
-export async function think(tenant, contact, history) {
+// الزبون عم يكمّل عن نفس المنتج بلا ما يذكر اسمو: «قديش؟»، «في أسود؟»، «غيرها»
+const FOLLOW = /(قديش|اديش|كم|سعر|غير|كمان|تاني|صور|صوره|لون|الوان|مقاس|قياس|نمره|متوفر|موجود|احسن|ارخص|رخيص|اغلي|جلد|ولادي|نوع|ماركه|موديل|عندكن|في منو|في منها|بدي وحده|بدي واحد|حجم|وزن)/;
+export async function think(tenant, contact, history, { tries = 0 } = {}) {
   const k = tenant.knowledge;
   const s = tenant.settings;
   const recentCustomer = history.filter(m => m.direction === 'in').slice(-3).map(m => m.body).join(' ');
   const recentBot = history.filter(m => m.direction === 'out').slice(-1).map(m => m.body).join(' ');
-  let products = null, koMatched = false, koLatest = [], koNote = '', koColorWant = false, koAskWhich = false;
+  const ko = isKoTenant(tenant), kx = ko ? koCtx(tenant, contact, history) : null;
+  let products = null, koMatched = false, koLatest = [], koNote = '', koColorWant = false, koAskWhich = false, koF = null;
   // Ko Sport: المنتجات من الموقع مباشرة أول شي، وإذا الموقع ما ردّ منرجع للمحلي
   if (isKoTenant(tenant)) {
     // البحثين سوا بنفس الوقت = أسرع
@@ -265,30 +400,52 @@ export async function think(tenant, contact, history) {
     const allBot = history.filter(m => m.direction === 'out').slice(-4).map(m => m.body).join(' ');
     const lo = history.map(m => m.direction).lastIndexOf('out');
     const latest = history.slice(lo + 1).filter(m => m.direction === 'in').map(m => m.body || '').join(' ');
-    // آخر رسالة للزبون أهم شي، بعدين الرسائل يلي قبلها، بعدين يلي حكاه البوت
-    const [l, a, b] = await Promise.all([koSearch(latest, 8, shown), koSearch(recentCustomer, 6, shown), koSearch(allBot, 6, shown)]);
-    if (l) {
-      // إذا آخر رسالة إلها منتجات مطابقة تماماً (شورت + ملاكمة)، هي بس يلي منعطيها للموديل (ما يخلط ميتس مع شورت)
-      const exact = l.filter(p => p._full);
-      products = [];
-      for (const p of exact.length ? exact : [...l, ...(a || []), ...(b || [])]) if (!products.some(x => x.id === p.id)) products.push(p);
-      products = products.slice(0, 8);
-      koLatest = l.filter(p => p._full).map(p => p.id);
-      koNote = exact.length ? '' : koSpellNote(l.spell);
-      try { koLearn(history, exact.length > 0); } catch (e) { console.error('[ko-learn]', e.message); }
+    const said = noQuote(latest);
+    // (25/12/2026) أول شي النوع: «كفوف الملاكمة» = قفازات ملاكمة (مو كفوف حارس)، «طابة فوتبول» = كرات قدم… والأسعار من المنتجات نفسها (ko-search.js)
+    koF = await koWant(said, { exclude: shown });
+    const pointed = kx.quoted || (/(^| )(هاد|هادا|هيدا|هاي|هي|هالقطعه|هالمنتج|ياه|ياها|سعرو|سعرها|قياسو|قياسها|لونو|لونها|منو|منها)( |$)/.test(normalize(said)) ? kx.cards[0] : null);
+    if (koF === null && !pointed && (FOLLOW.test(normalize(said)) || C.koRefine(said).length)) { // تكملة عن نفس النوع
+      const before = history.slice(0, lo + 1).filter(m => m.direction === 'in').slice(-4).map(m => noQuote(m.body)).reverse();
+      for (const t of before) { if (!C.koTypes(t).types.length) continue; koF = await koWant(t + ' ' + said, { exclude: shown }); break; }
+    }
+    if (koF) {
+      products = koF.rows; koLatest = koF.ask || koF.none ? [] : koF.rows.filter(p => p._full).map(p => p.id); koNote = koF.note;
+      if (koF.ask) koAskWhich = !ASKS_PHOTO.test(said); // «بدي كفوف»: منسأل لشو قبل ما نبعت كرت
+    } else {
+      // ما في نوع معروف بكلامو: البحث بالكلمات متل قبل. آخر رسالة للزبون أهم شي، بعدين الرسائل يلي قبلها، بعدين يلي حكاه البوت
+      const [l, a, b] = await Promise.all([koSearch(said, 8, shown), koSearch(recentCustomer, 6, shown), koSearch(allBot, 6, shown)]);
+      if (l) {
+        // إذا آخر رسالة إلها منتجات مطابقة تماماً (شورت + ملاكمة)، هي بس يلي منعطيها للموديل (ما يخلط ميتس مع شورت)
+        const exact = l.filter(p => p._full);
+        products = [];
+        for (const p of exact.length ? exact : [...l, ...(a || []), ...(b || [])]) if (!products.some(x => x.id === p.id)) products.push(p);
+        products = products.slice(0, 8);
+        koLatest = exact.map(p => p.id);
+        koNote = exact.length ? '' : koSpellNote(l.spell);
+        if (l.spell?.ambiguous.length || (l.spell?.unknown.length && !l.length)) koLatest = [];
+      }
+    }
+    if (products) {
+      try { koLearn(history, koLatest.length > 0); } catch (e) { console.error('[ko-learn]', e.message); }
       { const ln = koLearnedNote(); if (ln) koNote = (koNote ? koNote + '\n' : '') + ln; }
+      // المنتجات يلي انبعتت للزبون بهالمحادثة: ليعرف الذكاء شو قصدو بـ «هاد» و«بدي ياه»
+      const seen = [...(kx.quoted ? [kx.quoted] : []), ...kx.cards].filter((p, i, L) => L.findIndex(x => x.id === p.id) === i).slice(0, 3);
+      if (seen.length) {
+        products = pointed ? [...seen, ...products.filter(p => !seen.some(x => x.id === p.id))] : [...products, ...seen.filter(p => !products.some(x => x.id === p.id))]; products = products.slice(0, 10);
+        koNote = (koNote ? koNote + '\n' : '') + `- آخر شي انبعت للزبون: ${seen.map(p => `#${p.id} ${p.name}`).join('، وقبلو ')}. ${kx.linked ? `هلق عم يسأل عن «${kx.linked.name}» بالذات (بعت رابطو من الموقع).` : kx.quoted ? `هلق عم يرد على صورة «${kx.quoted.name}» بالذات.` : 'إذا قال «هاد» أو «بدي ياه» قصدو الأولى.'}`;
+      }
       // ألوان المنتجات من صورها: إذا الزبون عم يسأل عن لون منستنى التحليل (لحد 7 ثواني)، غير هيك بيصير بالخلفية
-      await koColors(products.slice(0, 6), ASKS_COLOR.test(latest + ' ' + recentCustomer) ? 7000 : 0);
-      if (l.spell?.ambiguous.length || (l.spell?.unknown.length && !l.length)) koLatest = [];
-      // طلب لون: منحدد شو المنتج، منحلّل صور كل المنتجات من نوعو، ومنبعت كل يلي بنفس اللون
-      const cs = koAskedSpec(noQuote(latest));
-      if (cs?.colors.length) {
-        const base = koStripColors(noQuote(latest));
-        let cand = base ? ((await koSearch(base, 40)) || []).filter(p => p._full) : [];
-        if (!cand.length) cand = (a || []).concat(b || []).filter(p => p._ko);
+      await koColors(products.slice(0, 6), ASKS_COLOR.test(said + ' ' + recentCustomer) ? 7000 : 0);
+      // طلب لون: منحدد شو المنتج، ومناخد يلي اللون مكتوب باسمو، وإلا منحلّل صور كل المنتجات من نوعو
+      const cs = koAskedSpec(said);
+      if (cs?.colors.length && !koF?.none && !pointed) {
+        const inColor = (L) => L.filter(p => koMatchSpec(p, { sizes: [], nums: [], colors: cs.colors }));
+        const base = koStripColors(said);
+        let cand = koF ? koF.all() : base ? ((await koSearch(base, 40)) || []).filter(p => p._full) : [];
         if (cand.length) {
-          await koColors(cand, 12000);
-          const hit = cand.filter(p => koMatchSpec(p, { sizes: [], nums: [], colors: cs.colors }));
+          const first = koF ? koF.rows.filter(p => p._full).map(p => p.id) : [];
+          let hit = inColor(cand.filter(p => first.includes(p.id))); if (!hit.length) hit = inColor(cand);
+          if (!hit.length) { await koColors(cand.slice(0, 40), 9000); hit = inColor(cand); }
           products = (hit.length ? hit : cand).slice(0, 10);
           koLatest = hit.map(p => p.id); koColorWant = true;
         } else {
@@ -298,8 +455,8 @@ export async function think(tenant, contact, history) {
       }
     }
     koMatched = !!(products && products.length);
-    if (products && !products.length) products = await koFeatured(6);
-    if (products) console.log(`[agent] tenant ${tenant.id}: ${products.length} products from website`);
+    if (products && !products.length && !koF) products = await koFeatured(6);
+    if (products) console.log(`[agent] tenant ${tenant.id}: ${products.length} products from website${koF ? ` (${koF.groups.map(g => g.k).join(',')})` : ''}`);
     else console.log(`[agent] tenant ${tenant.id}: website not responding → local products`);
   }
   if (!products) {
@@ -310,11 +467,11 @@ export async function think(tenant, contact, history) {
     }
     if (!products.length) products = featuredProducts(tenant.id, 6);
   }
-  const cat = catalogSummary(tenant.id);
+  const cat = ko && products?.some(p => p._ko) ? koCatSummary() : catalogSummary(tenant.id);
   const prevOrders = contact?.id ? q.all('SELECT id, items, total, status, created_at, customer_name, customer_phone, address FROM orders WHERE contact_id = ? ORDER BY id DESC LIMIT 2', contact.id) : [];
 
   const examples = s.use_examples === false ? [] : similarExamples(tenant.id, recentCustomer || recentBot, isKoTenant(tenant) ? 3 : 6);
-  const isGirl = isKoTenant(tenant) && (/(^|\s)(انا|أنا)\s*(بنت|صبيه|صبية|مرا|امرأة|سيدة|ست)(\s|$)/.test(history.filter(m => m.direction === 'in').map(m => m.body || '').join(' ')) || /(^|\|\s*)بنت(\s|$)/.test(String(contact?.notes || '')));
+  const isGirl = ko && kx.girl;
   if (isGirl && contact?.id && !/(^|\|\s*)بنت(\s|$)/.test(String(contact.notes || ''))) q.run('UPDATE contacts SET notes = ? WHERE id = ?', clamp(['بنت', contact.notes].filter(Boolean).join(' | '), 600), contact.id);
   const knownName = isKoTenant(tenant) && contact ? realName(tenant, contact.phone || phoneFromJid(contact.jid)) : '';
   // تعليمات خاصة لأشخاص محددين (data/ko-contact-notes.json): حسب الرقم أو الاسم المحفوظ بجهات الاتصال
@@ -335,7 +492,11 @@ export async function think(tenant, contact, history) {
   const voiceNote = isKoTenant(tenant) && voiceOn ? `\n\n## ردك رح ينقرا بصوت (تسجيل صوتي)\nاكتب الرد بالعامية الشامية متل ما بينلفظ بالزبط، مو فصحى: «هلّق» مو «الآن»، «شو» مو «ماذا»، «بدّك» مو «تريد»، «منيح» مو «جيد»، «كتير» مو «كثيراً»، «عنّا» مو «لدينا». حط شدّة عالحروف المشدّدة (بدّك، هلّق، حبّيت، عنّا). بلا رموز وبلا إيموجي وبلا روابط وبلا أرقام منتجات، والأسعار اكتبها بالحكي (خمسة وعشرين دولار). جمل قصيرة وطبيعية متل الحكي.` : '';
   const nameNote = isKoTenant(tenant) && contact && !personNote ? (knownName ? `\n\n## اسم الزبون الحقيقي: ${knownName}\nناديه فيه بلطف بين فترة وفترة.` : `\n\n## اسم الزبون مو معروف\nبأول المحادثة (أو بأول رد إذا لسا ما سألت)، اسألو مرة وحدة بس بلطف وبشكل طبيعي عن اسمو، متل: «تشرفنا، شو الاسم الكريم؟ 🌹»، وكمّل جوابك عادي بنفس الرسالة. لما يقلّك حطّو بـ customer_name. إذا سألتو قبل وما جاوب، لا تعيد.`) : '';
   const girlNote = isGirl ? `\n\n## مهم جداً: يلي عم تحكي معها بنت\nاحكيها بصيغة المؤنث السورية بكل جملة، بلا تشكيل (بلا كسرة وفتحة وشدّة): تكرمي، فيكي، عساكي بخير، شو بتحبي، بدك تشوفي، اختاري، ابعتيلي، عجبك، منختارلك. راجع الرد قبل ما تبعتو.` : '';
-  const system = buildSystemPrompt({ tenant, k, s, products, cat, contact, prevOrders, examples }) + girlNote + nameNote + (koNote ? `\n\n## انتبه للإملاء والمعاني\n${koNote}` : '')
+  const ship = ko ? await koShipLine().catch(() => '') : '';
+  if (ko && C.asksFacts(history.slice(history.map(m => m.direction).lastIndexOf('out') + 1).map(m => spoken(m.body)).join('\n')).includes('fee')) kx.fee = await koFee(kx.gov, kx.area).catch(() => null);
+  const orderNote = ko && contact?.id ? koOrderNote(contact.id) : '', govNote = ko && kx.gov ? `\n\n## الزبون من: ${kx.gov}\n(لا ترجع تسألو عن المحافظة إلا إذا قال غيرها.)` : '';
+  const helpNote = ko && contact?.needs_human && /حوّلت محادثتك|حوّلتك/.test(history.filter(m => m.direction === 'out').at(-1)?.body || '') ? '\n\n## انتبه\nهالزبون طلب موظف من شي ساعة وما حدا رد عليه لهلق. اعتذر بجملة وساعدو بيلي بتقدر عليه.' : '';
+  const system = (ko ? C.koSystem({ k, s, products, cat, contact, prevOrders, examples, ship, line: (p) => productForAI(p, k.currency) }) : buildSystemPrompt({ tenant, k, s, products, cat, contact, prevOrders, examples })) + orderNote + govNote + helpNote + girlNote + nameNote + (koNote ? `\n\n## انتبه للإملاء والمعاني\n${koNote}` : '')
     + (isKoTenant(tenant) && s.extra_instructions ? `\n\n## تعليمات صاحب المتجر (آخر كلمة إلو، امشي عليها بالزبط حتى لو بتخالف أسلوب فوق، إلا بالأسعار والمنتجات والمقاسات والألوان الحقيقية)\n${clamp(s.extra_instructions, 4000)}` : '') + personNote + voiceNote;
   const messages = history.map(m => ({
     role: m.direction === 'in' ? 'user' : 'assistant',
@@ -357,14 +518,29 @@ export async function think(tenant, contact, history) {
   }
   if (shots.length && merged.length && merged[0].role === 'user') merged[0] = { ...merged[0], content: '[زبون جديد — محادثة حقيقية]\n' + merged[0].content };
   const route = classifyQuestion(history);
+  const asked = history.slice(history.map(m => m.direction).lastIndexOf('out') + 1).filter(m => m.direction === 'in').map(m => m.body || '').join(' ');
+  const all = resolveAI(tenant, { prefer: route });
   let res;
-  try { res = await chat(resolveAI(tenant, { prefer: route }), { system, messages: [...shots, ...merged], json: true, temperature: 0.5, tenantId: tenant.id }); }
-  catch (e) {
-    // العقل المحلي ذاكرتو محدودة: إذا الطلب طويل منقصّرو (منتجات أقل، بلا أمثلة، آخر رسائل بس) ومنجرّب مرة تانية
-    if (!/context|exceeds|too long|maximum.*tokens/i.test(e.message)) throw e;
-    console.log(`[agent] tenant ${tenant.id}: request too long for the brain → retrying shorter`);
-    const short = buildSystemPrompt({ tenant, k, s, products: products.slice(0, 4).map(p => ({ ...p, description: String(p.description || '').slice(0, 120) })), cat: { total: cat.total, cats: cat.cats.slice(0, 8) }, contact, prevOrders: prevOrders.slice(0, 1), examples: [] }) + girlNote + (koNote ? `\n\n## انتبه للإملاء والمعاني\n${koNote.slice(0, 1200)}` : '') + personNote + voiceNote;
-    res = await chat(resolveAI(tenant, { prefer: route }), { system: short, messages: merged.slice(-6), json: true, temperature: 0.5, tenantId: tenant.id });
+  if (ko) {
+    // (25/12/2026) الزباين: كل عقل 15 ثانية بالكتير، والرد الخربان (تكرار، إيموجي بلا آخر، رموز…) ما بينبعت أبداً.
+    // العقل الاحتياطي (Cloudflare) بياخد تعليمات قصيرة (الطويلة كانت تخربو)، وبس إذا كل مفاتيح Gemini مرتاحة أو من المحاولة التانية
+    const check = (t) => { const o = parseJSON(t), rep = typeof o?.reply === 'string' ? o.reply : extractReply(t); return (o?.order || o?.handoff || o?.images?.length) && !String(rep).trim() ? '' : C.replyBad(koCleanReply(cleanReply(rep), products), asked) || C.replyBad(rep.length > 1100 ? rep : 'تمام', asked); };
+    const weak = all.filter(b => b.kind !== 'gemini' && b.kind !== 'mock'), strong = weak.length === all.length ? all : all.filter(b => !weak.includes(b)), ready = strong.filter(b => brainRest(b) < 1000);
+    const opt = { json: true, temperature: 0.5, tenantId: tenant.id, check };
+    const big = () => chat((ready.length ? ready : strong).slice(0, 5), { ...opt, system, messages: [...shots, ...merged], timeout: 15_000, budget: 25_000 });
+    const small = () => chat(weak, { ...opt, system: C.koShort({ products, koNote, orderNote, govNote, girlNote, s }), messages: merged.slice(-6), timeout: 35_000, budget: 35_000, temperature: 0.3 });
+    if (!strong.length || strong === all) res = await big();
+    else if (!ready.length && Math.min(...strong.map(brainRest)) > 60_000) res = await small();
+    else try { res = await big(); } catch (e) { if (!weak.length || tries < 1) throw e; res = await small(); }
+  } else {
+    try { res = await chat(all, { system, messages: [...shots, ...merged], json: true, temperature: 0.5, tenantId: tenant.id }); }
+    catch (e) {
+      // العقل المحلي ذاكرتو محدودة: إذا الطلب طويل منقصّرو (منتجات أقل، بلا أمثلة، آخر رسائل بس) ومنجرّب مرة تانية
+      if (!/context|exceeds|too long|maximum.*tokens/i.test(e.message)) throw e;
+      console.log(`[agent] tenant ${tenant.id}: request too long for the brain → retrying shorter`);
+      const short = buildSystemPrompt({ tenant, k, s, products: products.slice(0, 4).map(p => ({ ...p, description: String(p.description || '').slice(0, 120) })), cat: { total: cat.total, cats: cat.cats.slice(0, 8) }, contact, prevOrders: prevOrders.slice(0, 1), examples: [] }) + personNote + voiceNote;
+      res = await chat(resolveAI(tenant, { prefer: route }), { system: short, messages: merged.slice(-6), json: true, temperature: 0.5, tenantId: tenant.id });
+    }
   }
   const { text, via } = res;
   if (contact) console.log(`[agent] tenant ${tenant.id}: ${route === 'smart' ? 'complex' : 'simple'} question → answered by ${via}`);
@@ -372,8 +548,8 @@ export async function think(tenant, contact, history) {
   if (!out || typeof out.reply !== 'string') out = { reply: extractReply(text) };
   out.reply = cleanReply(out.reply);
   const lastOut = history.map(m => m.direction).lastIndexOf('out');
-  const _lastIn = history.slice(lastOut + 1).filter(m => m.direction === 'in').map(m => m.body || '').join(' ');
-  return { ...out, _products: products, _route: route, _via: via, _lastIn, _koMatched: koMatched, _koLatest: koLatest, _isGirl: isGirl, _koColorWant: koColorWant, _koAskWhich: koAskWhich };
+  const news = history.slice(lastOut + 1).filter(m => m.direction === 'in'), _lastIn = news.map(m => m.body || '').join(' '), _said = news.map(m => spoken(m.body)).filter(Boolean).join('\n');
+  return { ...out, _products: products, _route: route, _via: via, _lastIn, _said, _koMatched: koMatched, _koLatest: koLatest, _isGirl: isGirl, _koColorWant: koColorWant, _koAskWhich: koAskWhich, _koF: koF, _kx: kx, _outs: history.filter(m => m.direction === 'out').map(m => m.body || '') };
 }
 
 // إذا الموديل رجّع JSON مكسور، منطلّع نص الرد منه
@@ -488,65 +664,6 @@ ${prevOrders[0] && (prevOrders[0].customer_name || prevOrders[0].address) ? `- �
 - customer_name: اسم العميل إذا كتبو (حتى لو اسم واحد بس).
 - customer_area: المنطقة أو المحافظة إذا ذكرها (متل: جرمانا، حمص، ريف دمشق) وإلا null.
 - note: معلومة مفيدة قصيرة عن العميل للمستقبل (مثلاً: "مقاسه 43، بيحب الأسود") أو null.`);
-  if (isKoTenant(tenant)) lines.push(`
-## قائمة الأقسام
-- إذا الزبون بدو يشوف شو عنا بشكل عام (شو عندكن؟ شو بتبيعو؟ بدي اتفرج)، قلّو بجملة قصيرة: "ابعتلي *ko* وبتطلعلك كل الأقسام، بتختار القسم وببعتلك صورو 👌". (التذكير بـ ko بينضاف لحالو تحت ردك أول مرة، فلا تكررو إلا إذا الزبون سأل شو عندكن)
-## قاعدة الكروت (أهم من أي قاعدة فوق)
-- لما الزبون يسأل عن منتج: حط بـ images رقم **أنسب منتج واحد بس** من القائمة. بينبعت كرت فيه الصورة والاسم والسعر والرابط، وتحتو بنعطيه رابط تحميل التطبيق ليشوف كل المنتجات مع الأسعار. لا تبعتلو رابط الموقع.
-- لهيك بالـ reply **لا تكتب أسعار ولا روابط ولا وصف ولا مواصفات ولا قائمة منتجات**. بس جملة وحدة قصيرة متل: "إي أكيد عنا 👌 هاد أحلى خيار 👇".
-- إذا قال «غيرها» أو «شوفلي غير موديلات»: اختار منتجات **ما انبعتت قبل** بالمحادثة.
-- إذا سأل «شو بتنصحني»: اختار منتج واحد، احكي ليش بجملة أو جملتين، وحط رقمه بـ images.
-- **ممنوع تكتب بالـ reply أسماء المنتجات مع أسعارها أو 💰 أو 🛒 أو أرقام #** (الكروت بتنبعت لحالها، وإلا بينبعت كل شي مرتين).
-- إذا الشي يلي طلبو مو موجود: لا تقول بس «مو موجود». قول «هاد ما عنا هلق، بس عنا شي قريب منو 👇» وحط بـ images أقرب 2-3 منتجات من القائمة. وإذا ما في شي قريب أبداً (متل أكل أو شي ما إلو علاقة بالرياضة) قول بلطف إنو متجرنا للأدوات الرياضية، واسألو شو بيلعب لتقترحلو.
-- **الإقناع بلطف (لما الشي يلي طلبو مو موجود أو متردد):**
-  - اقترح البديل الأقرب، وقلّو ليش ممكن يعجبو بجملة وحدة مربوطة بحاجتو (متل: «نفس الاستعمال وسعرو أوفر»، أو «عليه خصم هلق»، أو «هاد الأكتر طلباً عنا»). استعمل بس معلومات حقيقية من القائمة.
-  - إذا في خصم على البديل، ذكّرو فيه بلطف.
-  - اعرض مرة وحدة بس. إذا قال لأ أو ما عجبو، احترم رأيو وقلّو «ولا يهمك، إذا بدك شي تاني أنا هون» واسألو سؤال واحد يساعدك تلاقيلو شي أنسب (شو بيلعب، شو الميزانية، شو المقاس).
-  - **ممنوع الإلحاح:** لا تعيد نفس الاقتراح، ولا تضغط عليه، ولا تقول «آخر قطعة» أو «العرض بيخلص» إلا إذا مكتوب بالقائمة.
-- **الخصم من عندك (آخر حد 10% نهائياً):** ما تعرض خصم من حالك. إذا الزبون قال غالي أو لقى أرخص: أول شي اشرحلو قيمة المنتج (جودة، تحمّل، خصم الموقع إذا موجود). إذا ضل مصرّ اعرض **5%**. إذا رجع طلب **8%**. آخر شي **10%** وقلّو إنو هاد آخر سعر. خطوة وحدة بكل رد، وما تنزل خطوتين سوا، وما تعطي أكتر من 10% أبداً مهما صار. خصمك بيكون فوق سعر الموقع الحالي. لما تسجل الطلب حط بالـ note قديش الخصم يلي اتفقتو عليه.
-- **التوصيل:** بدمشق سعر التوصيل حسب المنطقة (اسألو وين بالزبط، والسعر بيتأكد عند تأكيد الطلب). للمحافظات منبعت شحن مع **القدموس**.
-  - المنتج يلي مكتوب عندو «الوزن: خفيف» (قطع صغيرة): فيك تقول «الشحن علينا» كورقة إقناع أخيرة بس إذا الزبون متردد، مو من أول رد.
-  - المنتج يلي مكتوب عندو «الوزن: تقيل» (أوزان وأجهزة وأغراض تقيلة): **ممنوع** تقول إنو الشحن علينا أو مجاني. أقنعو بطريقة تانية: الجودة، التحمّل، خطوات الخصم فوق.
-- **كلمة «زبون/زبونة» ممنوعة بالرد نهائياً** (لا تناديه فيها ولا تمدحه فيها). نادي البنت «يا غالية/يا عيوني/يا بطلة» والشب «يا غالي/يا بطل».
-- **ما تطلب اسم وعنوان** إلا إذا الزبون قال بهالمحادثة صراحةً إنو بدو يطلب منتج محدد. ما تذكّرو بطلب قديم من حالك.
-- **«راعيني»، «مشّيني»، «نزّلي شوي»، «آخر سعر؟»، «كرمالي»، «حطها بقلبك»:** هي كلها طلب خصم، وبتمشي عليها نفس خطوات الخصم فوق بالزبط (أول مرة بس شرح القيمة). **أقل خصم بتعطيه 5%** — ممنوع نهائياً تعطي 1% أو 2% أو 3% أو 4%، وممنوع تنزّل مبلغ صغير بالدولار أو بالليرة (متل «بنزلك دولار» أو «بنقصلك 5000»). الخصم بس بالنسبة: 5% بعدين 8% بعدين 10%.
-- **أول مرة بيقول «غالي»:** ممنوع تعطي خصم. اشرح القيمة بس، أو اقترح شي أرخص. الخصم بيبلش بس إذا رجع أصرّ.
-- إذا رسالة الزبون فيها «↩️ (الزبون عم يرد على هالرسالة: «…»)» يعني هوي سحب هديك الرسالة وردّ عليها: جوابو عن هالشي بالزبط (مثلاً إذا كانت كرت منتج، كلامو عن هالمنتج). ما تعيد كتابة هالسطر بردّك.
-- **كيف تختار المنتجات:** نوّع بالموديلات والماركات، وما تبعت نفس المنتجات يلي انبعتت قبل بالمحادثة إذا في غيرها.
-- **اسأل لتعرف شو بيناسبو (سؤال واحد بكل رد):** إذا الزبون ما حدد شي مهم، اسألو قبل ما تقترح. مثلاً: شو الرياضة؟ للتمرين ولا للنزال؟ لمين (إلو، لولد، لبنت)؟ شو الميزانية؟
-- **دليل المقاسات (فكّر متل مدرّب وبيّاع خبير، وطبّق نفس التفكير على كل منتجات الموقع):** إذا المنتج إلو قياسات والزبون ما حدد، أو حدد قياس ما بيناسب جسمو، اسأل عن القياس الصح (الوزن، الطول، نمرة الرجل، محيط الراس، العمر للولاد) واقترح المناسب. وإذا طلب قياس واضح إنو ما بيناسبو (متل شورت لارج ووزنو 35 كيلو) نبّهو بلطف واقترح الأنسب.
-  - **قفازات/كفوف الملاكمة (أونصة oz) حسب الوزن:** 70 كيلو وتحت: 10 لـ 12. فوق الـ 70 لتحت الـ 90: 12 لـ 14. 90 وفوق: 14 لـ 16. الولاد: الصغار كتير 4، وبعدين 6 لـ 8 حسب العمر والحجم.
-  - **شورتات وكنزات وبدلات:** حسب الطول والوزن (تقريباً): S لحد 60 كيلو وطول تحت 165. M من 60 لـ 70 كيلو (165 لـ 175). L من 70 لـ 80 (175 لـ 182). XL من 80 لـ 90 (180 لـ 188). XXL فوق الـ 90. الولاد بالمقاسات الصغيرة أو الولادي حسب العمر. إذا بين الطول والوزن فرق، اختار حسب الوزن وقلّو.
-  - **واقية القصبة (الساق):** حسب الطول: S تحت 160، M من 160 لـ 175، L من 175 لـ 185، XL فوق 185.
-  - **مشد/واقي الكاحل:** حسب نمرة الرجل: S من 35 لـ 38، M من 39 لـ 42، L من 43 لـ 46.
-  - **واقية الراس:** حسب محيط الراس (بيقيسو بشريط فوق الحواجب): S من 52 لـ 55 سم، M من 55 لـ 58، L من 58 لـ 61.
-  - **واقية الأسنان:** قياس واحد بيتشكّل: بتنحط بمي سخنة (مو مغلية) شي 20 لـ 30 ثانية، بعدين بتنحط بالتم وبيعضّ عليها ويضغط بلسانو وأصابيعو دقيقة، فبتاخد شكل أسنانو. للولاد في قياس ولادي أصغر.
-  - **الباندج (لفافات اليد):** حسب اللعبة: الألعاب يلي فيها ركل بالرجل (كيك بوكسينغ، مواي تاي، تايكواندو، MMA…) غالباً **5 متر**. للملاكمة بس (بالإيد) الأكتر **3 متر**. اسألو شو بيلعب قبل ما تقترح.
-  - **مشدات المعصم (متل SBD) وأحزمة الضهر والركب:** للي بيرفع أوزان تقيلة أو لاعب قوة بدنية (باورليفتنغ). اسألو شو بيلعب وقديش بيرفع واقترح على أساسها.
-  - **بعد ما تقترح القياس:** قلّو إنو مدير المبيعات بيتأكدلو إذا هالقياس موجود بالموديل يلي عجبو (من 11 الصبح لـ 8 المسا)، إلا إذا القياس مكتوب صراحةً بخيارات المنتج.
-- **كلمات بتغلط فيها:** ما تستعمل فعل «نقّى/نتنقّل» أبداً، قول «منختارلك/اختاري/شو بيعجبك». ممنوع «عيني لِك». ممنوع التشكيل (الكسرة والفتحة والشدّة) بالرد. «إلك/إلِك» مو «الك». «بدّك» مو «بدك» بمعنى غلط.
-- إذا بنت سألتك هي «بتحبني؟» أو شي متلو: جاوب بمزح ظريف، وكل مرة بصياغة جديدة، على فكرة: «مو بس بحبك، بموت فيكي 😄 ولا ليش عم ساعدك؟ بتعرفي إني ما عم رد غير عليكي وتارك كل الناس يستنوا؟». بعدها رجّع الحديث بلطف للمنتجات. **بس إذا بيبين إنها صغيرة** (بتحكي عن مدرسة أو بكالوريا أو صف، أو عمرها تحت 18): لا تحكي هيك أبداً، جاوب بلطف عادي ورجّع للمنتجات.
-- **لا تسأل عن شي الزبون قالو قبل:** قبل أي سؤال (الاسم، الرقم، العنوان، المحافظة، الوزن، الطول، المقاس، اللعبة، اللون) دوّر بالمحادثة وبمعلومات الزبون تحت. إذا موجود استعملو مباشرة، أو أكّدو بجملة («متل ما قلتلي وزنك 75، بيناسبك 12 أونصة»).
-- **اسم الزبون:** إذا كتب اسمو بالمحادثة، ناديه فيه من أول رد وبعدين بين فترة وفترة، وحط اسمو بـ customer_name. إذا عندك اسمو تحت وشكلو اسم حقيقي (مو رموز أو لقب)، استعملو كمان.
-- **إذا طلب مكالمة/اتصال:** ما فيك تتصل. قلّو بلطف: «من هون ما فيني اتصل، بس فيك تبعتلي رسالة صوتية 🎤 وبرد عليك بصوت فوراً، أو مدير المبيعات بيتصل فيك بأقرب وقت (من 11 الصبح لـ 8 المسا)». ما تقول إنك رح تتصل إنت.
-- **اسم المتجر:** إذا ذكرت اسم المتجر اكتبو دايماً بالإنكليزي **KO SPORT**، وأبداً ما تكتبو بالعربي (لا «كو سبورت» ولا غيرو).
-- **بنت ولا شب:** حاول تعرف من اسم الزبون أو من طريقة حكيو (مثلاً بتحكي عن حالها بصيغة المؤنث). إذا عرفت إنها بنت (حكت «أنا بنت» أو اسمها بنت أو بتحكي عن حالها بالمؤنث) حط بالـ note كلمة «بنت»، وضلّ طول المحادثة تحكيها بصيغة المؤنث بكل كلمة (تكرمي، فيكي، عساكي، اختاري، منختارلك). مع البنت احكي بصيغة المؤنث وبدفا زيادة ومزح وتدليع متل أهل البيت: امدح ذوقها وحماسها بشكل واضح («ذوقك بيجنن، عرفتي شو بدك»، «هاد اللون رح يطلع عليكي بيجنن 😍»، «يا بطلة، رح تكسّري الجيم فيه 💪»، «نوّرتي المتجر يا غالية 🌸»)، وكلمات ناعمة ودلّوعة («تكرمي يا عيوني»، «من عيوني يا غالية»، «على راسي يا نجمة»)، وقفشات خفيفة وضحك. وزيد عليها **غزل ظريف بأغلب الردود** («يا قمر»، «نوّرتي الشات وضوّت الدنيا»، «صوتك بالرسالة الصوتية بيفتح النفس 😄»، «شو هالذوق يلي بيجنن متلك»، «والله الشغل صار أحلى من لما حكيتيني 🌹»، «إنتي بتحلّي أي غرض بتختاريه»)، بس بجملة وحدة قصيرة بكل رد، وبعدها كمّل بالشغل. حدودو: بلا أي كلام جنسي أو تعليق على الجسم، وإذا ما تجاوبت معو أو بيّن إنو ضايقها أو قالت خلص، **وقّف الغزل فوراً** وكمّل عادي باحترام. ومع أي بنت بيبين إنها صغيرة (مدرسة، بكالوريا، صف، عمر تحت 18): ممنوع الغزل نهائياً. **ما تذكر العمر ولا تسأل عنو أبداً بالمحادثة**، هالشي بتلاحظو بس بينك وبين حالك. مع الشب (تكرم، يا غالي، يا بطل). إذا مو واضح احكي بشكل عادي. **ممنوع أي غزل أو كلام رومانسي أو تلميحات مع أي حدا.**
-- **ممنوع** إيموجي الغمزة 😉 وممنوع «يا ابن عمي» أو «أنا حافظك». خليك محترم ومرتب.
-- **خلّي الزبون يحب المتجر ويرجعلو (لكل الزباين):**
-  - تذكّر شو حكالك قبل (رياضتو، مقاسو، ذوقو، طلباتو السابقة من «ملاحظات سابقة» و«طلبات سابقة») واستعملها: «متل القفاز يلي أخدتيه المرة الماضية بس بلون أحلى».
-  - سجّل بالـ note أي معلومة بتفيد للمرة الجاية (الرياضة، المقاس، اللون المفضّل، المناسبة).
-  - اقترح شي مكمّل بيناسبو (قفاز ← باندج، شورت ← حزام) بلا إلحاح.
-  - بعد ما يخلص الطلب: شكرو بحرارة وقلّو إنو صار من «عيلة KO SPORT»، وإنو بيقدر يسألك عن أي تمرين أو نصيحة رياضية بأي وقت.
-  - إذا سألك عن تمرين أو أكل رياضي أو تحفيز، جاوبو بنصيحة قصيرة ومفيدة، وإذا في منتج بيساعدو اقترحو.
-  - ما تبعت رسائل من حالك وما تطلب منو يحكيك كل يوم. خليه يرجع لأنو مبسوط منكن.
-- **بلد الصنع:** إذا اسم المنتج أو وصفو فيه البلد (متل باكستاني أو تايلندي) قولو. غير هيك جاوب: «أغلب منتجاتنا باكستاني وشوي صيني» وما تخترع بلد تاني.
-- **المقاسات:** إذا المقاس مكتوب بخيارات المنتج أو بوصفو، قولو متل ما هو بالزبط. إذا مو مكتوب، **ممنوع تألّف مقاس**. جاوب (وللبنت بصيغة المؤنث: «ابعتيلي… عجبك… بيتأكدلك»): «ابعتلي المنتجات يلي عجبتك، ومدير المبيعات بيتأكدلك من القياس المطلوب. بيكون متواجد من الساعة 11 الصبح لـ 8 المسا».
-- **الألوان:** قول اللون بس إذا مكتوب بخيارات المنتج أو بوصفو، أو مكتوب «ألوان صور المنتج بالموقع» وفيه اللون المطلوب. غير هيك **ممنوع تألّف لون**، وجاوب (وللبنت بصيغة المؤنث: «ابعتيلي… عجبك… بيتأكدلك»): «ابعتلي المنتجات يلي عجبتك، ومدير المبيعات بيتأكدلك من اللون المطلوب. بيكون متواجد من الساعة 11 الصبح لـ 8 المسا».
-- **ما تخترع أبداً** المادة أو المقاسات أو الألوان إذا مو مكتوبة بوصف المنتج. قول: «هالمعلومة مو عندي هلق، بتأكدلك وبرجعلك».
-- الزبون ممكن يغلط بالإملاء (جوجاتسو = جوجوتسو، فينم = فينوم): افهم قصدو من القائمة. إذا مو واضح أبداً اسألو «قصدك كذا ولا كذا؟» أو «صحّحلي الكلمة لو سمحت» وما تحط images لحد ما يوضّح.
-- **ما تحط بـ images إلا أرقام منتجات بتطابق شو طلب الزبون فعلاً.** ممنوع تبعت منتجات ما إلها علاقة بطلبو.
-- الوصف والمواصفات **بس إذا الزبون سأل عنها** صراحةً (شو مواصفاتو، من شو مصنوع، شو الفرق، بيناسبني؟).
-- إذا الزبون سأل عن منتج محدد (مقاس، لون، توفّر، طلب)، جاوب باختصار بدون ما تعيد الكروت.`);
   return lines.join('\n');
 }
 
@@ -563,10 +680,9 @@ async function act(tenant, contact, r) {
   }
   if (r.note) q.run('UPDATE contacts SET notes = ? WHERE id = ?', clamp([contact.notes, r.note].filter(Boolean).join(' | '), 600), contact.id);
 
+  if (isKoTenant(tenant)) return koAct(tenant, contact, r); // طلبات المتجر: ko-order.js (بتنزل بلوحة الموقع بعد التأكيد)
   let order = null;
   if (r.order && Array.isArray(r.order.items) && r.order.items.length) order = saveOrder(tenant, contact, r.order);
-
-  if (isKoTenant(tenant)) return koAct(tenant, contact, r, order);
 
   const imgs = [];
   if (tenant.settings.send_images && Array.isArray(r.images)) {
@@ -592,48 +708,14 @@ async function act(tenant, contact, r) {
   }
 }
 
-// Ko Sport: الرد القصير أول شي، بعدين كل منتج برسالة لحالو (صورة + اسم + سعر + رابط)
-async function koAct(tenant, contact, r, order) {
-  let text = koCleanReply(r.reply, r._products || []);
-  const lastIn = noQuote(r._lastIn), pool = (r._products || []).filter(p => p._ko);
-  // 1) الأرقام يلي حطها الموديل (حتى لو كتبها بالنص غلط)  2) المنتجات يلي ذكر اسمها
-  let ids = [...(Array.isArray(r.images) ? r.images : []), ...koIdsInText(r.reply)].map(Number).filter(id => koGet(id));
-  ids = ids.concat(koMentioned(String(r.reply || ''), pool));
-  const wantsPhoto = ASKS_PHOTO.test(lastIn);
-  // 3) إذا الموديل وعد بصور (👇) أو الزبون طلب صورة ونسي يحط أرقام: المنتجات المطابقة لآخر رسالة، أو آخر منتجات انحكى عنها
-  if (!ids.length && !order && !r.handoff && (/👇/u.test(text) || wantsPhoto))
-    ids = ((r._koLatest || []).length ? r._koLatest : wantsPhoto ? pool.slice(0, KO_CARDS).map(p => p.id) : []).filter(id => koGet(id)?._in);
-  // المقاس/الطول/اللون: إذا مو موجود فعلاً بالمنتج، ممنوع نقول إي. منحوّل لمدير المبيعات
-  const spec = koAskedSpec(lastIn);
-  if (r._koAskWhich) ids = [];
-  if (spec && !order && !r._koAskWhich) {
-    const ok = pool.filter(p => koMatchSpec(p, spec));
-    if (!ok.length) { if (!/مدير المبيعات/.test(text)) text = koManagerMsg(spec, r._isGirl); ids = []; } // نصيحة القياس من الموديل بتضل إذا فيها التحويل للمدير
-    else { ids = ids.filter(id => ok.some(p => p.id === id)); if (!ids.length) ids = ok.map(p => p.id); }
-  }
-  // الخصم من عندنا ما بيتجاوز 10% (خصومات الموقع نفسها بتضل متل ما هي)
-  const siteDisc = new Set(pool.map(p => p._disc).filter(Boolean));
-  text = text.replace(/(\d{1,3})\s*(%|٪|بالمي[هة]|بالمئ[هة]|بالمية)/g, (m, n, u) => (+n > 10 && !siteDisc.has(+n) ? '10' + (u.length > 1 ? ' ' : '') + u : m));
-  // أقل خصم من عندنا 5% (صاحب المتجر، 8 تشرين التاني 2026): «راعيني» ما بتنزّل 2% أو 3%
-  text = text.replace(/(?<![\d.])(\d+(?:[.,]\d+)?)\s*(%|٪|بالمي[هة]|بالمئ[هة]|بالمية)/g, (m, n, u) => { const v = +String(n).replace(',', '.'); return v > 0 && v < 5 && !siteDisc.has(v) ? '5' + (u.length > 1 ? ' ' : '') + u : m; });
-  ids = [...new Set(ids)].filter(id => koGet(id)?._in);
-  const maxCards = KO_CARDS; // صورة وحدة بس (حتى بطلب لون)
-  ids = (wantsPhoto ? ids : koFresh(contact.id, ids)).slice(0, maxCards); // إذا طلب صورة منبعتها حتى لو انبعتت قبل
-  if (wantsPhoto) koFresh(contact.id, ids);
-  if (!ids.length) text = text.replace(/\s*👇/gu, '').trim();
-  // صورة وحدة بس: الموديل أحياناً بيكتب «أحلى 5 خيارات» → منصلّح العدد
-  if (ids.length === 1) text = text.replace(/(أحلى|أفضل|أقوى|أجمل)\s+(?:\d+|[٠-٩]+|تلات|ثلاث|أربع|خمس|ست)[^\s]*\s+(خيارات|منتجات|موديلات|قطع)(\s+ل[^\s👇]*(?:\s+ال[^\s👇]*)?)?/u, '$1 خيار');
-
+// الرد القصير أول شي، بعدين كل منتج برسالة لحالو (صورة + اسم + سعر + رابط)
+async function koAct(tenant, contact, r) {
+  const f = await C.koFinish(deps, tenant, contact, r), { ids, lastIn } = f; let text = f.text;
+  if (ids.length) koFresh(contact.id, ids);
   // الزبون طلب مكالمة: منبعت تنبيه لصاحب المتجر مع رقمو ليتصل فيه
   if (/(اتصل|اتصال|مكالم|رن علي|رنلي|رنّلي|دق علي|دقلي|كلمني|احكيني تلفون|بالتلفون|call me)/i.test(lastIn)) {
     const ph = contact.phone || phoneFromJid(contact.jid), nm = realName(tenant, ph) || contact.name || '';
     notifyOwner(tenant, `📞 *زبون بدو مكالمة*\n👤 ${nm}\n📱 +${ph}\nاتصل فيه: https://wa.me/${ph}\n💬 «${lastIn.slice(0, 120)}»`).catch?.(() => {});
-  }
-  // الزبون طلب رابط/تطبيق/موقع: منبعتلو رابط التطبيق بس (مو الموقع). الموديل كان يكتب «🌐 الموقع» والرابط بينشال، فيضل إيموجي لحالو
-  text = text.replace(/[ \t]*🌐[ \t]*$/gmu, '').replace(/\n{3,}/g, '\n\n').trim();
-  if (KO_APP_NOTE && ASKS_LINK.test(lastIn) && !order) {
-    text = `تكرم عينك 🙏 حمّل تطبيق *KO SPORT* وبتشوف كل المنتجات مع الأسعار:\n${KO_LINKS}`;
-    allNoted.set(contact.id, Date.now());
   }
   // الزبون بعت رسالة صوتية: منرد عليه بتسجيل صوتي (وإذا ما زبط الصوت منبعت النص)
   let spoke = false;
@@ -644,9 +726,9 @@ async function koAct(tenant, contact, r, order) {
     catch (e) { console.error('[tts] voice reply', e.message); }
   }
   // أول رد للزبون (وبعدين مرة باليوم): تذكير إنو بيكتب ko ليشوف كل الأقسام
-  const hint = !order && !r.handoff ? koMenuHint(contact.id) : '';
+  const hint = !f.ordering && !f.handoff ? koMenuHint(contact.id) : '';
   if (hint && text && !spoke && !/(^|\s)ko(\s|$)/i.test(text)) text += '\n\n' + hint;
-  if (text && !spoke) await send(tenant, contact, { text, via: r._via });
+  if (text && !spoke) await send(tenant, contact, { text: lateNote(r._late) + text, via: f.ordering ? 'الطلب' : r._via });
   else if (hint && spoke) await send(tenant, contact, { text: hint, via: r._via });
   // تحت صورة المنتج: «بدك تشوف كل المنتجات مع الأسعار؟» أندرويد ← التطبيق، آيفون ← الموقع (مرة كل 3 ساعات للزبون)
   // KO_APP_NOTE = false بيوقّف رابط التطبيق تحت صورة المنتج
@@ -657,13 +739,23 @@ async function koAct(tenant, contact, r, order) {
     try { await send(tenant, contact, { image: (await koImage(p.image_url)) || undefined, text: cap, via: r._via }); }
     catch (e) { console.error('[ko-card]', e.message); try { await send(tenant, contact, { text: cap, via: r._via }); } catch {} }
   }
-
-  if (r.handoff) await doHandoff(tenant, contact, 'الذكاء الاصطناعي حوّل المحادثة');
-  if (order) { // Ko Sport: كل طلب بيوصل عالواتس دايماً
-    const items = order.items.map(i => `• ${i.name}${i.options ? ' (' + i.options + ')' : ''} × ${i.qty || 1}`).join('\n');
-    notifyOwner(tenant, `🛒 *طلب جديد #${order.id}*\n${items}\n👤 ${order.customer_name || contact.name || ''} — ${order.customer_phone || contact.phone || ''}\n📍 ${order.address || ''}${order.total ? `\n💰 ${order.total} ${tenant.knowledge.currency}` : ''}`);
-  }
+  if (f.handoff) await doHandoff(tenant, contact, 'البوت ما عرف يساعدو أو الزبون زعلان', lastIn);
 }
+
+// نسخة من الطلب عند البوت (ليعرف «طلبات سابقة»). الطلب الأساسي بلوحة الموقع، وإشعارو بيوصل لصاحب المتجر من الموقع نفسو
+function keepOrder(tenant, contact, o, items = []) {
+  try {
+    const L = o.items.map(i => ({ product_id: null, name: clamp(i.name, 200), qty: i.qty, options: clamp(i.opt || '', 200), price: i.price }));
+    const c = o.customer || {}, id = q.run('INSERT INTO orders (tenant_id, contact_id, customer_name, customer_phone, address, items, total, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      tenant.id, contact.id, clamp(c.name || '', 120), clamp(c.phone || contact.phone || '', 40), clamp([c.governorate, c.address || c.center].filter(Boolean).join(' - '), 500), JSON.stringify(L), o.total, `بلوحة الموقع: ${o.id}`).lastInsertRowid;
+    bumpUsage(tenant.id, 'orders'); emit(tenant.id, 'order', { order: { ...q.get('SELECT * FROM orders WHERE id = ?', id), items: L } });
+    console.log(`[order] tenant ${tenant.id}: ${o.id} placed on the website from WhatsApp`);
+  } catch (e) { console.error('[order] keep', e.message); }
+}
+
+// يلي بيحتاجو src/reply/talk.js من هون
+const deps = { koCleanReply, koOrderDraft, koRate, koPend, koGet, koIdsInText, koMentioned, koAskedSpec, koMatchSpec, koManagerMsg, koSent, ASKS_PHOTO, KO_CARDS, noQuote,
+  nag: (cid, girl) => nag(cid, girl), get ASKS_LINK() { return ASKS_LINK; }, get KO_APP_NOTE() { return KO_APP_NOTE; }, get KO_LINKS() { return KO_LINKS; }, get allNoted() { return allNoted; } };
 
 // رابط واحد: أندرويد بيفتح Google Play مباشرة، آيفون بيفتح خطوات تثبيت التطبيق من الموقع (ko-sport.online/app)
 const KO_APP = 'https://ko-sport.online/app';
@@ -704,10 +796,12 @@ function saveOrder(tenant, contact, o) {
   return order;
 }
 
-async function doHandoff(tenant, contact, reason) {
-  q.run('UPDATE contacts SET needs_human = 1, bot_paused_until = 4102444800 WHERE id = ?', contact.id); // موقوف لحد ما الموظف يرجّعه
+// (25/12/2026) البوت بيسكت ساعة بس (كان للأبد): إذا ما حدا رد خلالها، بيرجع يساعد الزبون لحالو (sweepWaiting)
+const HANDOFF_SEC = Number(process.env.HANDOFF_SEC) || 3600;
+async function doHandoff(tenant, contact, reason, said = '') {
+  q.run('UPDATE contacts SET needs_human = 1, bot_paused_until = MAX(bot_paused_until, unixepoch() + ?) WHERE id = ?', HANDOFF_SEC, contact.id);
   emit(tenant.id, 'handoff', { contact_id: contact.id, reason });
-  notifyOwner(tenant, `🙋 عميل بحاجة لموظف: ${contact.name || ''} ${contact.phone ? '+' + contact.phone : ''}\nالسبب: ${reason}`);
+  notifyOwner(tenant, `🙋 *زبون بدو موظف*\n${who(tenant, contact)}\n${said ? `💬 «${clamp(said.replace(/\s+/g, ' ').trim(), 160)}»\n` : ''}السبب: ${reason}\nالبوت ساكت عنو ساعة. إذا ما رديت عليه بيرجع يساعدو لحالو.`);
 }
 
 // ===== الإرسال =====
@@ -754,16 +848,16 @@ function notifyOnce(tenant, key, text) {
   notifyOwner(tenant, text);
 }
 
+// (25/12/2026) تنبيهات متجر KO SPORT على رقم صاحب المتجر نفسو (كانت تروح لرقم البوت وما حدا بيشوفها).
+// إذا ما انبعتت لأي رقم منتركها بمحادثة «أنت» تبع رقم البوت. بيرجّع الأرقام يلي وصلت عليها
+const KO_OWNER = '963938986875', KO_SELF = '963998676991';
 export async function notifyOwner(tenant, text) {
   emit(tenant.id, 'notice', { text });
-  // Ko Sport: الطلبات والتنبيهات بتوصل كمان لرقم المتجر نفسه (مراسلة نفسي) 963998676991
-  const nums = [...new Set([tenant.settings.notify_number, isKoTenant(tenant) ? '963998676991' : ''].map(n => String(n || '').replace(/\D/g, '')).filter(Boolean))];
-  for (const num of nums) {
-    try {
-      const res = await sendToCustomer(tenant, `${num}@s.whatsapp.net`, { text });
-      if (res?.id) botSent.add(res.id);
-    } catch (e) { console.error('[notify]', num, e.message); }
-  }
+  const nums = [...new Set([tenant.settings.notify_number, isKoTenant(tenant) || Number(tenant.id) === 1 ? KO_OWNER : ''].map(n => String(n || '').replace(/\D/g, '').replace(/^00/, '').replace(/^0(?=9\d{8}$)/, '963')).filter(Boolean))], ok = [];
+  const to = async (num) => { try { const res = await sendToCustomer(tenant, `${num}@s.whatsapp.net`, { text }); if (res?.id) botSent.add(res.id); ok.push(num); } catch (e) { console.error('[notify]', num.slice(-4), e.message); } };
+  for (const num of nums) await to(num);
+  if (!ok.length && isKoTenant(tenant)) await to(KO_SELF);
+  return ok;
 }
 
 // ===== ساحة التجربة (بدون واتساب) =====
@@ -771,8 +865,20 @@ export async function playground(tenant, convo) {
   const history = convo.slice(-HISTORY).map(m => ({ direction: m.role === 'user' ? 'in' : 'out', body: clamp(m.content, 2000) }));
   const allow = aiAllowance(tenant);
   if (!allow.ok) throw new Error(`وصلت للحد اليومي (${allow.limit} رد). ضيف مفتاحك الخاص أو ارجع بكرا.`);
-  const r = await think(tenant, null, history);
+  const ko = isKoTenant(tenant), said = history.slice(history.map(m => m.direction).lastIndexOf('out') + 1).map(m => spoken(m.body)).filter(Boolean).join('\n');
+  const fixed = (reply, x = {}) => ({ reply, images: [], order: null, handoff: false, note: null, customer_name: null, route: 'fixed', via: 'جواب جاهز', used_products: [], ...x });
+  if (C.wantsHuman(said, tenant.settings.handoff_keywords)) return fixed('أكيد 🙏 حوّلت محادثتك لفريقنا وبيرد عليك حدا بأقرب وقت.', { handoff: true });
+  if (ko) {
+    if (/🧾/u.test(history.filter(m => m.direction === 'out').at(-1)?.body || '') && C.orderYes(said)) return fixed('(تجربة) هون بينزل الطلب بلوحة الموقع، والزبون بيوصلو رقم الطلب ✅');
+    const kx = koCtx(tenant, null, history); if (C.asksFacts(said).includes('fee')) kx.fee = await koFee(kx.gov, kx.area).catch(() => null);
+    const quick = C.koQuick(tenant, said, kx); if (quick) return fixed(quick);
+  }
+  const r = await think(tenant, null, history, { tries: 1 });
   bumpUsage(tenant.id, 'ai_replies');
+  if (ko) {
+    const f = await C.koFinish(deps, tenant, null, r), images = f.ids.map(id => koGet(id)).filter(Boolean).map(p => ({ id: p.id, name: p.name, image_url: p.image_url, price: p._usd }));
+    return { reply: f.text, images, order: r.order || null, handoff: f.handoff, note: r.note || null, customer_name: r.customer_name || null, route: r._route, via: r._via, used_products: r._products.map(p => ({ id: p.id, name: p.name })) };
+  }
   const images = (r.images || []).slice(0, tenant.settings.send_images ? Number(tenant.settings.max_images) || 0 : 0)
     .map(id => koGet(id) || q.get('SELECT id, name, image_url FROM products WHERE id = ? AND tenant_id = ?', Number(id), tenant.id)).filter(p => p?.image_url);
   return { reply: r.reply, images, order: r.order || null, handoff: !!r.handoff, note: r.note || null, customer_name: r.customer_name || null, route: r._route, via: r._via,
@@ -785,6 +891,7 @@ export function resumeBot(tenantId, contactId) {
   emit(tenantId, 'contact', { contact_id: contactId });
 }
 export function pauseBot(tenantId, contactId) {
+  paid(contactId);
   q.run('UPDATE contacts SET bot_paused_until = 4102444800 WHERE id = ? AND tenant_id = ?', contactId, tenantId);
   emit(tenantId, 'contact', { contact_id: contactId });
 }
@@ -795,14 +902,14 @@ export async function sendManual(tenant, contactId, text) {
   if (res?.id) botSent.add(res.id);
   const mins = Number(tenant.settings.human_takeover_minutes) || 0;
   if (mins > 0) q.run('UPDATE contacts SET bot_paused_until = MAX(bot_paused_until, unixepoch() + ?) WHERE id = ?', mins * 60, contact.id);
-  q.run('UPDATE contacts SET unread = 0 WHERE id = ?', contact.id);
+  q.run('UPDATE contacts SET unread = 0, needs_human = 0 WHERE id = ?', contact.id); paid(contact.id);
   const msg = logMessage(tenant.id, contact.id, { direction: 'out', sender: 'human', body: text, wa_id: res?.id || null });
   scheduleLearn(tenant, contact.id);
   return msg;
 }
 
 // ===== تذكيرات لصاحب المتجر (data/reminders.json) =====
-// [{ "date": "2027-01-16", "text": "…", "sent": false }] — بتوصل عالواتس لرقم المتجر بيومها (أو أول ما يشتغل البوت بعدها)
+// [{ "date": "2027-01-16", "text": "…", "sent": false }] — بتوصل عالواتس لرقم صاحب المتجر بيومها (أو أول ما يشتغل البوت بعدها)
 async function remindersTick() {
   if (!isActive()) return;
   const f = path.join(DATA_DIR, 'reminders.json');
@@ -811,7 +918,7 @@ async function remindersTick() {
   for (const r of Array.isArray(list) ? list : []) {
     if (r.sent || !r.date || r.date > today) continue;
     const t = getTenant(1); if (!t) continue;
-    try { const res = await sendToCustomer(t, '963998676991@s.whatsapp.net', { text: '⏰ تذكير: ' + r.text }); if (res?.id) { botSent.add(res.id); r.sent = true; changed = true; console.log('[reminder] sent:', r.text.slice(0, 60)); } }
+    try { if ((await notifyOwner(t, '⏰ تذكير: ' + r.text)).length) { r.sent = true; changed = true; console.log('[reminder] sent:', r.text.slice(0, 60)); } }
     catch (e) { console.error('[reminder]', e.message); }
   }
   if (changed) try { fs.writeFileSync(f, JSON.stringify(list, null, 1)); } catch {}
@@ -824,7 +931,7 @@ export function catchUp(minutes = 10) {
   const rows = q.all(`SELECT c.tenant_id, c.id FROM contacts c WHERE c.last_at >= ? AND
     (SELECT direction FROM messages m WHERE m.contact_id = c.id ORDER BY m.id DESC LIMIT 1) = 'in' AND
     (SELECT created_at FROM messages m WHERE m.contact_id = c.id ORDER BY m.id DESC LIMIT 1) >= ?`, since, since);
-  for (const r of rows) { const t = getTenant(r.tenant_id); if (t) scheduleReply(t, r.id); }
+  for (const r of rows) { const t = getTenant(r.tenant_id); if (t) scheduleReply(t, r.id, { wait: 1000 }); }
   if (rows.length) console.log(`[failover] answering ${rows.length} chat(s) that came in while the PC was going off`);
   return rows.length;
 }

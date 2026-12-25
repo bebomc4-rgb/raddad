@@ -35,7 +35,8 @@ function loadSecret() {
 
 export const config = {
   port: Number(process.env.PORT || 3000),
-  host: process.env.HOST || '0.0.0.0',
+  // (25/12/2026) عالسيرفر: لوحة البوت بتنفتح من الرابط المحمي بس (cloudflared من نفس الجهاز)، مو من عنوان السيرفر مباشرة
+  host: process.env.HOST && process.env.HOST !== '0.0.0.0' ? process.env.HOST : process.env.DEVICE_NAME === 'server' ? '127.0.0.1' : '0.0.0.0',
   publicUrl: (process.env.PUBLIC_URL || '').replace(/\/$/, ''),
   secret: loadSecret(),
   adminEmail: (process.env.ADMIN_EMAIL || '').toLowerCase().trim(),

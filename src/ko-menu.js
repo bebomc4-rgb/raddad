@@ -16,6 +16,8 @@ const NUMS = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', 
 const num = (i) => (i < 10 ? NUMS[i] : `*${i + 1}.*`);
 
 export function koMenuReset(contactId) { state.delete(contactId); }
+// الزبون جوّا القائمة هلق؟ (رقم بيبعتو = اختيار، فما منستنّى)
+export const koMenuOpen = (contactId) => { const s = state.get(contactId); return !!s && Date.now() - s.at < TTL; };
 
 // تذكير صغير تحت رد المجيب: «اكتب ko» — أول رد للزبون، وبعدين مرة كل 24 ساعة (مو بكل رسالة)
 const HINT = '💡 ابعتلي *ko* وبتطلعلك كل أقسام المحل، بتختار القسم وببعتلك صورو.';

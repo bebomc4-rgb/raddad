@@ -141,7 +141,7 @@ export async function startTunnel(port, { publish: pub = true } = {}) {
   // (16/12/2026) كل نفق جديد بعدو بيجرّب بروتوكول تاني (http2 ← quic ← auto ← http2…): إذا النفق الجديد ما عم يفتح
   // من برّا (خطأ 1016) مع إنو التطبيق شغّال، البروتوكول التالي ممكن يتصل بدل ما نكرّر نفس الغلط كل مرة.
   const proto = nextProto(c.protocol);
-  const me = child = spawn(BIN, ['tunnel', '--no-autoupdate', '--protocol', proto, '--url', `http://localhost:${port}`], { windowsHide: true });
+  const me = child = spawn(BIN, ['tunnel', '--no-autoupdate', '--protocol', proto, '--url', `http://127.0.0.1:${port}`], { windowsHide: true });
   // منسجّل أخطاء cloudflared وإيمت اتصل (أول 40 سطر بس) مشان نعرف ليش النفق ما عم يشتغل إذا علّق
   let logged = 0;
   const onData = async buf => {

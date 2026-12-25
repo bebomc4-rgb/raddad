@@ -2,6 +2,8 @@ name: deploy to server
 on:
   push:
     branches: [main]
+permissions:
+  contents: read
 jobs:
   ping:
     runs-on: ubuntu-latest
@@ -9,10 +11,11 @@ jobs:
       - name: tell the server there is an update, then wait until it runs the new code
         env:
           MSG: ${{ github.event.head_commit.message }}
+          TK: ${{ github.token }}
         run: |
           V="${GITHUB_SHA::7}"
           for u in https://k-fast-ai.pages.dev https://k-fast-ai.sfa7al3asme.workers.dev; do
-            curl -fsS -m 20 "$u/api/deploy-hook?t=$(date +%s)" && break || true
+            curl -fsS -m 20 -H "x-gh-token: $TK" "$u/api/deploy-hook?t=$(date +%s)" && break || true
           done
           for i in $(seq 1 30); do
             sleep 6

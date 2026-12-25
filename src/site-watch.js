@@ -72,9 +72,9 @@ async function tell(text) {
   const [{ getTenant }, { notifyOwner }, N, W] = await Promise.all([import('./tenants.js'), import('./agent.js'), import('./notify.js'), import('./whatsapp/index.js')]);
   const t = getTenant(Number(process.env.KO_TENANT_ID || 1));
   if (!t || W.status(t)?.status !== 'open') return false; // الواتساب مو متصل هلق: منعيد بالفحص الجاي
-  await notifyOwner(t, text);
-  // رقم صاحب المتجر الشخصي لازم توصلو أكيد، حتى لو رقم الإشعارات بالإعدادات فاضي أو غيرو
-  if (N.intl(t.settings.notify_number) !== N.intl(N.adminPhone())) await N.notifyAdmin(text);
+  const to = await notifyOwner(t, text);
+  // رقم صاحب المتجر الشخصي لازم توصلو أكيد (notifyOwner بيبعتلو من 25/12/2026، فما منكررها)
+  if (!(to || []).includes(N.intl(N.adminPhone()))) await N.notifyAdmin(text);
   return true;
 }
 

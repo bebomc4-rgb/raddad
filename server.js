@@ -18,6 +18,7 @@ import { router } from './src/routes.js';
 import './src/routes-v2.js'; // نقاط الواجهة الجديدة (/next)
 import './src/ko-wholesale.js'; // (2/12/2026) شغل صور الجملة بالخلفية (قراءة + تعديل) حتى لو اللوحة مسكّرة
 import './src/hetzner-watch.js'; // (7/12/2026) بيسأل Hetzner كل ساعة إذا CX33 توفّر، وبيبعت لصاحب المتجر واتساب
+import { replyInfo } from './src/ko-live.js'; // (25/12/2026) كلام البوت مع الزباين (src/reply/) بيتحدّث بلا إعادة تشغيل
 import { siteWatchInfo } from './src/site-watch.js'; // (25/12/2026) بيفتح موقع KO SPORT كل دقيقتين، وإذا وقف بيبعت لصاحب المتجر واتساب
 import { shipInfo } from './src/ko-ship.js'; // (25/12/2026) صور وصولات الشحن من صاحب المتجر ← لرقم الزبون المكتوب بالوصل
 import './src/ko-stock.js'; // (6/12/2026) طابور رسائل «خبّرني لما يرجع» (بيبعت على مهل، ومحفوظ بملف)
@@ -36,6 +37,8 @@ import { getSetting, q } from './src/db.js';
 // نسخة الكود الشغّالة (GitHub بيتأكد منها بعد كل تعديل إنو وصل للسيرفر)
 const CODE_VERSION = (() => { try { const h = fs.readFileSync(path.join(ROOT, '.git', 'HEAD'), 'utf8').trim(); const ref = h.startsWith('ref:') ? fs.readFileSync(path.join(ROOT, '.git', h.slice(5).trim()), 'utf8').trim() : h; return ref.slice(0, 7); } catch { return ''; } })();
 
+// آخر تحديث من GitHub: إيمت، وبمفتاح (token) ولا بلا (anon). بيكتبو deploy/server-update.sh
+const updInfo = () => { try { const [at, how] = fs.readFileSync(path.join(DATA_DIR, 'update-state'), 'utf8').trim().split(' '); return { at: new Date(+at * 1000).toISOString(), how }; } catch { return null; } };
 const PUBLIC = path.join(ROOT, 'public');
 const COOKIE = 'raddad_sid';
 
@@ -82,7 +85,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // مين شغّال هلق (الكمبيوتر ولا الموبايل الاحتياط) — بيسألو الموبايل كل 30 ثانية
-    if (pathname === '/api/whoami') return json(res, 200, { ...failoverStatus(), version: CODE_VERSION, wa: statusAll()[process.env.KO_TENANT_ID || 1]?.status || 'off', site: siteWatchInfo(), ship: shipInfo() }); // wa: واتساب المتجر متصل؟ (open)، site: آخر فحص للموقع
+    if (pathname === '/api/whoami') return json(res, 200, { ...failoverStatus(), version: CODE_VERSION, wa: statusAll()[process.env.KO_TENANT_ID || 1]?.status || 'off', site: siteWatchInfo(), ship: shipInfo(), reply: replyInfo(), upd: updInfo() }); // wa: واتساب المتجر متصل؟ (open)، site: آخر فحص للموقع
     // KO SPORT: كل مناطق دمشق وريف دمشق من OpenStreetMap (أسماء أماكن عامة، بلا معلومات شخصية).
     // Cloudflare ممنوع من Overpass، فالسيرفر بيجيبها وبيحفظها 30 يوم، وموقع KO بيقراها من هون.
     if (pathname === '/api/ko-places') {
@@ -140,8 +143,11 @@ const server = http.createServer(async (req, res) => {
     }
     // GitHub بيدق هون بعد كل تعديل (.github/workflows/deploy.yml) → السيرفر بيسحب التعديل فوراً بدل ما يستنّى.
     // ما فيه سر: كل يلي بيعملو إنو السيرفر بيسأل GitHub إذا في جديد (مرة كل 15 ثانية بالأكتر)
+    // (25/12/2026) مشان الريبو يصير خاص: GitHub بيبعت معو مفتاح مؤقت (github.token، قراية بس، بيموت أول ما يخلص الشغل)،
+    // server-update.sh بيستعملو مرة وحدة وبيمحيه. مفتاح غلط ما بيعمل شي (بيرجع يسحب بلا مفتاح)
     if (pathname === '/api/deploy-hook') {
-      const now = Date.now();
+      const now = Date.now(), tk = String(req.headers['x-gh-token'] || '');
+      if (/^gh[a-z]_[\w.-]{20,2000}$/.test(tk)) { try { fs.writeFileSync(path.join(DATA_DIR, 'update-token'), tk, { mode: 0o600 }); globalThis.__deployHookAt = 0; } catch (e) { console.error('[deploy-hook] token', e.message); } }
       if (now - (globalThis.__deployHookAt || 0) > 15_000) { globalThis.__deployHookAt = now; try { fs.writeFileSync(path.join(DATA_DIR, 'update-now'), String(now)); } catch (e) { console.error('[deploy-hook]', e.message); } console.log(`[deploy-hook] ${new Date().toISOString()} GitHub says there is an update`); }
       return json(res, 200, { ok: true });
     }

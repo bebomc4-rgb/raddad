@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './config.js';
+import { Live as C } from './ko-live.js';
 
 export const KO_STORE = (process.env.KO_STORE_URL || 'https://ko-sport.pages.dev').replace(/\/+$/, '');
 export const KO_TENANT_ID = Number(process.env.KO_TENANT_ID || 1);
@@ -195,6 +196,86 @@ export async function koSearch(text, limit = 6, exclude = null) {
   return out;
 }
 
+// ===== (25/12/2026) «شو بدو الزبون؟»: النوع الصح أول شي (ko-search.js)، والأسعار من المنتجات نفسها =====
+// null = ما انعرف نوع منتج بكلامو (منرجع للبحث بالكلمات). undefined = الموقع ما رد ولا مرة
+export async function koWant(text, { exclude = null, limit = 8 } = {}) {
+  const list = await catalog(); if (!list) return undefined;
+  const F = C.koFind(list, String(text || '').slice(0, 400)); if (!F) return null;
+  // ميزانية الزبون («معي 30 دولار»، «تحت 20$»): المنتجات يلي بتركب عليها أول
+  const M = C.moneyIn(text), top = M.find(m => m.cur === 'usd')?.n || (M.find(m => m.cur === 'syp')?.n || 0) / (rateOf(list) || 1e9);
+  const cheap = /(ارخص|رخيص|اوفر|سعر قليل|سعر خفيف|على قد|بسعر منيح|اقتصادي)/.test(arN(text)), rich = /(اغلي|افخم|احسن نوعيه|افضل نوعيه|اصلي)/.test(arN(text));
+  const pr = (p) => Number(p.price_usd) || 0, seen = (p) => (exclude?.has(numId(p.id)) ? 1 : 0), sort = (L) => { let a = [...L]; if (top > 0.5) a = [...a.filter(p => pr(p) <= top * 1.02), ...a.filter(p => pr(p) > top * 1.02)]; if (cheap) a.sort((x, y) => pr(x) - pr(y)); else if (rich) a.sort((x, y) => pr(y) - pr(x)); return a.sort((x, y) => seen(x) - seen(y)); };
+  const G = F.groups.filter(g => !g.none), per = Math.max(2, Math.ceil(limit / Math.max(1, G.length))), rows = [];
+  for (const g of G) {
+    const hit = g.want.length ? sort(g.hit) : sort([...g.hit, ...g.rest]), rest = g.want.length ? sort(g.rest) : [];
+    g.all = [...hit, ...rest];
+    for (const p of g.all.slice(0, per)) rows.push(Object.assign(toLocal(p), { _full: hit.includes(p), _group: g.k }));
+    if (top > 0.5) { const n = g.all.filter(p => pr(p) <= top * 1.02).length; g.budget = { top: Math.round(top), n }; }
+  }
+  return { ...F, rows, all: () => G.flatMap(g => g.all.map(toLocal)), note: C.koFindNote(F) + G.filter(g => g.budget && !g.budget.n).map(g => `\n  - ميزانيتو حوالي ${g.budget.top}$، وما في «${g.label}» بهالسعر. قلّو بصراحة إنو أقل سعر ${g.min}$.`).join('') };
+}
+const rateOf = (list) => { const p = list.find(x => Number(x.price_syp) > 0 && Number(x.price_usd) > 0); return p ? p.price_syp / p.price_usd : 0; };
+export async function koRate() { const l = await catalog(); return l ? rateOf(l) : 0; }
+// منتج من اسمو (الذكاء أوقات بيغلط برقم المنتج، أو الزبون بيكتب الاسم)
+export function koByName(name) {
+  const k = arN(name); if (!cat || k.length < 4) return null;
+  const same = cat.filter(p => p._n === k); if (same.length) return toLocal(same.find(p => p.in_stock) || same[0]);
+  const inc = cat.filter(p => p._n.includes(k) || k.includes(p._n)); if (inc.length === 1) return toLocal(inc[0]);
+  const w = k.split(' ').filter(x => x.length > 1); if (w.length < 2) return null;
+  const sc = cat.map(p => [w.filter(x => (' ' + p._n + ' ').includes(` ${x} `)).length / w.length, p]).filter(x => x[0] >= 0.8).sort((a, b) => b[0] - a[0] || Number(b[1].in_stock) - Number(a[1].in_stock));
+  return sc.length === 1 || (sc.length > 1 && sc[0][0] > sc[1][0]) ? toLocal(sc[0][1]) : null;
+}
+// الكروت يلي انبعتت للزبون بالمحادثة، من الأحدث للأقدم («بدي هاد» = أول وحدة)
+export function koCardsIn(history, max = 3) {
+  const out = []; if (!cat) return out;
+  for (const m of [...history].reverse()) {
+    if (m.direction !== 'out' || !/🛒/u.test(m.body || '') || !/💰/u.test(m.body || '')) continue;
+    const link = (m.body.match(/🛒\s*(\S+)/u) || [])[1] || '', name = arN(m.body.split('\n')[0]);
+    const p = cat.find(x => link && (x.short === link || x.url === link || link.endsWith('/p/' + encodeURIComponent(x.id)))) || cat.find(x => x._n === name);
+    if (p && !out.some(o => o.sku === p.id)) out.push(toLocal(p));
+    if (out.length >= max) break;
+  }
+  return out;
+}
+// الزبون ردّ على كرت (سحبو لليمين): هاد المنتج يلي قصدو
+export function koQuoted(text) {
+  const m = String(text || '').match(/↩️ \(الزبون عم يرد على هالرسالة: «([\s\S]*?)»\)/); if (!m || !cat) return null;
+  const link = (m[1].match(/🛒\s*(\S+)/u) || [])[1] || '', name = arN(m[1].split('\n')[0]);
+  const p = cat.find(x => link && (x.short === link || x.url === link)) || cat.find(x => x._n === name) || (name.length > 8 ? cat.find(x => x._n.startsWith(name.replace(/ \S*$/, ''))) : null);
+  return p ? toLocal(p) : null;
+}
+// رابط منتج بالرسالة (زر «عندك سؤال؟ راسلنا» بصفحة المنتج بيبعت «بدي استفسر عن: الاسم» مع الرابط)
+export function koLinked(text) {
+  if (!cat) return null; const t = String(text || '');
+  const s = (t.match(/ko-sport\.(?:online|pages\.dev)\/s\/([\w-]+)/i) || [])[1]; if (s) { const p = cat.find(x => String(x.short || '').endsWith('/s/' + s)); if (p) return toLocal(p); }
+  const m = t.match(/\/p\/([^\s?#]+)/); if (m) { let id = m[1]; try { id = decodeURIComponent(decodeURIComponent(id)); } catch { try { id = decodeURIComponent(m[1]); } catch {} } const p = cat.find(x => x.id === id || (x.url || '').endsWith('/p/' + m[1])); if (p) return toLocal(p); }
+  const nm = (t.match(/استفسر عن:?\s*([^\n]{4,120})/) || [])[1]; return nm ? koByName(nm) : null;
+}
+// شركات الشحن لكل محافظة، من إعدادات الموقع نفسها
+export async function koShipLine() {
+  const car = (((await siteSettings()) || {}).shipping || {}).carriers || [], by = new Map();
+  for (const c of car) if (c.on !== false) for (const g of c.govs || []) by.set(g.name, [...(by.get(g.name) || []), c.type === 'door' ? 'يلا غو لباب البيت' : String(c.name || '').replace(/^شركة\s+/, '').replace(/\s+للشحن$/, '')]);
+  const groups = new Map(); for (const [g, L] of by) { const k = [...new Set(L)].join(' أو '); groups.set(k, [...(groups.get(k) || []), g]); }
+  return [...groups].map(([k, G]) => `${G.join('، ')}: ${k}`).join('. ');
+}
+
+// أجرة التوصيل من الموقع نفسو (إعدادات الشحن، وحاسبة يلا غو حسب المنطقة). '' = ما قدرنا، فالجواب بيضل بلا رقم
+export async function koFee(gov, area) {
+  const car = ((((await siteSettings()) || {}).shipping || {}).carriers || []).filter(c => c.on !== false), usd = (n) => Math.round(n * 100) / 100 + '$';
+  const nm = (c) => String(c.name || '').replace(/^شركة\s+/, '').replace(/\s+للشحن$/, ''), cost = (c) => (String(c.feeText || '').trim() || (c.flatFee > 0 ? usd(+c.flatFee) : ''));
+  if (gov === 'دمشق' || gov === 'ريف دمشق') {
+    if (!area) return { text: 'أجرة التوصيل بدمشق وريفها مع يلا غو حسب منطقتك. اكتبلي المنطقة بالزبط (متل: المزة، جرمانا) وبقلك قديش.' };
+    try {
+      const r = await fetch(`${KO_STORE}/api/yg`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ area }), signal: AbortSignal.timeout(8000) }), j = await r.json();
+      if (r.ok && j.syp > 0) return { text: `أجرة التوصيل على ${j.area} مع يلا غو حوالي ${n(j.syp)} ل.س${j.usd ? ` (${usd(j.usd)})` : ''}.`, usd: [j.usd], syp: [j.syp] };
+    } catch (e) { console.error('[ko-fee]', e.message); }
+    return { text: 'أجرة التوصيل مع يلا غو حسب المنطقة، وبتطلعلك بملخص الطلب قبل ما تأكد.' };
+  }
+  const L = car.filter(c => c.type !== 'door' && (!gov || (c.govs || []).some(g => g.name === gov)) && cost(c)); if (!L.length) return null;
+  const list = L.map(c => `${nm(c)} ${cost(c)}`).join(gov ? '، أو ' : '، ');
+  return { text: gov ? `أجرة الشحن على ${gov}: ${list}. (الأغراض التقيلة متل الأوزان منأكدلك أجرتها مع الطلب)` : `أجرة الشحن حسب الشركة: ${list}، وبدمشق وريفها يلا غو حسب منطقتك. من وين حضرتك؟`, usd: L.map(c => +c.flatFee).filter(x => x > 0) };
+}
+
 // ملاحظة للموديل عن الأخطاء الإملائية
 export function koSpellNote(spell) {
   if (!spell) return '';
@@ -207,6 +288,11 @@ export function koSpellNote(spell) {
 export async function koFeatured(limit = 6) {
   const list = await catalog();
   return list ? list.filter(p => p.in_stock).slice(0, limit).map(toLocal) : null;
+}
+// ملخص أقسام الموقع بأسعارها الحقيقية (للمتوفر بس)
+export function koCatSummary() {
+  const m = new Map(); for (const p of cat || []) if (p.in_stock) for (const c of new Set(p.collections || [p.category])) if (c) { const x = m.get(c) || { c, n: 0, mn: Infinity, mx: 0 }; x.n++; x.mn = Math.min(x.mn, p.price_usd); x.mx = Math.max(x.mx, p.price_usd); m.set(c, x); }
+  return { total: (cat || []).filter(p => p.in_stock).length, cats: [...m.values()].sort((a, b) => b.n - a.n).slice(0, 45) };
 }
 export function koGet(id) { return byNum.get(Number(id)) || null; }
 
@@ -251,6 +337,8 @@ export function koCleanReply(t, products = []) {
 // بالمحادثة يلي بيشوفها الموديل: الكرت بينكتب سطر قصير بدل ما يقلّده
 export function koHistoryText(body) {
   const b = String(body || '');
+  if (/🧾/u.test(b)) return '[السيستم بعت للزبون ملخص الطلب بالمجموع، وناطر يكتب «أكّد»]'; // (25/12/2026) ko-order.js: الذكاء ما لازم يقلّد الملخص
+  if (/^(عذراً على التأخير 🙏\n)?✅ \*نزل طلبك\*/u.test(b)) return `[السيستم نزّل الطلب، رقمو ${(b.match(/KO-[\w-]+/) || [''])[0]}]`;
   if (!/💰/u.test(b) || !/🛒/u.test(b)) return b;
   return `[انبعت للزبون كرت منتج: ${b.split('\n')[0].replace(/[*_~]/g, '').trim()}]`;
 }
@@ -383,8 +471,8 @@ export function koMatchSpec(p, sp) {
   const t = ' ' + (p._spec || '') + ' ', toks = new Set(t.split(' '));
   for (const alts of sp.sizes) if (!alts.some(a => toks.has(a))) return false;
   for (const { n, u } of sp.nums) {
-    const re = u ? new RegExp(`(^|\\s)${n.replace('.', '\\.')}\\s*(${UNITS[u]})(\\s|$)`) : new RegExp(`(^|\\s)${n}(\\s|$)`);
-    if (!re.test(t)) return false;
+    const re = u ? new RegExp(`(^|\\s)${n.replace('.', '\\.')}\\s*(${UNITS[u]})(\\s|$)`) : new RegExp(`(^|\\s)${n}\\s*(oz|اونص|اونصه)?(\\s|$)`);
+    if (!re.test(t) && !(u === 'oz' && new RegExp(`قياس ${n}(\\s|$)`).test(t))) return false; // خيارات مكتوبة «قياس 12» بلا oz
   }
   for (const c of sp.colors) if (!new RegExp(`(^|\\s)(?:ال|بال|بل|ب)?(${COLOR_WORDS[c]})(\\s|$)`).test(t) && !(p._colors || []).includes(c)) return false;
   return true;

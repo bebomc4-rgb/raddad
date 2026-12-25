@@ -102,6 +102,8 @@ export function resolveAI(tenant, { prefer = 'smart' } = {}) {
   return [...out.filter(b => !rest(b) && !shut(b)), ...out.filter(b => rest(b) && !shut(b)), ...out.filter(shut)];
 }
 const cooldown = new Map();
+// قديش ضل لهالعقل ليرتاح (0 = جاهز هلق)
+export const brainRest = (b) => (b?.slot ? Math.max(0, (cooldown.get(b.slot) || 0) - Date.now(), (projBlock.get(b.slot) || 0) - Date.now()) : 0);
 // مشروع مسكّر أو مفتاح ميت: مشترك بين الردود والكاشير، وما منرجع نضربو لحد ما يخلص وقت راحتو
 const projBlock = new Map(), strikes = new Map();
 export const gemBlocked = (slot) => (projBlock.get(slot) || 0) > Date.now();
@@ -113,7 +115,7 @@ export function gemMark(p, w, e) {
 const GEM_DAY = 200; let gemRR = 0; const gemCount = new Map(); // مفتاح ← [يوم، عدد]
 const gemUsed = (k) => { const d = new Date().toISOString().slice(0, 10), v = gemCount.get(k); return v && v[0] === d ? v[1] : 0; };
 const gemHit = (k) => { const d = new Date().toISOString().slice(0, 10), v = gemCount.get(k); gemCount.set(k, [d, v && v[0] === d ? v[1] + 1 : 1]); };
-let geminiBlockedUntil = 0;
+let geminiBlockedUntil = 0, netFails = 0;
 const isLocal = b => /localhost|127\.0\.0\.1|\[::1\]/.test(b.base_url || '');
 const isFreeGemini = b => b.kind === 'gemini' && !isLocal(b) && !/مدفوع|paid|\$/i.test(b.name || '');
 
@@ -141,19 +143,24 @@ export async function chat(providers, opts) {
   if (opts?.tenantId) { try { const { recordAI } = await import('./db.js'); recordAI(opts.tenantId, r.via, r.usage); } catch {} }
   return r;
 }
-async function chatRaw(providers, { system, messages, json = true, temperature = 0.6, maxTokens = 900 }) {
+// (25/12/2026) لردود الزباين: timeout = أكتر وقت لكل عقل، budget = أكتر وقت للكل سوا، check = فحص الرد (إذا رجّع سبب، الرد خربان ومنجرّب العقل يلي بعدو)
+async function chatRaw(providers, { system, messages, json = true, temperature = 0.6, maxTokens = 900, timeout = 60_000, budget = 0, check = null }) {
   if (!providers.length) throw new AIError('ما في مفتاح ذكاء اصطناعي مضبوط. ضيف مفتاح من الإعدادات.', 0);
-  let lastErr;
+  let lastErr; const t0 = Date.now(), again = { system, messages, json, temperature, maxTokens, timeout, check };
   const gemOff = geminiBlockedUntil > Date.now() && providers.some(p => p.kind !== 'gemini' && p.kind !== 'mock');
   for (const p of providers) {
     // Gemini مسكّر من مكانك (بلا VPN)؟ منفوت عالعقل التاني فوراً بدل ما نجرّب 10 مفاتيح
     if (gemOff && p.kind === 'gemini') continue;
+    if (budget && lastErr && Date.now() - t0 > budget) break;
     try {
       let r;
       if (p.kind === 'mock') r = mockReply(messages);
-      else if (p.kind === 'gemini') r = await gemini(p, { system, messages, json, temperature, maxTokens });
-      else r = await openaiCompat(p, { system, messages, json, temperature, maxTokens });
+      else if (p.kind === 'gemini') r = await gemini(p, { system, messages, json, temperature, maxTokens, timeout });
+      else r = await openaiCompat(p, { system, messages, json, temperature, maxTokens, timeout });
+      if (p.kind === 'gemini') netFails = 0;
       if (p.slot) strikes.delete(p.slot);
+      const bad = check ? check(r.text) : '';
+      if (bad) { lastErr = new AIError('رد خربان: ' + bad, 599); console.error(`[ai] ${p.name || p.provider} gave a broken reply (${bad})`); continue; }
       return { ...r, via: p.name || p.slot || 'own' };
     } catch (e) {
       lastErr = e; const w = e.why;
@@ -164,14 +171,17 @@ async function chatRaw(providers, { system, messages, json = true, temperature =
         if (w?.kind === 'model0') keyDown(p, e); else gemMark(p, w, e);
       }
       // ما في وصول لغوغل أبداً (مكان السيرفر أو الشبكة)، مو مفتاح واحد مرفوض (403 لمفتاح وحدو ما بيسكّر الباقيين)
-      if (p.kind === 'gemini' && (w?.kind === 'place' || (!e.status && /fetch failed|ENOTFOUND|ECONN|ETIMEDOUT|timeout|aborted/i.test(e.message)))) { geminiBlockedUntil = Date.now() + 15 * 60_000; console.error('[ai] Gemini مو واصل من هون — منستعمل Cloudflare/غيرو لربع ساعة'); if (providers.some(x => x.kind !== 'gemini' && x.kind !== 'mock')) { const rest = providers.filter(x => x.kind !== 'gemini'); return chatRaw(rest, { system, messages, json, temperature, maxTokens }); } }
+      // (25/12/2026) تعليقة وحدة (timeout) كانت توقّف كل المفاتيح ربع ساعة، فكل الزباين ياخدو ردود العقل الضعيف. هلق: بس إذا 3 مفاتيح ورا بعض ما وصلو، ولدقيقتين
+      const net = p.kind === 'gemini' && !e.status && /fetch failed|ENOTFOUND|ECONN|ETIMEDOUT|timeout|aborted/i.test(e.message);
+      if (net) netFails++;
+      if (p.kind === 'gemini' && (w?.kind === 'place' || (net && netFails >= 3))) { netFails = 0; geminiBlockedUntil = Date.now() + (w?.kind === 'place' ? 15 : 2) * 60_000; console.error('[ai] Gemini مو واصل من هون — منستعمل Cloudflare/غيرو لشوي'); if (providers.some(x => x.kind !== 'gemini' && x.kind !== 'mock')) { const rest = providers.filter(x => x.kind !== 'gemini'); return chatRaw(rest, again); } }
       if (p.slot) cooldown.set(p.slot, Date.now() + (w ? w.rest : (/حصة|quota|429|rate|limit|رصيد|balance|402/i.test(e.message + ' ' + (e.status || '')) ? 30 : 3) * 60_000)); // Gemini: الراحة حسب سبب غوغل الحقيقي
     }
   }
   throw lastErr;
 }
 
-async function openaiCompat(p, { system, messages, json, temperature, maxTokens }) {
+async function openaiCompat(p, { system, messages, json, temperature, maxTokens, timeout = 60_000 }) {
   if (!p.base_url || !p.model) throw new AIError('اختر الموديل ورابط المزوّد من الإعدادات', 0);
   const body = {
     model: p.model,
@@ -184,7 +194,7 @@ async function openaiCompat(p, { system, messages, json, temperature, maxTokens 
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${p.key}`, 'HTTP-Referer': config.publicUrl || 'https://raddad.local', 'X-Title': 'Raddad' },
     body: JSON.stringify(b),
-    signal: AbortSignal.timeout(60_000)
+    signal: AbortSignal.timeout(timeout)
   });
   let res = await call(body);
   if (res.status === 400 && json) { // بعض الموديلات ما بتدعم وضع JSON
@@ -198,7 +208,7 @@ async function openaiCompat(p, { system, messages, json, temperature, maxTokens 
   return { text, usage: data.usage || null };
 }
 
-async function gemini(p, { system, messages, json, temperature, maxTokens }) {
+async function gemini(p, { system, messages, json, temperature, maxTokens, timeout = 60_000 }) {
   const contents = [];
   for (const m of messages) {
     const role = m.role === 'assistant' ? 'model' : 'user';
@@ -215,7 +225,7 @@ async function gemini(p, { system, messages, json, temperature, maxTokens }) {
       contents,
       generationConfig: { temperature, maxOutputTokens: maxTokens, ...(json ? { responseMimeType: 'application/json' } : {}), ...extra }
     }),
-    signal: AbortSignal.timeout(60_000)
+    signal: AbortSignal.timeout(timeout)
   });
   let res;
   if (p.upgrade) { // موديل أشطر بلا «تفكير» (أسرع)، وإذا رفض منرجع للموديل العادي

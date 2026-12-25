@@ -280,7 +280,7 @@ async function speakNow(tenant, text, { voice = VOICE } = {}) {
     .replace(/https?:\/\/\S+/g, '')
     .replace(/[*_~`]/g, '')
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '')
-    .replace(/KO\s*SPORT/gi, 'كي أو سبورت')
+    .replace(/KO\s*SPORT/gi, 'كاي أو سبورت') // (25/12/2026) صاحب المتجر: «اسم موقعي بالعربي كاي أو سبورت»
     .replace(/[\u064B-\u0650\u0652]/g, '') // بلا تشكيل فصحى، بس الشدّة منخليها (بتساعد باللفظ)
     .replace(/(^|\s)هلأ(?=\s|$)/g, '$1هلّق')
     .replace(/(\d+(?:[.,]\d+)?)\s*\$/g, '$1 دولار').replace(/\$\s*(\d+(?:[.,]\d+)?)/g, '$1 دولار')

@@ -141,6 +141,7 @@ export async function start(tenantId, { pairPhone = null } = {}) {
     ...(version ? { version } : {}),
     getMessage: async () => undefined
   });
+  trackSends(sock); // لنعرف أي رسالة طلعت من البوت نفسو
   s.sock = sock; s.saveCreds = saveCreds;
   sock.ev.on('creds.update', (...a) => {
     const p = (async () => {
@@ -371,11 +372,14 @@ export async function start(tenantId, { pairPhone = null } = {}) {
     // و Baileys (7.0.0-rc14، مشكلة #2810 / تصليح #2840) بيقرا "0" كأنو «أوفلاين» فبيعلّمها append بدل notify، والبوت كان يتجاهل كل append.
     // هلق: أي رسالة من زبون عمرها أقل من 10 دقايق منعاملها كرسالة حية (بيرد عليها، ورمز KO بينأكّد فوراً)، مهما كان نوعها.
     // رسائلنا نحنا (fromMe) ما منحسبها هون: append بيجي كمان كصدى للرسائل يلي البوت نفسو بعتها
-    let fresh = [];
+    // (25/12/2026) متجر KO: كمان الرسائل يلي وصلت والبوت طافي أو النت قاطع (لحد 3 أيام) بتتسجّل، والبوت بيرد على يلي عمرها أقل من يوم وما حدا رد عليها.
+    // وردودك إنت من الموبايل بهالوقت بتتسجّل كمان، لحتى ما يرد البوت على زبون إنت رديت عليه
+    let fresh = []; const tsOf = (m) => Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0);
     if (type !== 'notify') {
-      const nowS = Date.now() / 1000;
-      fresh = (messages || []).filter(m => { const ts = Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0); return !m.key?.fromMe && m.message && ts && nowS - ts < 600; });
+      const nowS = Date.now() / 1000, keep = Number(tenantId) === KO_TENANT ? 3 * 86400 : 600;
+      fresh = (messages || []).filter(m => { const ts = tsOf(m); return !m.key?.fromMe && m.message && ts && nowS - ts < keep; }).sort((a, b) => tsOf(a) - tsOf(b));
       if (fresh.length) console.log(`[wa] tenant ${tenantId}: ${fresh.length} live message(s) arrived as «${type}» — handling them as new`);
+      if (Number(tenantId) === KO_TENANT) mineOffline(tenantId, (messages || []).filter(m => { const ts = tsOf(m); return m.key?.fromMe && m.message && ts && nowS - ts < 86400; }));
     }
     if (type !== 'notify' && !fresh.length) {
       // رسائل وصلت لما النت كان قاطع (append): البوت ما بيرد عليها، بس أرقامها لازم تنحفظ بجهات الاتصال
@@ -411,6 +415,7 @@ export async function start(tenantId, { pairPhone = null } = {}) {
         const jid = m.key?.remoteJid || '';
         if (!jid || /@g\.us$|@broadcast$|@newsletter$|^status@/.test(jid)) continue;
         if (!m.message) { if (m.messageStubType) console.log(`[wa] tenant ${tenantId}: could not decrypt a message from ${jid} (WhatsApp will resend it)`); continue; }
+        const at = tsOf(m) || Math.floor(Date.now() / 1000), age = Date.now() / 1000 - at, old = type !== 'notify' && age >= 600; // وصلت متأخرة
         if (m.key.fromMe && isBotSent(m.key.id)) continue;
         let { text, mediaNote, quote } = extract(m.message, !m.key.fromMe);
         if (m.key.fromMe && Number(tenantId) === KO_TENANT && selfJids(sock).includes(jid.replace(/:\d+@/, '@'))) { if (text) learnCards(tenantId, [text]); continue; } // محادثة «أنت»
@@ -429,9 +434,11 @@ export async function start(tenantId, { pairPhone = null } = {}) {
         if (!m.key.fromMe && text && Number(tenantId) === KO_TENANT && /KO-[A-Z0-9]{6}/i.test(text)) {
           if (!isActive()) continue; // الجهاز التاني هوي يلي بيرد: هون ما منعمل شي
           if (koFast.has(m.key?.id)) continue; // المسار السريع أخدها
+          if (old) { if (age < 1800) koCode(tenantId, sock, m, jid, phone, text, true).catch(e => console.error('[ko-otp] late code', e.message)); continue; } // رمز عمرو أكتر من نص ساعة: ما منرد عليه
           if (await koCode(tenantId, sock, m, jid, phone, text, false)) continue;
         }
         // (14/12/2026) صاحب المتجر بيبعت صور خاص لرقم البوت وبيقول «ارفعهن عالموقع» ← قسم الجملة (ko-owner-upload.js)
+        if (old && phone === '963938986875') continue; // رسائل صاحب المتجر القديمة: ما منعيد تنفيذها
         if (!m.key.fromMe && Number(tenantId) === KO_TENANT && phone === '963938986875' && isActive()) {
           try { const O = await import('../ko-owner-upload.js'); const { downloadMediaMessage } = await lib(); if (O.onOwnerMessage(sock, m, jid, text, { downloadMediaMessage, silent })) { sock.readMessages([m.key]).catch(() => {}); continue; } }
           catch (e) { console.error('[owner-upload] load', e.message); }
@@ -458,11 +465,35 @@ export async function start(tenantId, { pairPhone = null } = {}) {
         // إنت يلي بعتت أول (من الموبايل): الرقم لازم ينحفظ كمان
         if (m.key.fromMe && phone && hasService(tenantId, 'contacts_new')) enqueue(tenantId, phone, { why: 'you' });
         console.log(`[wa] tenant ${tenantId}: ${m.key.fromMe ? 'you replied to' : 'message from'} ${phone || jid}: ${(text || mediaNote || '').slice(0, 60).replace(/\n/g, ' ')}`);
-        handleInbound(tenantId, { jid, phone, name: m.pushName || null, text, mediaNote, mediaUrl, waId: m.key.id, fromMe: !!m.key.fromMe });
+        handleInbound(tenantId, { jid, phone, name: m.pushName || null, text, mediaNote, mediaUrl, waId: m.key.id, fromMe: !!m.key.fromMe, at: old ? at : 0 });
       } catch (e) { console.error('[wa] inbound', e.message); }
     }
   });
   return status(tenantId);
+}
+
+// ردود صاحب المتجر من الموبايل وصلت كـ append (البوت كان مقطوع). منستنى 3 ثواني لنتأكد إنها مو رسالة بعتها البوت نفسو (إلها نفس الشكل)
+function mineOffline(tenantId, list) {
+  if (!list.length) return;
+  setTimeout(async () => {
+    const { handleInbound, isBotSent } = await import('../agent.js');
+    for (const m of list) try {
+      const id = m.key?.id, jid = m.key?.remoteJid || ''; if (!id || ownSent.has(id) || isBotSent(id) || inSeen.has(tenantId + ':' + id)) continue;
+      if (!jid || /@g\.us$|@broadcast$|@newsletter$|^status@/.test(jid) || selfJids(sessions.get(tenantId)?.sock || {}).includes(jid.replace(/:\d+@/, '@'))) continue;
+      inSeen.set(tenantId + ':' + id, Date.now());
+      const { text, mediaNote } = extract(m.message); if (!text && !mediaNote) continue;
+      const alt = m.key.remoteJidAlt || m.key.recipientPn || null, phone = phoneFromJid(jid.endsWith('@s.whatsapp.net') ? jid : alt || '');
+      handleInbound(tenantId, { jid, phone, text, mediaNote, waId: id, fromMe: true, at: Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0) });
+      console.log(`[wa] tenant ${tenantId}: your reply to ${phone || jid} while the bot was offline is saved`);
+    } catch (e) { console.error('[wa] offline reply', e.message); }
+  }, 3000);
+}
+// أرقام كل الرسائل يلي بعتها البوت من أي مكان بالكود (رموز، إشعارات، ردود…)
+const ownSent = new Set();
+function trackSends(sock) {
+  if (sock.__tracked) return; sock.__tracked = true;
+  const add = (id) => { if (!id) return; ownSent.add(id); if (ownSent.size > 8000) ownSent.delete(ownSent.values().next().value); };
+  for (const k of ['sendMessage', 'relayMessage']) { const f = sock[k]; if (typeof f !== 'function') continue; sock[k] = async (...a) => { if (k === 'relayMessage') add(a[2]?.messageId); const r = await f.apply(sock, a); add(typeof r === 'string' ? r : r?.key?.id); return r; }; }
 }
 
 async function understandMedia(tenantId, sock, m) {
