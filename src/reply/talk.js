@@ -2,7 +2,7 @@
 // (25/12/2026) كل ملفات src/reply/ بتتحمّل لحالها بلا إعادة تشغيل (src/ko-live.js): التعديل هون ما بيوقّف البوت ولا ثانية.
 // بلا قاعدة بيانات ولا شبكة: يلي بدو ياه من برّا بيجي بـ d (agent.js).
 import { arN, koTypes, koRefine, budgetOf } from './search.js';
-import { sentences, dropSentences, claimsOrder, cleanManners, applyFacts, factBlocks, asksFacts, onlyFacts, asksBot, botText, orderIntent, wantsHuman, talksJob, complains, govOf, fixPrices, moneyIn, retText, haggles, onlyHaggle, noCut, fixedPrice, offersCut, asksDetails, promises, qtyIn, asksItsPrice, asksTotal, gotBroken, asksOrder, orderText, orderYes } from './care.js';
+import { sentences, dropSentences, claimsOrder, cleanManners, applyFacts, factBlocks, asksFacts, onlyFacts, asksBot, botText, orderIntent, wantsHuman, talksJob, complains, govOf, fixPrices, moneyIn, retText, haggles, onlyHaggle, noCut, fixedPrice, offersCut, asksDetails, promises, qtyIn, asksItsPrice, asksTotal, gotBroken, asksOrder, orderText, orderYes, onlyHeard } from './care.js';
 import { onTable, pickOf, whichText, wantsAll, optFrom } from './order.js';
 import { fixTypos } from './words.js';
 
@@ -189,6 +189,7 @@ export async function koFinish(d, tenant, contact, r) {
   let text = fixTypos(d.koCleanReply(r.reply, r._products || []));
   const kx = r._kx || { outs: [], cards: [], gov: '', girl: false }, F = r._koF, cid = contact?.id || 0;
   const lastIn = r._said ?? d.noQuote(r._lastIn), pool = (r._products || []).filter(p => p._ko);
+  onlyHeard(r, [...(kx.ins || []), lastIn]);
   const gov = kx.gov || (r.customer_area && govOf(String(r.customer_area), { answer: true })?.gov) || '', girl = !!r._isGirl;
   // «أنا موظف ببنك وبدي كفوف»: الذكاء أوقات بيحوّل على الكلمة
   const handoff = (!!r.handoff && !(talksJob(lastIn) && !wantsHuman(lastIn) && !complains(lastIn))) || gotBroken(lastIn) || (!d.koPend(cid) && asksOrder(lastIn)), old = handoff && (complains(lastIn) || asksOrder(lastIn));
@@ -241,7 +242,7 @@ export async function koFinish(d, tenant, contact, r) {
     // الذكاء حط order لمنتج انبعت كرتو قبل، والزبون حكى متل يلي قرر («طيب بدي الأرخص، أنا بحلب»)
     const known = ord && ord.items.length && !/[؟?]/.test(lastIn) && !d.ASKS_PHOTO.test(lastIn) && !/( |^)(غير|غيرو|غيرها|غيره|تاني|تانيه|شوف|فرجيني|ورجيني|كمان)( |$)/.test(arN(lastIn)) && /( |^)(بدي|بدنا|تمام|اوك|اوكي|خلص|موافق|يلا|ماشي|حلو|عجبني|عجبتني)( |$)/.test(arN(lastIn)) && ord.items.every(i => { const p = kx.find ? kx.find(i) : null; return p && kx.cards.some(c => c.id === p.id); });
     // «بدي ياه» وما شاف ولا كرت لهلق (الذكاء نصحو بالحكي بس): منفرجيه المنتج أول، وما منبلّش طلب بشي ما شافو
-    if (!pend && ord && ord.items.length && !kx.cards.length && !kx.quoted && !kx.linked && !own && kx.find && /( |^)(ياه|ياها|هاد|هادا|هيدا|هاي|هي|منو|منها)( |$)/.test(arN(lastIn))) {
+    if (!pend && ord && ord.items.length && !kx.cards.length && !kx.quoted && !kx.linked && !own && kx.find && wLen <= 6 && /( |^)(ياه|ياها|هاد|هادا|هيدا|هاي|هي|منو|منها)( |$)/.test(arN(lastIn))) {
       const p = kx.find(ord.items[0]) || null; if (p && p._in) return { text: `قصدك هاد؟ 👇\nإذا إي ${girl ? 'اكتبيلي' : 'اكتبلي'} «بدي ياه» ومنكمّل الطلب.`, ids: [p.id], handoff: false, ordering: true, lastIn };
     }
     const buy = ord && ord.items.length && (pend || buyNow || wish || known || forced);
@@ -249,7 +250,7 @@ export async function koFinish(d, tenant, contact, r) {
     const said = (kx.ins || []).slice(-8).concat(lastIn), advised = kx.outs.slice(-4).filter(o => !/🛒|الموجود:/u.test(o)).join(' ');
     draft = await d.koOrderDraft(cid, buy ? ord : null, lastIn, { ...kx, said, advised, text: lastIn, gov, girl, name: kx.name || '', phone: contact ? kx.phone : '0900000000' });
     if (draft) {
-      const facts = factBlocks(lastIn, { gov, girl }).filter(b => b.k === 'ret').map(b => b.text), keep = !r.order && !asksFacts(lastIn).length ? sentences(text).filter(x => !/[؟?]/.test(x)).slice(0, 2).join(' ') : '';
+      const facts = factBlocks(lastIn, { gov, girl }).filter(b => b.k === 'ret').map(b => b.text), keep = !r.order && (/[؟?]/.test(lastIn) || wLen > 7) && !asksFacts(lastIn).length ? sentences(text).filter(x => !/[؟?]/.test(x)).slice(0, 2).join(' ') : '';
       return { text: [...facts, keep.length > 200 ? '' : keep.replace(/\s*👇/gu, ''), draft.text].filter(Boolean).join('\n\n'), ids: [], handoff: false, ordering: true, lastIn };
     }
   }
@@ -327,7 +328,10 @@ export async function koFinish(d, tenant, contact, r) {
     if (pick.length > 1 && compare && text) ids = pick;
     else if (pick.length > 1) { const q = sentences(text).filter(x => /[؟?]$/.test(x) && !/(شو رأيك|بدك نطلب)/.test(x)).slice(-1); ids = pick; text = [`${girl ? 'تكرمي' : 'تكرم'} 🙏 هي وحدة من كل نوع 👇`, ...G.map(g => { const [a, b] = g.want.length && g.hit.length ? [g.hmin, g.hmax] : [g.min, g.max]; return `• ${g.label}: ${a === b ? usd(a) : `من ${usd(a)} لـ ${usd(b)}`}`; }), ...factBlocks(lastIn, { gov, girl, fee: kx.fee, ways: kx.ways }).map(b => b.text), ...q].join('\n'); }
   }
+  const had = ids;
   ids = (wantsPhoto ? ids : fresh(ids)).slice(0, many && ids.length > 1 ? 3 : d.KO_CARDS); // صورة وحدة بس لكل نوع. إذا طلب صورة منبعتها حتى لو انبعتت قبل
+  // كرتو انبعت من شوي («طيب بدي للجيم»): منذكّرو فيه بدل جملة فاضية
+  if (!ids.length && had.length && own && !one && !sum && !handoff && !r._koAskWhich && !lowest && !moneyIn(text).length && !/[؟?]/.test(text) && !/( |^)(غير|غيرو|غيرها|غيره|تاني|تانيه|كمان)( |$)/.test(arN(lastIn))) { const c = kx.cards.find(x => had.includes(x.id)); if (c) text = [text, `*${c.name}* (${usd(c._usd)}) يلي بعتلك صورتو من أحلى الموجود. ${girl ? 'بدك ياه، ولا بفرجيكي غيرو؟' : 'بدك ياه، ولا بفرجيك غيرو؟'}`].filter(Boolean).join('\n'); }
   if (!ids.length) text = text.replace(/\s*👇/gu, '').trim();
   // صورة وحدة بس: الموديل أحياناً بيكتب «أحلى 5 خيارات» → منصلّح العدد
   if (ids.length === 1) text = text.replace(/(أحلى|أفضل|أقوى|أجمل)\s+(?:\d+|[٠-٩]+|تلات|ثلاث|أربع|خمس|ست)[^\s]*\s+(خيارات|منتجات|موديلات|قطع)(\s+ل[^\s👇]*(?:\s+ال[^\s👇]*)?)?/u, '$1 خيار');

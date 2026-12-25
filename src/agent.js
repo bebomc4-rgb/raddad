@@ -553,6 +553,7 @@ export async function think(tenant, contact, history, { tries = 0 } = {}) {
   let out = parseJSON(text);
   if (!out || typeof out.reply !== 'string') out = { reply: extractReply(text) };
   out.reply = cleanReply(out.reply);
+  if (ko) C.onlyHeard(out, kx.ins); // اسم أو منطقة ما قالهن الزبون: ما بينحفظو
   const lastOut = history.map(m => m.direction).lastIndexOf('out');
   const news = history.slice(lastOut + 1).filter(m => m.direction === 'in'), _lastIn = news.map(m => m.body || '').join(' '), _said = news.map(m => spoken(m.body)).filter(Boolean).join('\n');
   return { ...out, _products: products, _route: route, _via: via, _lastIn, _said, _koMatched: koMatched, _koLatest: koLatest, _isGirl: isGirl, _koColorWant: koColorWant, _koAskWhich: koAskWhich, _koF: koF, _kx: kx, _outs: history.filter(m => m.direction === 'out').map(m => m.body || '') };
