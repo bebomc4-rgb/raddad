@@ -6,4 +6,4 @@ jobs:
     steps:
       - name: read the encrypted diag (does not touch the bot)
         run: |
-          echo "DIAG-BEGIN"; curl -fsS -m 30 "https://k-fast-ai.pages.dev/api/diag?t=$(date +%s)" || true; echo; echo "DIAG-END"
+          curl -fsS -m 10 "https://k-fast-ai.pages.dev/api/whoami?t=$(date +%s)" || true; echo; echo "DIAG-BEGIN"; curl -fsS -m 30 "https://k-fast-ai.pages.dev/api/diag?t=$(date +%s)" || true; echo; echo "DIAG-END"

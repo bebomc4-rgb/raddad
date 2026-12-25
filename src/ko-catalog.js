@@ -15,14 +15,22 @@ export function isKoTenant(tenant) { return linked && Number(tenant?.id) === KO_
 
 // ===== نسخة المنتجات من الموقع =====
 let cat = null, catAt = 0, loading = null, vocab = new Map();
+// (25/12/2026) الطلب موقّع بمفتاح البوت (catalog|<وقت>): الموقع بيعرف إنو البوت هوي يلي عم يطلب الأسعار. إذا التوقيع مو جاهز منطلب بلاه متل قبل
+async function catalogUrl() {
+  const u = `${KO_STORE}/api/catalog`;
+  try { const { botSignStr } = await import('./otp.js'), ts = Date.now(); return `${u}?ts=${ts}&sig=${botSignStr('catalog|' + ts)}`; }
+  catch (e) { console.error('[ko-catalog] not signed:', e.message); return u; }
+}
 async function load() {
-  const r = await fetch(`${KO_STORE}/api/catalog`, { signal: AbortSignal.timeout(15000) });
+  const r = await fetch(await catalogUrl(), { signal: AbortSignal.timeout(15000) });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const j = await r.json();
-  const was = linked; linked = j.store?.bot_link !== false;
+  const was = linked; if (j.store) linked = j.store.bot_link !== false;
   if (was !== linked) console.log(`[ko-catalog] link with website: ${linked ? 'ON' : 'OFF (local products)'}`);
-  if (!Array.isArray(j.products) || !j.products.length) throw new Error('no products');
-  cat = j.products.filter(p => p && p.name && Number(p.price_usd) > 0).map(p => ({ ...p, _n: arN(p.name), _c: arN((p.collections || [p.category]).join(' ')), _o: arN((p.options || []).join(' ')), _d: arN(String(p.description || '').slice(0, 300)) }));
+  const all = Array.isArray(j.products) ? j.products : [], priced = all.filter(p => p && p.name && Number(p.price_usd) > 0);
+  // (25/12/2026) قائمة فاضية أو بلا أسعار = غلط من الموقع، مو «كلشي خلص»: منخلّي النسخة يلي بالذاكرة وما منبدّلها
+  if (!priced.length || (cat?.length && priced.length < all.length * 0.2)) throw new Error(`${all.length ? 'no prices' : 'no products'} in the answer${cat?.length ? `, keeping the ${cat.length} we have` : ''}`);
+  cat = priced.map(p => ({ ...p, _n: arN(p.name), _c: arN((p.collections || [p.category]).join(' ')), _o: arN((p.options || []).join(' ')), _d: arN(String(p.description || '').slice(0, 300)) }));
   catAt = Date.now();
   const v = new Map();
   for (const p of cat) for (const w of (p._n + ' ' + p._c).split(' ')) if (w.length >= 3 && !/^\d+$/.test(w)) v.set(w, (v.get(w) || 0) + 1);
