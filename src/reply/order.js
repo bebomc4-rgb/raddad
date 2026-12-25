@@ -70,11 +70,20 @@ export function saidOpt(opt, said = [], advised = '') {
 const NOTADDR = /( |^)(قديش|كم|شو|كيف|ايمت|امتي|متي|ليش|هل|عندكن|عندكم|سعر|سعرو|لون|قياس|بدي|بدنا|غير|غيرها|صور|صوره|شكرا|مرحبا|طيب|تمام|اي|لا|موظف|مدير|الدفع|التوصيل|تبديل)( |$)/;
 const ANY = /(ما بعرف|مابعرف|اي فرع|اي واحد|عادي|مو مهم|ما بتفرق|ما بيفرق|اختارو|اختار|اقرب|انتو حددو|لا فرق)/;
 
+// «المزة، شارع الجلاء قرب المدرسة»: كتب عنوانو كامل بنفس الجواب، منخليه كلو. «أنا من جرمانا» = المنطقة بس
+const FILL = /^(انا|نحنا|من|ساكن|ساكنه|عنواني|العنوان|علي|عل|ع|ب|ل|لعند|لعندي|التوصيل|توصيل|وصلي|وصلولي|ابعتلي|بدي|اي|تمام|طيب|محافظه|منطقه|مدينه)$/;
+function fullAddr(text, G) {
+  if (/[؟?]/.test(text)) return '';
+  const W = String(text).replace(/\s+/g, ' ').trim().split(' '); while (W.length && FILL.test(arN(W[0]))) W.shift();
+  const known = new Set((arN(G.gov) + ' ' + arN(G.area) + ' دمشق الشام ريف وريفها').split(' ').map(x => x.replace(/^ال/, ''))), rest = W.map(x => arN(x).replace(/^(وال|بال|لل|ال|ب|ل|و)(?=.{3})/, '')).filter(x => x && !known.has(x) && !FILL.test(x));
+  return rest.length ? W.join(' ').replace(/^[بل](?=ال)/, '').slice(0, 160) : '';
+}
+
 // جواب الزبون عن السؤال يلي سألناه. strict = بس إذا رسالتو كلها هي الجواب (قبل الذكاء)، وإلا منطلّع منها يلي منقدر عليه (بعد الذكاء)
 export function fillFrom(P, text, strict) {
   const t = arN(text), w = t ? t.split(' ').length : 0; if (!t) return false;
   const q0 = /[؟?]/.test(text);
-  if (P.need === 'governorate') { const G = govOf(text, { answer: true }); if (!G || (strict && (w > 5 || q0))) return false; P.governorate = G.gov === 'ريف دمشق' ? 'دمشق وريفها' : G.gov; if (G.area) P.address = P.address || G.area; else if (strict && w >= 2 && w <= 5) { const rest = t.split(' ').filter(x => !arN(G.gov).includes(x.replace(/^(ب|ل|من|ال)/, '')) && !/^(من|انا|محافظه|ب|ساكن|ساكنه|مدينه)$/.test(x)).join(' '); if (rest.length > 2) P.address = P.address || rest; } return true; }
+  if (P.need === 'governorate') { const G = govOf(text, { answer: true }); if (!G || (strict && (w > 5 || q0))) return false; P.governorate = G.gov === 'ريف دمشق' ? 'دمشق وريفها' : G.gov; if (G.area) P.address = P.address || fullAddr(text, G) || G.area; else if (strict && w >= 2 && w <= 5) { const rest = t.split(' ').filter(x => !arN(G.gov).includes(x.replace(/^(ب|ل|من|ال)/, '')) && !/^(من|انا|محافظه|ب|ساكن|ساكنه|مدينه)$/.test(x)).join(' '); if (rest.length > 2) P.address = P.address || rest; } return true; }
   if (P.need === 'address') {
     const G = govOf(text); if (G && govLabel(G.gov) !== govLabel(P.governorate) && !(isDam(G.gov) && /دمشق/.test(P.governorate))) { P.governorate = isDam(G.gov) ? 'دمشق وريفها' : G.gov; P.address = G.area || ''; return true; }
     if (ANY.test(t) && w <= 6) { P.any = 1; return true; }

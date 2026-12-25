@@ -2,7 +2,7 @@
 // (25/12/2026) كل ملفات src/reply/ بتتحمّل لحالها بلا إعادة تشغيل (src/ko-live.js): التعديل هون ما بيوقّف البوت ولا ثانية.
 // بلا قاعدة بيانات ولا شبكة: يلي بدو ياه من برّا بيجي بـ d (agent.js).
 import { arN, koTypes, koRefine, budgetOf } from './search.js';
-import { sentences, dropSentences, claimsOrder, cleanManners, applyFacts, factBlocks, asksFacts, onlyFacts, asksBot, botText, orderIntent, wantsHuman, talksJob, complains, govOf, fixPrices, moneyIn, retText, haggles, onlyHaggle, noCut, fixedPrice, offersCut, asksDetails, promises, qtyIn, asksItsPrice, asksTotal, gotBroken, sorryText, orderYes } from './care.js';
+import { sentences, dropSentences, claimsOrder, cleanManners, applyFacts, factBlocks, asksFacts, onlyFacts, asksBot, botText, orderIntent, wantsHuman, talksJob, complains, govOf, fixPrices, moneyIn, retText, haggles, onlyHaggle, noCut, fixedPrice, offersCut, asksDetails, promises, qtyIn, asksItsPrice, asksTotal, gotBroken, asksOrder, orderText, orderYes } from './care.js';
 import { onTable, pickOf, whichText, wantsAll, optFrom } from './order.js';
 import { fixTypos } from './words.js';
 
@@ -191,8 +191,8 @@ export async function koFinish(d, tenant, contact, r) {
   const lastIn = r._said ?? d.noQuote(r._lastIn), pool = (r._products || []).filter(p => p._ko);
   const gov = kx.gov || (r.customer_area && govOf(String(r.customer_area), { answer: true })?.gov) || '', girl = !!r._isGirl;
   // «أنا موظف ببنك وبدي كفوف»: الذكاء أوقات بيحوّل على الكلمة
-  const handoff = (!!r.handoff && !(talksJob(lastIn) && !wantsHuman(lastIn) && !complains(lastIn))) || gotBroken(lastIn);
-  if (handoff && complains(lastIn)) return { text: sorryText(lastIn, girl), ids: [], handoff: true, lastIn }; // زبون زعلان: جواب ثابت بشروط المتجر، والباقي على الفريق
+  const handoff = (!!r.handoff && !(talksJob(lastIn) && !wantsHuman(lastIn) && !complains(lastIn))) || gotBroken(lastIn) || (!d.koPend(cid) && asksOrder(lastIn)), old = handoff && (complains(lastIn) || asksOrder(lastIn));
+  if (old) return { text: orderText(lastIn, girl), ids: [], handoff: true, lastIn }; // زبون زعلان: جواب ثابت بشروط المتجر، والباقي على الفريق
   // ===== كلام لازم يكون صح =====
   text = text.split('\n').filter(l => !/🧾|ملخص (ال)?طلب|انبعت للزبون كرت|السيستم (بعت|نزل|نزّل)|^\s*(المجموع|الإجمالي|المجموع الكلي)\b/u.test(l)).join('\n'); // الملخص والمجموع من السيستم بس
   text = cleanManners(text);                             // بلا غزل، وبلا «أنا موظف، أنا مو بوت»
@@ -258,7 +258,7 @@ export async function koFinish(d, tenant, contact, r) {
   for (const n of kx.fee?.usd || []) if (n) nums.add(n); for (const n of kx.fee?.syp || []) syp.add(n);
   if (rate) for (const n of nums) syp.add(Math.round(n * rate));
   const fx = fixPrices(text, { usd: [...nums], syp: [...syp], said: lastIn }); text = fx.text;
-  const G = (F?.groups || []).filter(g => g.total && !g.none), asksPrice = /(قديش|اديش|كم|بكم|سعر|اسعار|أسعار|من كم|حق)/.test(lastIn), usd = (n) => (Math.round(n * 100) / 100) + '$';
+  const G = (F?.groups || []).filter(g => g.total && !g.none), asksPrice = / (?:و|ف)?(?:ال|بال|ب|ل)?(قديش|اديش|كم|سعر|سعرو|سعره|سعرها|سعرهن|سعركن|اسعار|اسعارو|اسعارها|اسعاركن|اسعاركم|حقو|حقها|حقهن|بيطلع|بتطلع) /.test(` ${arN(lastIn)} `), usd = (n) => (Math.round(n * 100) / 100) + '$';
   // «قديش الكل سوا؟»: مجموع الكروت يلي انبعتت (بلا التوصيل)، بالحساب مو بالذكاء
   // وبعد كذا كرت: «بحدود 20 دولار» والكل سوا ضمنها = منقلّو هيك بدل ما نبعت كروت من جديد
   const top = budgetOf(lastIn), fits = top && !top.syp && tb.L.length > 1 && !koTypes(lastIn).types.length && tb.L.reduce((a, c) => a + c._usd, 0) <= top.n * 1.02;
