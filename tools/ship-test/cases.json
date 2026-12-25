@@ -9,10 +9,12 @@
 {"f": "08-other-sender.jpg", "kind": "send", "to": "0904186723"},
 {"f": "09-awda-hand-ar.jpg", "kind": "send", "to": "0908175426"},
 {"f": "10-hand2.jpg", "kind": "send", "to": "0905384271"},
-{"f": "11-two-slips.jpg", "kind": "ask"},
+{"f": "11-two-slips.jpg", "kind": "ask", "n": 2, "sees": "0904186723 / 0901847362"},
 {"f": "12-product.jpg", "kind": "other"},
 {"f": "13-chat.jpg", "kind": "other"},
 {"f": "14-company-mobile.jpg", "kind": "send", "to": "0902638514"},
 {"f": "15-landline.jpg", "kind": "ask"},
-{"f": "16-smudge.jpg", "kind": "ask"}
+{"f": "16-smudge.jpg", "kind": "ask"},
+{"f": "17-two-stacked.jpg", "kind": "ask", "n": 2, "sees": "0905628143 / 0905384271"},
+{"f": "18-three-slips.jpg", "kind": "ask", "n": 3, "sees": "0907315824 / 0901275348 / 0906831952 / 0901847362"}
 ]

@@ -4,7 +4,7 @@
 //
 // القاعدة: الرقم الغلط = وصل زبون بيوصل لغريب. فما منبعت لحالنا إلا إذا موديلين مختلفين قرو نفس رقم المرسل إليه حرف بحرف،
 // أو قراءة وحدة وطلع رقم زبون معروف عنا. غير هيك منسأل صاحب المتجر.
-export const VERSION = 'a3';
+export const VERSION = 'a4';
 
 const lat = (s) => String(s ?? '').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
 // رقم موبايل سوري واحد ← 9639xxxxxxxx، أو '' (رقم ناقص، أرضي، أو فيه «?»)
@@ -24,9 +24,9 @@ export const local = (p) => '0' + String(p).replace(/^963/, '');
 
 export const ASK_FULL = `You read a photo that a sports shop in Syria takes right after shipping a customer's parcel. It is usually the receipt (وصل، إيصال، بوليصة، إشعار شحن) of a transport company such as القدموس (Kadmous), مسارات (Masarat), العودة (Al-Awda) or another one. It can be printed or handwritten, tilted, folded, or lying on a table.
 Return ONLY this JSON:
-{"slip":true,"count":1,"company":"","no":"","to":{"name":"","phones":[]},"from":{"name":"","phones":[]},"other":[],"city":""}
+{"count":1,"slip":true,"company":"","no":"","to":{"name":"","phones":[]},"from":{"name":"","phones":[]},"other":[],"city":""}
+- count: before anything else, look at the whole photo and count the separate receipts in it. Two papers side by side, or one above the other, each with its own receiver = 2. Two copies of the very same receipt = 1. When it is more than 1, put the receiver phones of ALL of them in to.phones.
 - slip: true only for a parcel or transport receipt or its label. false for anything else (a product, a person, a chat screenshot, money, a shop bill).
-- count: how many separate receipts are in the photo (two copies of the same receipt = 1).
 - company: the transport company, in Arabic. no: the receipt / waybill number. city: the destination.
 - to = who RECEIVES the parcel: المرسل إليه، المرسل اليه، المرسل له، المستلم، المستقبل، إلى، إلى السيد، صاحب الطرد، Receiver, Consignee.
 - from = who SENDS it: المرسل، الراسل، من، Sender. «المرسل إليه» is the receiver and «المرسل» alone is the sender: never mix them up.
@@ -35,7 +35,8 @@ Return ONLY this JSON:
 
 export const ASK_PHONES = `Look at this photo of a parcel receipt from Syria. List every phone number on the paper, from top to bottom, and say whose it is.
 Return ONLY this JSON:
-{"receipt":true,"phones":[{"n":"","whose":"receiver","near":""}],"receiver":""}
+{"receipts":1,"receipt":true,"phones":[{"n":"","whose":"receiver","near":""}],"receiver":""}
+- receipts: how many separate receipts are in the photo, each with its own receiver (two copies of the very same receipt = 1). List the phones of every one of them.
 - n: the digits exactly as they are on the paper, one by one, in Western digits (٠١٢٣٤٥٦٧٨٩ = 0123456789). Write ? for a digit you cannot read for sure. Do not guess.
 - near: the words printed or written right beside that number.
 - whose: "receiver" if it belongs to المرسل إليه / المرسل له / المستلم / المستقبل / إلى; "sender" if it belongs to المرسل / الراسل / من; "company" if it is printed in the header, footer or stamp; "unknown" if the paper does not say.
@@ -50,7 +51,7 @@ const txt = (v, n = 60) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 
 // ← { kind: 'send'|'ask'|'other', to:[أرقام بالترتيب], name, co, no, why, seen:[يلي انقرا] }
 export function decide({ a, b, same = false }, { store = new Set(), known = () => false } = {}) {
   const A = a?.j || {}, B = b?.j || {};
-  const aTo = uniq(arr(A.to?.phones).flatMap(phones)), bP = arr(B.phones).map((x) => ({ p: phone(x?.n), who: String(x?.whose || '') })).filter((x) => x.p);
+  const aTo = uniq(arr(A.to?.phones).flatMap(phones)), bP = arr(B.phones).flatMap((x) => phones(x?.n).map((p) => ({ p, who: String(x?.whose || '') })));
   const bTo = uniq(bP.filter((x) => x.who === 'receiver').map((x) => x.p)), bNot = new Set(bP.filter((x) => x.who === 'sender' || x.who === 'company').map((x) => x.p));
   const out = { to: [], name: txt(A.to?.name) || txt(B.receiver), co: txt(A.company, 40), no: txt(lat(A.no), 40).replace(/[^\w/-]/g, ''), why: '', seen: uniq([...aTo, ...bTo]) };
   if (A.slip === false) return { ...out, kind: 'other' };
@@ -58,9 +59,11 @@ export function decide({ a, b, same = false }, { store = new Set(), known = () =
   const mine = (p) => store.has(p), aT = aTo.filter((p) => !mine(p)), bT = bTo.filter((p) => !mine(p));
   // نفس الرقم من القراءتين. التانية ممكن ما تعرف لمين الرقم (unknown)، بس إذا قالت للمرسل أو للشركة فهو مختلف عليه
   const agree = b && !same ? aT.filter((p) => bTo.includes(p) || (bP.some((x) => x.p === p) && !bNot.has(p))) : [];
-  const many = Number(A.count) > 1;
-  if (many && uniq([...aT, ...bT]).length !== 1) return { ...out, kind: 'ask', why: 'many' };
-  if (agree.length) return { ...out, kind: 'send', to: agree };
+  // أكتر من وصل بالصورة: كل زبون لازم ياخد وصلو بس. واحد بس قال «أكتر من وصل» والرقم واحد = غالباً نسختين من نفس الوصل
+  const mA = Number(A.count) > 1, mB = Number(B.receipts) > 1;
+  if ((mA && mB) || ((mA || mB) && uniq([...aT, ...bT]).length !== 1)) return { ...out, kind: 'ask', why: 'many' };
+  // لازم يتفقو على كل الأرقام، مو على واحد منهن: رقم زيادة عند واحد = وصل تاني ما انتبهلو التاني، أو رقم غلط
+  if (agree.length && agree.length === aT.length && bT.every((p) => agree.includes(p))) return { ...out, kind: 'send', to: agree };
   // رقم معروف عنا، والقراءة التانية ما طلّعت شي أو غلطت برقم أو رقمين منو: المعروف هوي الصح
   const all = uniq([...aT, ...bT]), kn = all.filter((p) => known(p));
   if (kn.length === 1 && all.every((p) => far(p, kn[0]) <= 2)) return { ...out, kind: 'send', to: kn };
