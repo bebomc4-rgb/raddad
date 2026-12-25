@@ -20,13 +20,13 @@ _t.send = async (p, img, text) => { if (noWa.has(p)) return { ok: false, why: 'n
 const texts = () => said.filter((x) => x.text), last = () => texts().at(-1)?.text || '', reacts = (id) => said.filter((x) => x.react && x.react.key.id === id).map((x) => x.react.text).join('');
 // العين الوهمية: بتعرف الصورة من ملفها
 const truth = new Map(); let mode = 'ok', asked = 0; const over = new Map(); let cur = null;
-_t.look = async (prompt, jpg, lane) => { asked++; if (mode === 'down') throw new Error('429'); const k = cur || truth.get(jpg.length) || {}; const o = over.get(k.f)?.[lane]; if (o) return { j: o, via: 'm' + lane }; const to = k.kind === 'send' ? k.to.split(' / ') : k.f?.startsWith('16') ? ['0903???162'] : k.f?.startsWith('15') ? ['0212654871'] : k.f?.startsWith('11') ? ['0904186723', '0901847362'] : [];
+_t.look = async (prompt, jpg, lane) => { asked++; if (mode === 'down' || (mode === 'half' && asked > 14)) throw new Error('429'); const k = cur || truth.get(jpg.length) || {}; const o = over.get(k.f)?.[lane]; if (o) return { j: o, via: 'm' + lane }; const to = k.kind === 'send' ? k.to.split(' / ') : k.f?.startsWith('16') ? ['0903???162'] : k.f?.startsWith('15') ? ['0212654871'] : k.f?.startsWith('11') ? ['0904186723', '0901847362'] : [];
   if (mode === 'wrong' && lane < 2 && k.f?.startsWith('01')) to[0] = '0901847363';
   return { via: 'm' + lane, j: lane ? { receipt: k.kind !== 'other', phones: [{ n: '0938986875', whose: 'sender' }, ...to.map((x) => ({ n: x, whose: 'receiver' })), { n: '0112314567', whose: 'company' }], receiver: 'زبون ' + k.f } : { slip: k.kind !== 'other', count: k.f?.startsWith('11') ? 2 : 1, company: 'القدموس', no: 'N' + (k.f || '').slice(0, 5), to: { name: 'زبون ' + k.f, phones: to }, from: { name: 'KO SPORT', phones: ['0938986875'] }, other: ['0112314567'] } }; };
 const { default: sharp } = await import('sharp');
 for (const c of C) { const b = await sharp(fs.readFileSync(path.join(HERE, c.f))).rotate().resize(2200, 2200, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer(); truth.set(b.length, c); }
 const file = (k) => fs.readFileSync(path.join(HERE, C.find((c) => c.f.startsWith(k)).f)), deps = { silent: null, downloadMediaMessage: async (m) => m.__buf };
-let mid = 0; const photo = (k, cap = '') => { const m = { key: { id: 'P' + STAGE + ++mid, remoteJid: J }, message: { imageMessage: { caption: cap } }, __buf: file(k) }; return [m, Up.onOwnerMessage(_t.sock, m, J, cap, deps)]; };
+let mid = 0; const pics = [], mid0 = (i) => pics.at(-1 - i); const photo = (k, cap = '') => { pics.push(++mid); const m = { key: { id: 'P' + STAGE + mid, remoteJid: J }, message: { imageMessage: { caption: cap } }, __buf: file(k) }; return [m, Up.onOwnerMessage(_t.sock, m, J, cap, deps)]; };
 const say = (text, quoted) => { const m = { key: { id: 'T' + ++mid, remoteJid: J }, message: quoted ? { extendedTextMessage: { text, contextInfo: { stanzaId: quoted } } } : { conversation: text } }; return Up.onOwnerMessage(_t.sock, m, J, (quoted ? '↩️ (الزبون عم يرد على هالرسالة: «اكتب ارفعهن عالموقع») ' : '') + text, deps); };
 const until = async (f, ms = 15000) => { const e = Date.now() + ms; while (Date.now() < e) { if (f()) return true; await nap(15); } return false; }, calm = async () => { await until(() => !Ship.shipInfo().wait); await nap(120); };
 
@@ -34,8 +34,11 @@ setInterval(() => { if (Ship.shipInfo().on) Ship.tick().catch(() => {}); }, 100)
 if (STAGE === 'off') {
   const [, h] = photo('01'); await nap(150); T(h && !out.length && !said.length, 'الصورة بتنحفظ متل قبل، وما بينبعت شي', JSON.stringify(said));
   mode = 'down'; await Ship.tick(); T(!Ship.shipInfo().on && /no|429/.test(Ship.shipInfo().test.why), 'الذكاء واقف وقت الفحص: الميزة بتضل مطفية', JSON.stringify(Ship.shipInfo()));
+  await nap(2500); mode = 'half'; asked = 0; await Ship.tick(); const h1 = Ship.shipInfo(); T(!h1.on && h1.test.ok > 2 && h1.test.ok < C.length && h1.test.why, 'وقف بنص الفحص: بتضل مطفية وبيبيّن وين وصل', JSON.stringify(h1));
+  await nap(2500); mode = 'ok'; asked = 0; await Ship.tick(); const h2 = Ship.shipInfo(); T(h2.on && h2.test.ok === C.length && asked <= (C.length - h1.test.ok) * 2 && !h2.now, 'رجع الذكاء: بيكمّل من وين وقف وبتشتغل', JSON.stringify([h2, asked]));
+  await until(() => out.length); await calm(); T(out.length === 1 && out[0].p === '963901847362', 'والوصل يلي وصل قبل ما تشتغل: انبعت لحالو', JSON.stringify(out.map((x) => x.p)));
 }
-if (STAGE === 'wrong') { mode = 'wrong'; await Ship.tick(); const i = Ship.shipInfo(); T(!i.on && /01-kadmous/.test(i.test.bad || ''), 'نسخة بتقرا رقم غلط: ما بتشتغل أبداً', JSON.stringify(i)); photo('02'); await nap(200); T(!out.length, 'وما بينبعت شي'); }
+if (STAGE === 'wrong') { mode = 'wrong'; await Ship.tick(); const i = Ship.shipInfo(); T(!i.on && /01-kadmous.*0901847363/.test(i.test.bad || ''), 'نسخة بتقرا رقم غلط: ما بتشتغل أبداً', JSON.stringify(i)); photo('02'); await nap(200); T(!out.length, 'وما بينبعت شي'); }
 if (STAGE === 'main') {
   await Ship.tick(); const i = Ship.shipInfo(); T(i.on && i.test.ok === C.length, `الفحص الذاتي ${i.test.ok}/${i.test.n} واشتغلت`, JSON.stringify(i));
   let [m] = photo('01'); await until(() => out.length); await until(() => /انبعت الوصل/.test(last()));
@@ -51,6 +54,9 @@ if (STAGE === 'main') {
   out.length = 0; T(say('0903487162', A[3].key.id), 'رد برقم الزبون على الصورة المطموسة'); await until(() => out.length); T(out[0]?.p === '963903487162' && out[0].img.equals(file('16')), 'انبعتت فوراً للرقم يلي كتبو');
   out.length = 0; const askId = said.find((x) => x.q === A[7].key.id && x.text).id; T(say('+963 90 500 1122', askId), 'رد على سؤال البوت نفسو (مو عالصورة)'); await until(() => out.length); T(out[0]?.p === '963905001122', 'وانبعتت كمان');
   T(say('شو يعني', A[6].key.id) && (await until(() => texts().some((x) => /رقم موبايل الزبون بس/.test(x.text)))), 'رد بلا رقم: بيطلب الرقم، وما بينبعت شي'); T(say('انسى', A[6].key.id), 'وبكلمة «انسى» بتنشال');
+  // جاوب بلا ما يرد على الصورة
+  await calm(); out.length = said.length = 0; T(!say('0903487162'), 'رقم لحالو وما في شي ناطر: للبوت العادي'); [m] = photo('16'); await until(() => /ما لقيت فيه رقم/.test(last())); T(!say('شو في؟') && !say('نعم') && !say('طلب 0903487162 وصل؟'), 'كلام عادي و«نعم» بلا رقم مقروء: للبوت العادي'); T(say('0903 487 163'), 'كتب الرقم لحالو وفي صورة وحدة ناطرة'); await until(() => out.length); T(out[0]?.p === '963903487163', 'انبعتت عليه');
+  await calm(); out.length = 0; photo('16'); photo('15'); await until(() => texts().filter((x) => /ما لقيت فيه رقم/.test(x.text)).length === 3); T(say('0903487164') && (await until(() => /أكتر من صورة/.test(last()))) && !out.length, 'وإذا صورتين ناطرين: بيطلب يرد على الصورة نفسها', last()); T(say('انسى', 'P' + STAGE + mid0(1)) && say('انسى', 'P' + STAGE + mid0(0)), 'وبينشالو');
   await calm(); out.length = said.length = 0; [m] = photo('01'); await until(() => /بعتو قبل/.test(last())); T(!out.length && reacts(m.key.id) === '🔁', 'نفس الوصل مرة تانية: ما بيرجع ينبعت للزبون', last()); T(say('نعم', m.key.id), 'وإذا رد «نعم»'); await until(() => out.length); T(out[0]?.p === '963901847362', 'بيرجع يبعتو'); await calm(); out.length = 0;
   noWa.add('963905384271'); [m] = photo('10'); await until(() => /ما عليه واتساب/.test(last())); T(!out.length && /0905384271/.test(last()), 'رقم بلا واتساب: بيقلّو'); noWa.clear();
   noWa.add('963901275348'); photo('07'); await until(() => out.length); T(out[0]?.p === '963906831952', 'إلو رقمين والأول بلا واتساب: بيبعت للتاني'); noWa.clear(); await calm();

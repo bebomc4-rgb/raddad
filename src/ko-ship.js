@@ -56,35 +56,46 @@ function known(p) {
 const ctx = () => ({ store: stores(), known });
 
 // ===== القراءة: نسخة ما مرقت على التجربة ما بتستلم =====
-let R = null, Rsig = '', trying = false, nextTry = 0;
+let R = null, Rsig = '', trying = false, nextTry = 0, triedSig = '';
+const ups = []; export const onUp = (f) => ups.push(f); // أول ما تشتغل القراءة: الصور يلي وصلت وهي عم تنفحص بترجع تنقرا (ko-owner-upload.js)
 const sigOf = () => { const h = crypto.createHash('sha1'); for (const f of [READER, EYES, path.join(TEST, 'cases.json')]) h.update(fs.readFileSync(f)); return h.digest('hex').slice(0, 10); };
 async function reader() {
-  if (trying || Date.now() < nextTry) return; let sig; try { sig = sigOf(); } catch (e) { S.test = { ...(S.test || {}), why: e.code || 'files' }; nextTry = Date.now() + 10 * 60_000; return; }
-  if (sig === Rsig) return; trying = true;
+  if (trying) return; let sig; try { sig = sigOf(); } catch (e) { S.test = { ...(S.test || {}), why: e.code || 'files' }; return; }
+  if (sig === Rsig || (sig === triedSig && Date.now() < nextTry)) return; trying = true; triedSig = sig; nextTry = 0; // الراحة بس لنفس النسخة: وحدة أجدد بتنفحص فوراً
   try {
     const mod = await import(pathToFileURL(READER).href + '?v=' + sig), eyes = await import(pathToFileURL(EYES).href + '?v=' + sig);
     if (!(S.test?.v === sig && S.test.pass)) {
       if (S.test?.v === sig && S.test.bad) { nextTry = Date.now() + 3600_000; return; } // قرت رقم غلط: ما منرجع نجرّب نفس النسخة كل دقيقة
-      const t = await selfTest(mod, eyes); S.test = { v: sig, name: mod.VERSION, at: Date.now(), ...t }; save();
+      const t = await selfTest(mod, eyes, sig); if (t.newer) return; S.test = { v: sig, name: mod.VERSION, at: Date.now(), ...t }; save();
       console.log(`[ko-ship] reader ${mod.VERSION}: ${t.ok}/${t.n}${t.bad ? ' WRONG ' + t.bad : ''}${t.miss ? ' missed ' + t.miss : ''}${t.why ? ' ' + t.why : ''}${t.pass ? ' ← ON' : ''}`);
       if (!t.pass) { nextTry = Date.now() + (t.why ? 10 : 60) * 60_000 * _t.k; return; }
     }
-    R = mod; E = eyes; Rsig = sig;
+    const first = !R; R = mod; E = eyes; Rsig = sig; if (first) for (const f of ups) f();
   } catch (e) { console.error('[ko-ship] reader', e.message); S.test = { ...(S.test || {}), why: e.message.slice(0, 80) }; nextTry = Date.now() + 10 * 60_000; }
   finally { trying = false; }
 }
 // أول ثواني بعد التشغيل: إذا هالنسخة مرقت قبل، منحمّلها فوراً (وصل بيوصل وقتها ما لازم يضيع)
 async function ready() { if (!R && S.test?.pass) { try { if (S.test.v === sigOf()) { nextTry = 0; await reader(); } } catch {} } return !!R; }
-async function selfTest(mod, eyes) {
-  const C = JSON.parse(fs.readFileSync(path.join(TEST, 'cases.json'), 'utf8')); let ok = 0; const bad = [], miss = [];
-  for (const c of C) {
+let prog = '', t0 = 0; // وين وصل الفحص (على /api/whoami)
+async function selfTest(mod, eyes, sig) {
+  // إذا وقف الذكاء بالنص (ضغط، حصة خلصت) يلي مرق من الوصولات بيضل محفوظ، والمرة الجاية منكمّل من عندو
+  const C = JSON.parse(fs.readFileSync(path.join(TEST, 'cases.json'), 'utf8')), P = S.part?.v === sig ? S.part : (S.part = { v: sig, r: {} });
+  const left = C.filter((c) => !(c.f in P.r)), step = () => { prog = `${Object.keys(P.r).length}/${C.length}`; }; let stop = null; t0 = Date.now(); step();
+  const one = async (c) => {
     let r; const jpg = await prep(fs.readFileSync(path.join(TEST, c.f)));
-    try { r = await mod.read((p, l, o) => look(eyes, p, jpg, l, o), { store: stores(), known: () => false }, true); } catch (e) { return { ok, n: C.length, bad: bad.join(), miss: miss.join(), why: e.message.slice(0, 80) }; }
+    for (let k = 1; !r; k++) {
+      try { r = await mod.read((p, l, o) => look(eyes, p, jpg, l, o), { store: stores(), known: () => false }); }
+      catch (e) { if (k > 2 || stop) { stop ||= { why: e.message.slice(0, 80) }; return; } await nap(45_000 * _t.k); }
+    }
     const to = c.to ? mod.phones(c.to) : [], right = c.kind === 'send' ? r.kind === 'send' && r.to.length > 0 && r.to.every((p) => to.includes(p)) : r.kind !== 'send' && (c.kind !== 'other' || r.kind === 'other');
-    if (right) ok++; else (r.kind === 'send' ? bad : miss).push(c.f.replace(/\.\w+$/, '') + ':' + r.kind + (r.why ? '-' + r.why : '') + (r.seen?.length ? '=' + r.seen.map(n0).join('+') : '')); // أرقام وهمية، فمافي مشكلة تبيّن
-    await nap(1200 * _t.k);
-  }
-  return { ok, n: C.length, bad: bad.join(), miss: miss.join(), why: '', pass: !bad.length && ok >= Math.ceil(C.length * 0.8) };
+    P.r[c.f] = right ? '' : (r.kind === 'send' ? '!' : '') + c.f.replace(/\.\w+$/, '') + ':' + r.kind + (r.why ? '-' + r.why : '') + (r.seen?.length ? '=' + r.seen.map(n0).join('+') : '') + '~' + (r.via || []).map((v) => (/gemma|lite|flash|llama/.exec(v) || [v])[0]).join('+'); // أرقام وهمية، فمافي مشكلة تبيّن
+    step(); save(); await nap(1200 * _t.k);
+  };
+  // تلات صور سوا. إذا وصلت نسخة أجدد من القراءة بنص الفحص منوقف ومنجرّب الجديدة
+  await Promise.all([1, 2, 3].map(async () => { while (left.length && !stop) { let s = sig; try { s = sigOf(); } catch {} if (s !== sig) { stop = { newer: 1 }; break; } await one(left.shift()); } }));
+  const V = Object.values(P.r), ok = V.filter((x) => !x).length, bad = V.filter((x) => x[0] === '!').map((x) => x.slice(1)).join(), miss = V.filter((x) => x && x[0] !== '!').join(); prog = '';
+  if (!stop) S.part = null;
+  return { ok, n: C.length, bad, miss, why: '', ...(stop || { pass: !bad && ok >= Math.ceil(C.length * 0.8) }) };
 }
 
 // ===== واتساب =====
@@ -158,10 +169,13 @@ export function drop(ids) { for (const j of S.jobs.filter((x) => ids.includes(x.
 // ===== رد صاحب المتجر على صورة (أو على سؤالنا) برقم الزبون =====
 const inner = (m) => { for (let i = 0; i < 4 && m; i++) { const n = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m.viewOnceMessageV2?.message; if (!n) break; m = n; } return m || {}; };
 export function onReply(m, jid) {
-  const x = inner(m.message).extendedTextMessage, to = x?.contextInfo?.stanzaId; if (!to || !R) return false;
-  const L = S.jobs.filter((k) => k.st === 'ask' && k.ask === to), j = S.jobs.find((k) => k.st === 'ask' && k.id === to) || (L.length === 1 ? L[0] : null);
-  if (!j) { if (L.length) put(jid, { text: 'ردّ على الصورة نفسها برقم الزبون، مشان أعرف أي وحدة.' }, m); return L.length > 0; }
-  const t = String(x.text || '').trim(), p = R.phones(t);
+  if (!R) return false; const b = inner(m.message), x = b.extendedTextMessage, to = x?.contextInfo?.stanzaId, t = String(x?.text || b.conversation || '').trim(), p = R.phones(t); let L, j;
+  if (to) { L = S.jobs.filter((k) => k.st === 'ask' && k.ask === to); j = S.jobs.find((k) => k.st === 'ask' && k.id === to) || (L.length === 1 ? L[0] : null); }
+  else { // كتب رقم لحالو أو «نعم» بلا ما يرد على الصورة: مفهوم إذا في وصل واحد بس ناطر جواب من شوي (صورة ما عرفنا شو هيي ما بتنحسب)
+    const num = p.length === 1 && !/[^\d٠-٩\s+().-]/.test(t); if (!num && !/^نعم[\s.!]*$/.test(t)) return false;
+    L = S.jobs.filter((k) => k.st === 'ask' && k.why && k.why !== 'busy' && Date.now() - (k.askAt || 0) < (num ? 30 : 10) * 60_000 && (num || k.seen?.length === 1)); j = L.length === 1 ? L[0] : null;
+  }
+  if (!j) { if (L.length) put(jid, { text: 'في أكتر من صورة ناطرة جواب. ردّ على الصورة نفسها برقم الزبون، مشان أعرف أي وحدة.' }, m); return L.length > 0; }
   if (!p.length && /^(لا|انسا?ها?|انسى|إلغاء|الغي?ها?|الغاء|تجاهل(ها)?|خلص)$/.test(t)) { gone(j); save(); mark(j, ''); put(jid, { text: 'تمام، نسيتها.' }); return true; }
   const yes = !p.length && j.seen?.length === 1 && /^(نعم|اي|أي|إي|ايه|تمام|صح|ابعت(و|ها|لو|لها)?|اوك|أوك|ok|👍)[\s.!]*$/i.test(t);
   if (!p.length && !yes) { put(jid, { text: 'اكتبلي رقم موبايل الزبون بس، متل 09xxxxxxxx.' }, m); return true; }
@@ -212,7 +226,7 @@ async function sum() { // ملخص واحد لما ما يضل شي عم ينق�
   await put(L[L.length - 1].jid || `${OWNER}@s.whatsapp.net`, { text: L.length === 1 ? `✅ انبعت الوصل لـ ${ln(L[0])}` : `✅ انبعتو ${L.length === 2 ? 'وصلين' : L.length < 11 ? L.length + ' وصولات' : L.length + ' وصل'}:\n${L.slice(0, 40).map((x, i) => `${i + 1}. ${ln(x)}`).join('\n')}` });
 }
 
-export const shipInfo = () => ({ on: !!R, test: S.test ? { ok: S.test.ok ?? 0, n: S.test.n ?? 0, v: S.test.name || '', ...(S.test.bad ? { bad: S.test.bad } : {}), ...(S.test.miss ? { miss: S.test.miss } : {}), ...(S.test.why ? { why: S.test.why } : {}) } : null, eyes: E?.used?.() || {}, today: S.day[0] === today() ? S.day[1] : 0, ask: S.jobs.filter((j) => j.st === 'ask').length, wait: S.jobs.filter((j) => j.st === 'new' || j.st === 'go').length });
+export const shipInfo = () => ({ on: !!R, test: S.test ? { ok: S.test.ok ?? 0, n: S.test.n ?? 0, v: S.test.name || '', ...(S.test.bad ? { bad: S.test.bad } : {}), ...(S.test.miss ? { miss: S.test.miss } : {}), ...(S.test.why ? { why: S.test.why } : {}) } : null, ...(prog ? { now: `${prog} ${Math.round((Date.now() - t0) / 1000)}s` } : {}), eyes: (({ used = {}, sec = {}, why = {} }) => ({ used, sec, why }))(globalThis.__koShipEyes || {}), today: S.day[0] === today() ? S.day[1] : 0, ask: S.jobs.filter((j) => j.st === 'ask').length, wait: S.jobs.filter((j) => j.st === 'new' || j.st === 'go').length });
 
 // ===== بعد التشغيل =====
 let up = false;

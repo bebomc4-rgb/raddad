@@ -33,6 +33,13 @@ function askSoon(jid) {
   clearTimeout(askT); askT = setTimeout(async () => { const L = pend.filter((x) => x.odd && !x.told); if (!L.length) return; for (const x of L) x.told = 1; await Ship.unknown(L.map((x) => x.id), jid).catch((e) => console.error('[ko-ship] unknown', e.message)); }, 6000 * Ship._t.k); askT.unref?.();
 }
 
+// شو نوع الصورة؟ slip = وصل (ko-ship.js استلمها)، other/fail = منخبّرو، off = القراءة لسا عم تنفحص: منرجع نسأل أول ما تشتغل
+function sort(e) {
+  e.off = 0; e.kind = Ship.onPhoto(e.m, e.jid, e.d).catch((x) => { console.error('[ko-ship] photo', x.message); return 'off'; });
+  e.kind.then((k) => { if (!pend.includes(e)) return; if (k === 'slip') pend = pend.filter((x) => x !== e); else if (k === 'off') e.off = 1; else { e.odd = 1; askSoon(e.jid); } });
+}
+Ship.onUp(() => { for (const e of pend.filter((x) => x.off)) sort(e); });
+
 // بترجع true إذا الرسالة إلها (فالبوت العادي ما بيرد عليها)
 export function onOwnerMessage(sock, m, jid, text, deps) {
   const img = imgOf(m.message), t = wrote(m.message), now = Date.now();
@@ -41,10 +48,9 @@ export function onOwnerMessage(sock, m, jid, text, deps) {
   if (CANCEL.test(t) && pend.length) { const n = pend.length; Ship.drop(pend.map((x) => x.id)); pend = []; armedUntil = 0; say(sock, jid, `🗑️ تمام، نسيت ${n} صورة وما رفعت شي.`); return true; }
   const cmd = CMD.test(t);
   if (img) {
-    const e = { m, at: now, id: m.key?.id, kind: Ship.onPhoto(m, jid, { ...deps, sock, cap: t }).catch((x) => { console.error('[ko-ship] photo', x.message); return 'off'; }) };
-    if (cmd || now < armedUntil) { if (cmd) armedUntil = now + ARM; const list = [...pend, e]; pend = []; queue = queue.then(() => upload(sock, jid, list, deps)).catch(() => {}); return true; }
-    pend.push(e); if (pend.length > 100) pend.shift();
-    e.kind.then((k) => { if (k === 'slip') pend = pend.filter((x) => x !== e); else if (k !== 'off') { e.odd = 1; askSoon(jid); } });
+    const e = { m, jid, at: now, id: m.key?.id, d: { ...deps, sock, cap: t } }; pend.push(e); sort(e);
+    if (cmd || now < armedUntil) { if (cmd) armedUntil = now + ARM; const list = pend; pend = []; queue = queue.then(() => upload(sock, jid, list, deps)).catch(() => {}); return true; }
+    if (pend.length > 100) pend.shift();
     return true; // الصورة محفوظة؛ البوت ما بيرد عليها لحالها
   }
   if (!cmd) return false;
