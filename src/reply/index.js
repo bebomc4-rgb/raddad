@@ -29,6 +29,8 @@ export function selfTest() {
     is('بحث', [F?.groups[0]?.k, F?.groups[0]?.min], ['boxglove', 40]);
     const sys = C.koSystem({ s: { send_images: true, tone: 'ودود', goal: 'بيع' }, k: {}, products: [{ id: 1, name: 'x' }], cat: { total: 1, cats: [] }, line: (x) => x.name });
     is('تعليمات', [sys.length > 8000, /المساعد الآلي/.test(sys), /undefined|\[object/.test(sys)], [true, true, false]);
+    const TB = [{ id: 1, name: 'قفاز أسود', _usd: 5, _in: 1 }, { id: 2, name: 'شورت ذهبي', _usd: 6, _in: 1 }];
+    is('أي وحدة', [C.onTable({ outs: [C.whichText(TB)], find: ({ name }) => TB.find(p => p.name === name) }).L.length, C.pickOf('2', TB, { asked: true }).P[0]?.id, C.pickOf('بدي ياه', TB).P.length, C.optFrom('لارج', ['L', 'XL'])], [2, 2, 0, 'L']);
     is('ملخص', /المجموع: 42\$/.test(C.summary({ items: [{ name: 'x', opt: '', qty: 1, price: 40 }], total: 42, delivery: { fee: 2, carrier: 'شركة القدموس للشحن' }, customer: { name: 'أ ب ج', governorate: 'حلب' }, payment: { name: 'شام كاش قبل الشحن' } }, 0)), true);
   } catch (e) { no.push(e.message); }
   return no.join('، ');

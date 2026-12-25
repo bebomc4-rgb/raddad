@@ -5,7 +5,10 @@ import { govOf, govLabel, isDam, orderYes, orderNo, timeText } from './care.js';
 export const usd = (n) => (Math.round(n * 100) / 100) + '$', num = (n) => Number(n).toLocaleString('en-US');
 const g = (girl, a, b) => (girl ? b : a);
 // خيارات المنتج بالموقع أوقات مكررة أو ألوان، مو قياسات: السؤال بينكتب حسبها
-const COL = /^(ال)?(اسود|سودا|احمر|حمرا|ازرق|زرقا|ابيض|بيضا|اخضر|خضرا|اصفر|صفرا|زهري|وردي|رمادي|رصاصي|بني|كحلي|بنفسجي|موف|برتقالي|ذهبي|فضي|سماوي|تركواز|فسفوري|زيتي|خمري|مموه)( |$)/;
+const COL = /^(ال)?(اسود|سودا|احمر|حمرا|ازرق|زرقا|ابيض|بيضا|اخضر|خضرا|اصفر|صفرا|زهري|وردي|رمادي|رصاصي|بني|كحلي|بنفسجي|موف|برتقالي|اورانج|اورنج|ذهبي|فضي|سماوي|تركواز|فسفوري|زيتي|خمري|مموه|شفاف|فوشي|زهر|بيج|سكني)( |$)/;
+// نفس اللون بكذا اسم («برتقالي» والموقع كاتبو «اورانج»)
+const CANON = { سودا: 'اسود', سوده: 'اسود', حمرا: 'احمر', زرقا: 'ازرق', بيضا: 'ابيض', خضرا: 'اخضر', صفرا: 'اصفر', برتقالي: 'اورانج', برتقاليه: 'اورانج', اورنج: 'اورانج', زهري: 'زهر', زهريه: 'زهر', وردي: 'زهر', ورديه: 'زهر', بينك: 'زهر', رصاصي: 'رمادي', سكني: 'رمادي', موف: 'بنفسجي', ليلكي: 'بنفسجي', ذهبيه: 'ذهبي', فضيه: 'فضي' };
+const canon = (t) => arN(t).split(' ').map(w => { const x = w.replace(/^(بال|وال|ال)(?=.{3})/, ''); return CANON[x] || CANON[w] || x; }).join(' ');
 const optList = (L) => [...new Map((L || []).map(o => [arN(optShort(o)), optShort(o)])).values()].filter(Boolean);
 const optAsk = (L) => (L.length && L.every(o => COL.test(arN(o))) ? 'شو اللون' : L.some(o => COL.test(arN(o))) ? 'شو اللون والقياس' : 'شو القياس');
 const optShort = (o) => String(o || '').replace(/^\s*(ال)?قياس\s*:?\s*/, '');
@@ -51,11 +54,18 @@ export function nameFrom(text) {
   if (/[؟?\d]/.test(t) || !/^[\p{L}\s'-]+$/u.test(t) || NAMEBAD.test(arN(t))) return '';
   const w = t.split(' '); return w.length >= 2 && w.length <= 6 ? w.slice(0, 5).join(' ') : '';
 }
-const SZ = { سمول: 's', صغير: 's', ميديوم: 'm', وسط: 'm', لارج: 'l', كبير: 'l', 'اكس لارج': 'xl', 'دبل اكس لارج': 'xxl', 'اكس اكس لارج': 'xxl' };
+const SZ = { سمول: 's', سمال: 's', صغير: 's', ميديوم: 'm', وسط: 'm', لارج: 'l', كبير: 'l', 'اكس لارج': 'xl', 'دبل اكس لارج': 'xxl', 'اكس اكس لارج': 'xxl' };
 export function optFrom(text, options) {
-  let t = ' ' + arN(text) + ' '; for (const [k, v] of Object.entries(SZ).sort((a, b) => b[0].length - a[0].length)) t = t.replace(` ${k} `, ` ${v} `);
-  const hit = (options || []).filter(o => { const k = arN(optShort(o)).replace(/ ?(oz|اونصه|اونص)$/, ''); return k && t.includes(` ${k} `) || t.includes(` ${k}oz `); });
+  const t = sized(text);
+  const hit = (options || []).filter(o => { const k = canon(optShort(o)).replace(/ ?(oz|اونصه|اونص)$/, ''); return k && t.includes(` ${k} `) || t.includes(` ${k}oz `); });
   return hit.length === 1 ? hit[0] : '';
+}
+// كلام الزبون بعد توحيد القياسات والألوان: «بدي الأسود لارج» ← « بدي اسود l »
+const sized = (text) => { let t = ' ' + canon(text) + ' '; for (const [k, v] of Object.entries(SZ).sort((a, b) => b[0].length - a[0].length)) t = t.replace(` ${k} `, ` ${v} `); return t.replace(/ (\d{1,2}) ?(oz|اونصه|اونص|اونز) /g, ' $1 $1oz '); };
+// الذكاء أوقات بيختار لون أو قياس من راسو: مناخد بس يلي قالو الزبون (والقياس يلي نصحناه فيه نحنا)
+export function saidOpt(opt, said = [], advised = '') {
+  const t = sized(said.join(' ')), a = sized(advised);
+  return arN(optShort(opt)).split(' ').filter(w => { const c = canon(w), s = SZ[c] || c, n = s.replace(/oz$/, ''); if (/^(قياس|لون|اونصه|اونص|oz|و)$/.test(s)) return false; const col = COL.test(s) || Object.values(CANON).includes(s); return t.includes(` ${s} `) || t.includes(` ${n} `) || (!col && (a.includes(` ${s} `) || a.includes(` ${n} `))); }).join(' ');
 }
 const NOTADDR = /( |^)(قديش|كم|شو|كيف|ايمت|امتي|متي|ليش|هل|عندكن|عندكم|سعر|سعرو|لون|قياس|بدي|بدنا|غير|غيرها|صور|صوره|شكرا|مرحبا|طيب|تمام|اي|لا|موظف|مدير|الدفع|التوصيل|تبديل)( |$)/;
 const ANY = /(ما بعرف|مابعرف|اي فرع|اي واحد|عادي|مو مهم|ما بتفرق|ما بيفرق|اختارو|اختار|اقرب|انتو حددو|لا فرق)/;
@@ -79,16 +89,17 @@ export function fillFrom(P, text, strict) {
 }
 // الزبون سأل شي تاني والطلب لسا ناطر: جملة تذكير
 export const nagText = (P, girl = false) => (P.quoted ? g(girl, `طلبك (${usd(P.quoted.total)}) ناطر تأكيدك، اكتبلي *أكّد* لنزلو.`, `طلبك (${usd(P.quoted.total)}) ناطر تأكيدك، اكتبيلي *أكّد* لنزلو.`)
-  : { governorate: 'ولنكمل طلبك: لوين التوصيل؟', address: 'ولنكمل طلبك: لأي منطقة أو فرع؟', name: 'ولنكمل طلبك: شو الاسم الثلاثي؟', opt: 'ولنكمل طلبك: شو القياس؟', phone: 'ولنكمل طلبك: شو رقم موبايلك؟' }[P.need] || '');
+  : { governorate: 'ولنكمل طلبك: لوين التوصيل؟', address: 'ولنكمل طلبك: لأي منطقة أو فرع؟', name: 'ولنكمل طلبك: شو الاسم الثلاثي؟', opt: `ولنكمل طلبك: ${optAsk(optList(P.options))}؟`, phone: 'ولنكمل طلبك: شو رقم موبايلك؟' }[P.need] || '');
 // ملاحظة للذكاء عن الطلب يلي عم يتجهّز
 export function orderNote(P) {
-  return `\n\n## طلب عم يتجهّز لهالزبون\n${P.items.map(i => `- ${i.name}${i.opt ? ` (${i.opt})` : ''} × ${i.qty}`).join('\n')}\nالمحافظة: ${P.governorate || '؟'}، المنطقة أو الفرع: ${P.address || '؟'}، الاسم: ${P.name || '؟'}\n${P.quoted ? `الملخص انبعت لو (المجموع ${usd(P.quoted.total)}) وناطر يكتب «أكّد».` : `ناطرين منو: ${{ governorate: 'المحافظة', address: 'المنطقة أو الفرع', name: 'الاسم الثلاثي', opt: 'القياس', phone: 'رقم الموبايل' }[P.need] || 'معلومة'}.`}\nإذا بدو يغيّر شي (منتج، عدد، قياس، محافظة، اسم) أو جاوب عن شي ناقص: رجّع order كامل بكل المعلومات بعد التعديل. إذا سأل سؤال بس: جاوبو و order = null.`;
+  return `\n\n## طلب عم يتجهّز لهالزبون\n${P.items.map(i => `- ${i.name}${i.opt ? ` (${i.opt})` : ''} × ${i.qty}`).join('\n')}\nالمحافظة: ${P.governorate || '؟'}، المنطقة أو الفرع: ${P.address || '؟'}، الاسم: ${P.name || '؟'}\n${P.quoted ? `الملخص انبعت لو (المجموع ${usd(P.quoted.total)}) وناطر يكتب «أكّد».` : `ناطرين منو: ${{ governorate: 'المحافظة', address: 'المنطقة أو الفرع', name: 'الاسم الثلاثي', opt: `القياس أو اللون (الموجود: ${optList(P.options).join('، ')})`, phone: 'رقم الموبايل' }[P.need] || 'معلومة'}.`}\nإذا بدو يغيّر شي (منتج، عدد، قياس، محافظة، اسم) أو جاوب عن شي ناقص: رجّع order كامل بكل المعلومات بعد التعديل. إذا سأل سؤال بس: جاوبو و order = null.`;
 }
 
 // دمج يلي رجّعو الذكاء (order) مع الطلب المحفوظ. find(i) = المنتج الحقيقي، أو null
 export function mergeDraft(P, d, ctx) {
   const str = (x) => String(x ?? '').trim();
-  const good = (Array.isArray(d.items) ? d.items : []).slice(0, 20).map(i => { const p = ctx.find(i); return p ? { id: p.sku, name: p.name, qty: Math.max(1, Math.min(99, parseInt(i.qty, 10) || 1)), opt: str(i.options || i.opt).slice(0, 60) } : null; }).filter(Boolean);
+  const opt = (o, p) => { const s = o && ctx.said ? saidOpt(o, ctx.said, ctx.advised || '') : o, L = String(p.options || '').split('، ').filter(Boolean); return (s && L.length > 1 && optFrom(s, L)) || s; };
+  const good = (Array.isArray(d.items) ? d.items : []).slice(0, 20).map(i => { const p = ctx.find(i); return p ? { id: p.sku, name: p.name, qty: Math.max(1, Math.min(99, parseInt(i.qty, 10) || 1)), opt: opt(str(i.options || i.opt).slice(0, 60), p) } : null; }).filter(Boolean);
   if (!good.length && !P) return null;
   P = P || { items: [], at: Date.now() };
   // نفس المنتج: منحدّث العدد والقياس وما منضيّع القياس يلي اختارو قبل
@@ -105,5 +116,30 @@ export function mergeDraft(P, d, ctx) {
   if (ctx.phone) { P.phone = ctx.phone; if (other.length >= 9 && other.slice(-9) !== ctx.phone.slice(-9)) P.notes = [P.notes, `رقم تاني للتواصل: ${other}`].filter(Boolean).join(' · ').slice(0, 300); } else if (other.length >= 9) P.phone = other;
   P.any = ad ? 0 : P.any;
   return P;
+}
+// ===== كذا كرت سوا، وقال «بدي ياه»: أي وحدة؟ =====
+const ASKW = 'أي وحدة بدك؟', ALLW = /( |^)(كلن|كلهن|كلون|كلها|الكل|ياهن|هدول|هدولي|التلاته|تلاتتهن|التنين|التنتين|تنيناتهن|سوا)( |$)/;
+export const wantsAll = (text) => ALLW.test(arN(text));
+export const whichText = (L, girl = false) => `${ASKW}\n${L.map((p, i) => `${i + 1}) ${p.name}: ${usd(p._usd)}`).join('\n')}\n${g(girl, 'اكتبلي', 'اكتبيلي')} الرقم${L.length < 4 ? '، أو «كلن» إذا بدك ياهن سوا' : ''}.`;
+// يلي قدام الزبون هلق: كروت آخر رد (انبعتو سوا، أو صور قسم من قائمة ko)، أو لائحة «أي وحدة؟»، أو لائحة المجموع
+export function onTable({ outs = [], find }) {
+  const O = outs.filter(o => o && !/^👀|أو اكتب \*ko\* لترجع للأقسام/u.test(o)).reverse(), last = O[0] || '', asked = last.includes(ASKW), sum = !asked && /\*المجموع: [^\n]*بلا التوصيل/.test(last);
+  let names = [];
+  if (asked || sum) names = last.split('\n').map(l => (l.match(asked ? /^\d{1,2}\) (.+): [\d.]+\$$/ : /^• (.+): [\d.]+\$$/) || [])[1]);
+  else for (const o of O) { if (/🛒/u.test(o) && /💰/u.test(o)) names.unshift(o.split('\n')[0].replace(/[*🖼]/gu, '').trim()); else break; }
+  const L = []; for (const name of names.filter(Boolean).slice(-10)) { const p = find({ name }); if (p && p._in && !L.some(x => x.id === p.id)) L.push(p); }
+  return { L, asked, sum };
+}
+// أي وحدة قصد؟ برقم («2»، «التانية»)، بالنوع («الشورت»)، بكلمة من الاسم («الذهبي»)، أو «كلن». sure = منعرف أكيد، وإلا منرجع نسأل عن يلي ضلو
+const NTH = ['اول|اولي|اولاني|اولانيه', 'تاني|تانيه|ثاني|ثانيه', 'تالت|تالته|ثالث|ثالثه', 'رابع|رابعه', 'خامس|خامسه'].map(x => new RegExp(`( |^)(${x})( |$)`));
+export function pickOf(text, L, { byType = () => [], types = 0, asked = false } = {}) {
+  const t = arN(text).split(' ').map(w => w.replace(/^(بال|وال|ال|و)(?=.{3})/, '')).join(' '), w = t.split(' ').filter(Boolean), no = { P: [], sure: false }; if (!t || !L.length) return no;
+  if (ALLW.test(arN(text))) return { P: L, sure: true };
+  if (asked && w.length <= 8) { const N = [...t.matchAll(/(?:^| )و?(\d{1,2})(?= |$)/g)].map(m => L[+m[1] - 1]).filter(Boolean); if (N.length) return { P: [...new Set(N)], sure: true }; }
+  if (w.length <= 6) { const N = L.filter((p, i) => NTH[i] && NTH[i].test(t)); if (N.length) return { P: N, sure: true }; if (/( |^)(اخير|اخيره|اخر وحده|اخر واحد)( |$)/.test(t)) return { P: L.slice(-1), sure: true }; }
+  const words = w.map(x => CANON[x] || x).filter(x => x.length > 2 && !/^(بدي|بدنا|ياه|ياها|وحده|واحد|سمحت|تمام|هاد|خلص|طيب|موافق)$/.test(x));
+  const best = (A) => { const sc = A.map(p => { const n = ` ${canon(p.name)} `; return words.filter(x => n.includes(` ${x} `)).length; }), m = Math.max(0, ...sc); return m ? A.filter((p, i) => sc[i] === m) : []; };
+  const T = byType(L); if (T.length && T.length < L.length) { if (T.length === 1 || T.length === types) return { P: T, sure: true }; const B = best(T); return { P: B.length ? B : T, sure: B.length === 1 }; }
+  const B = best(L); return B.length && B.length < L.length ? { P: B, sure: B.length === 1 } : no;
 }
 export const damGov = (gov) => (isDam(gov) ? 'دمشق وريفها' : gov);

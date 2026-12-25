@@ -1,8 +1,9 @@
 // talk.js — كيف بيحكي البوت مع زباين KO SPORT: التعليمات للذكاء، والرد الأخير يلي بيوصل للزبون.
 // (25/12/2026) كل ملفات src/reply/ بتتحمّل لحالها بلا إعادة تشغيل (src/ko-live.js): التعديل هون ما بيوقّف البوت ولا ثانية.
 // بلا قاعدة بيانات ولا شبكة: يلي بدو ياه من برّا بيجي بـ d (agent.js).
-import { arN, koTypes, budgetOf } from './search.js';
-import { sentences, dropSentences, claimsOrder, cleanManners, applyFacts, factBlocks, asksFacts, onlyFacts, asksBot, botText, orderIntent, wantsHuman, talksJob, complains, govOf, fixPrices, moneyIn, retText, haggles, onlyHaggle, noCut, fixedPrice, offersCut, asksDetails, promises, qtyIn, asksItsPrice, asksTotal, gotBroken, sorryText } from './care.js';
+import { arN, koTypes, koRefine, budgetOf } from './search.js';
+import { sentences, dropSentences, claimsOrder, cleanManners, applyFacts, factBlocks, asksFacts, onlyFacts, asksBot, botText, orderIntent, wantsHuman, talksJob, complains, govOf, fixPrices, moneyIn, retText, haggles, onlyHaggle, noCut, fixedPrice, offersCut, asksDetails, promises, qtyIn, asksItsPrice, asksTotal, gotBroken, sorryText, orderYes } from './care.js';
+import { onTable, pickOf, whichText, wantsAll, optFrom } from './order.js';
 import { fixTypos } from './words.js';
 
 export const BRAIN = { temperature: 0.35 }; // أقل = أغلاط إملائية أقل
@@ -204,10 +205,29 @@ export async function koFinish(d, tenant, contact, r) {
     text = dropSentences(text, (x) => offersCut(x) || (/(خصم|حسم|تنزيل|بنزل|بنقص)/.test(x) && [...x.matchAll(/(\d{1,3})\s*(?:%|٪|بالمي[ةه]|بالمئ[ةه])/g)].some(m => !site.has(+m[1]))));
     if (haggles(lastIn) && !/(ثابت|متل الموقع|نفس (ال)?موقع)/.test(text)) text = [fixedPrice(girl).split('\n')[0], text].filter(Boolean).join('\n');
   }
+  // «تشرفنا، شو الاسم الكريم؟» مرة وحدة بالمحادثة
+  const ASKNAME = (x) => /( |^)(شو|ممكن|ما) (ال)?(اسم|اسمك|اسمكن|اسم حضرتك)( |$)|الاسم الكريم|اسمك الكريم/.test(arN(x));
+  if (kx.outs.some(o => sentences(o).some(ASKNAME))) text = dropSentences(text, ASKNAME);
   // ===== الطلب =====
-  let draft = null;
+  // انعرض عليه كذا كرت سوا وقال «بدي ياه» أو «قديش؟»: منسألو أي وحدة، وما منختار عنو
+  const tb = !pend && !kx.quoted && !kx.linked && kx.find ? onTable(kx) : { L: [] }, wLen = arN(lastIn).split(' ').length, own = koTypes(lastIn).types.length > 0, kinds = F && own ? (F.groups || []).filter(g => g.total && !g.none) : [];
+  let draft = null, forced = null, pt = { P: [], sure: false };
+  if (!handoff && tb.L.length > 1 && !d.ASKS_PHOTO.test(lastIn)) {
+    const raw = (p) => (F?.groups || []).flatMap(g => g.all || []).find(x => x.id === p.sku), q0 = /[؟?]/.test(lastIn), t = arN(lastIn), more = /( |^)(غير|غيرو|غيرها|غيره|شوف|فرجيني|ورجيني|كمان)( |$)/.test(t);
+    pt = pickOf(lastIn, tb.L, { asked: tb.asked, types: kinds.length, byType: (L) => (kinds.length ? L.filter(p => kinds.some(g => (g.all || []).some(x => x.id === p.sku))) : []) });
+    // «بدي شورت أحمر» والمعروض ذهبي: مو هوي
+    const wrong = pt.P.some(p => { const x = raw(p); return x && !koRefine(lastIn).filter(r => !r.budget).every(r => r.test(x)); }), off = own && !pt.P.length;
+    const say = buyNow || (tb.asked && pt.P.length > 0 && wLen <= 8) || (tb.sum && wLen <= 6 && (orderYes(lastIn) || wantsAll(lastIn) || !!govOf(lastIn, { answer: true })))
+      || (pt.P.length > 0 && wLen <= 6 && /( |^)(بدي|بدنا|خلص|عجبني|عجبتني|باخد|ابعتلي|نزل|نزلي|تمام|موافق|حلو)( |$)/.test(t) && / (و|ب|ل)?(هال|ال)(?!لون|قياس|مقاس|سعر|توصيل|شحن)\S{3,}/.test(' ' + t)); // «بدي الشورت» = يلي شافو، «بدي شورت» = عم يدوّر
+    const ask = (L) => ({ text: [...factBlocks(lastIn, { gov, girl, fee: kx.fee, ways: kx.ways }).map(b => b.text), whichText(L, girl)].join('\n\n'), ids: [], handoff: false, ordering: true, lastIn });
+    if (say && !more && !wrong && !off && (!q0 || buyNow)) {
+      const L = pt.sure ? pt.P : tb.sum && !pt.P.length ? tb.L : []; if (!L.length) return ask(pt.P.length > 1 ? pt.P : tb.L);
+      const ai = r.order && Array.isArray(r.order.items) ? r.order : null, same = ai && ai.items.length === L.length && ai.items.every(i => L.some(p => p.id === kx.find(i)?.id));
+      forced = same ? ai : { ...(ai || {}), items: L.map(p => ({ product_id: p.id, name: p.name, qty: L.length === 1 && !tb.asked ? qtyIn(lastIn) : 1, options: optFrom(lastIn, String(p.options || '').split('، ').filter(Boolean)) })) };
+    } else if (asksItsPrice(lastIn) && !own && !pt.P.length) return ask(tb.L);
+  }
   if (!handoff) {
-    let ord = r.order && Array.isArray(r.order.items) ? r.order : null;
+    let ord = forced || (r.order && Array.isArray(r.order.items) ? r.order : null);
     const wish = info && /( |^)(بدي|بدنا|تمام|اوك|اوكي|خلص|موافق|عجبني|عجبتني|نزل|نزلي|سجل|سجلي|اطلب|باخد|يلا|ماشي|اي)( |$)/.test(arN(lastIn)); // الذكاء فهمها شراء وصار يسأل عن المعلومات، والزبون حكى متل يلي بدو
     // الزبون قرر («نزلي طلب»، «بدي ياه») والذكاء نسي order أو صار يسأل عن الاسم والعنوان لحالو: منبلّش الطلب من هون بالمنتج المعروف
     if (!pend && !(ord && ord.items.length) && (buyNow || wish)) {
@@ -220,11 +240,13 @@ export async function koFinish(d, tenant, contact, r) {
     }
     // الذكاء حط order لمنتج انبعت كرتو قبل، والزبون حكى متل يلي قرر («طيب بدي الأرخص، أنا بحلب»)
     const known = ord && ord.items.length && !/[؟?]/.test(lastIn) && !d.ASKS_PHOTO.test(lastIn) && !/( |^)(غير|غيرو|غيرها|غيره|تاني|تانيه|شوف|فرجيني|ورجيني|كمان)( |$)/.test(arN(lastIn)) && /( |^)(بدي|بدنا|تمام|اوك|اوكي|خلص|موافق|يلا|ماشي|حلو|عجبني|عجبتني)( |$)/.test(arN(lastIn)) && ord.items.every(i => { const p = kx.find ? kx.find(i) : null; return p && kx.cards.some(c => c.id === p.id); });
-    const buy = ord && ord.items.length && (pend || buyNow || wish || known);
-    draft = await d.koOrderDraft(cid, buy ? ord : null, lastIn, { ...kx, text: lastIn, gov, girl, name: kx.name || '', phone: contact ? kx.phone : '0900000000' });
+    const buy = ord && ord.items.length && (pend || buyNow || wish || known || forced);
+    // اللون والقياس: بس يلي قالو الزبون، أو القياس يلي نصحناه فيه (الذكاء كان يختار لون من راسو)
+    const said = (kx.ins || []).slice(-8).concat(lastIn), advised = kx.outs.slice(-4).filter(o => !/🛒|الموجود:/u.test(o)).join(' ');
+    draft = await d.koOrderDraft(cid, buy ? ord : null, lastIn, { ...kx, said, advised, text: lastIn, gov, girl, name: kx.name || '', phone: contact ? kx.phone : '0900000000' });
     if (draft) {
       const facts = factBlocks(lastIn, { gov, girl }).filter(b => b.k === 'ret').map(b => b.text), keep = !r.order && !asksFacts(lastIn).length ? sentences(text).filter(x => !/[؟?]/.test(x)).slice(0, 2).join(' ') : '';
-      return { text: [...facts, keep.length > 200 ? '' : keep, draft.text].filter(Boolean).join('\n\n'), ids: [], handoff: false, ordering: true, lastIn };
+      return { text: [...facts, keep.length > 200 ? '' : keep.replace(/\s*👇/gu, ''), draft.text].filter(Boolean).join('\n\n'), ids: [], handoff: false, ordering: true, lastIn };
     }
   }
   // ===== الأسعار: بس يلي بالمنتجات (أو يلي انبعت قبل بالكروت، أو يلي حكاه الزبون) =====
@@ -238,9 +260,11 @@ export async function koFinish(d, tenant, contact, r) {
   const fx = fixPrices(text, { usd: [...nums], syp: [...syp], said: lastIn }); text = fx.text;
   const G = (F?.groups || []).filter(g => g.total && !g.none), asksPrice = /(قديش|اديش|كم|بكم|سعر|اسعار|أسعار|من كم|حق)/.test(lastIn), usd = (n) => (Math.round(n * 100) / 100) + '$';
   // «قديش الكل سوا؟»: مجموع الكروت يلي انبعتت (بلا التوصيل)، بالحساب مو بالذكاء
-  const sum = asksTotal(lastIn) && kx.cards.length > 1 ? kx.cards.filter(c => c._in) : null;
-  if (sum && sum.length > 1) { const T = sum.reduce((a, c) => a + c._usd, 0), S = sum.reduce((a, c) => a + (c._syp || 0), 0); text = [...sum].reverse().map(c => `• ${c.name}: ${usd(c._usd)}`).join('\n') + `\n*المجموع: ${usd(T)}*${S ? ` (${S.toLocaleString('en-US')} ل.س)` : ''} بلا التوصيل.\n${girl ? 'إذا بدك تطلبيهن قوليلي' : 'إذا بدك تطلبهن قلّي'} لوين التوصيل 👌`; }
-  const one = !sum && asksItsPrice(lastIn) && !koTypes(lastIn).types.length ? kx.quoted || kx.cards[0] || null : null;
+  // وبعد كذا كرت: «بحدود 20 دولار» والكل سوا ضمنها = منقلّو هيك بدل ما نبعت كروت من جديد
+  const top = budgetOf(lastIn), fits = top && !top.syp && tb.L.length > 1 && !koTypes(lastIn).types.length && tb.L.reduce((a, c) => a + c._usd, 0) <= top.n * 1.02;
+  const sum = asksTotal(lastIn) && (tb.L.length > 1 || kx.cards.length > 1) ? (tb.L.length > 1 ? [...tb.L].reverse() : kx.cards.filter(c => c._in)) : fits ? [...tb.L].reverse() : null;
+  if (sum && sum.length > 1) { const T = sum.reduce((a, c) => a + c._usd, 0), S = sum.reduce((a, c) => a + (c._syp || 0), 0); text = (fits ? `${sum.length === 2 ? 'التنين' : sum.length === 3 ? 'التلاتة' : 'الكل'} سوا ضمن ميزانيتك 👌\n` : '') + [...sum].reverse().map(c => `• ${c.name}: ${usd(c._usd)}`).join('\n') + `\n*المجموع: ${usd(T)}*${S ? ` (${S.toLocaleString('en-US')} ل.س)` : ''} بلا التوصيل.\n${girl ? 'إذا بدك تطلبيهن قوليلي' : 'إذا بدك تطلبهن قلّي'} لوين التوصيل 👌`; }
+  const one = !sum && asksItsPrice(lastIn) ? (pt.P.length === 1 ? pt.P[0] : null) || (koTypes(lastIn).types.length ? null : kx.quoted || kx.cards[0]) || null : null;
   // سأل عن سعر نوع كامل («قديش كفوف الجيم؟»): المدى الحقيقي دايماً، مو كرت واحد وبس
   if (!one && asksPrice && G.length === 1 && !kx.quoted && (fx.cut || !moneyIn(text).length) && (G[0].want.length && G[0].hit.length ? G[0].hit.length : G[0].total) > 1) { const g = G[0], h = g.want.length && g.hit.length; const [a, b] = h ? [g.hmin, g.hmax] : [g.min, g.max]; text = [`${g.label}: ${a === b ? `السعر ${usd(a)}` : `الأسعار من ${usd(a)} لـ ${usd(b)}`} حسب الموديل 👌`, text].filter(Boolean).join('\n'); }
   // «قديش؟» بعد كرت: سعر هالمنتج بالذات، مو سعر منتج تاني من القائمة
@@ -260,11 +284,18 @@ export async function koFinish(d, tenant, contact, r) {
   if (F) { const all = new Set(F.none ? [] : F.groups.flatMap(g => g.all || []).map(p => p.id)); ids = ids.filter(id => all.has(d.koGet(id)?.sku) || kx.cards.some(c => c.id === id)); }
   if ((one || sum) && !wantsPhoto) ids = []; // كرتو انبعت قبل
   // ميزانيتو: ولا كرت أغلى منها إذا في عنا ضمنها («بحدود 20 دولار» كان يبعت 25.65$)
-  const top = budgetOf(lastIn), can = top && F ? G.flatMap(g => g.all || []).filter(p => (top.syp ? Number(p.price_syp) || 1e12 : Number(p.price_usd)) <= top.n * 1.05) : [];
+  const can = top && F ? G.flatMap(g => g.all || []).filter(p => (top.syp ? Number(p.price_syp) || 1e12 : Number(p.price_usd)) <= top.n * 1.05) : [];
   if (can.length) { const okB = new Set(can.map(p => p.id)), inB = (L) => L.filter(id => okB.has(d.koGet(id)?.sku)); ids = inB(ids); if (!ids.length && !one && !sum) ids = inB(r._koLatest || []); }
+  // «في أرخص؟» بعد كرت: يا إما شي أرخص منو عن جد، يا إما منقلّو إنو هاد أرخص سعر (كان يقول «تكرم» ويعرض نفس السعر)
+  let lowest = false; const lastC = kx.quoted || kx.cards[0], gC = lastC && G.length === 1 && !one && !sum && !buyNow && !handoff && !top && /( |^)(ال)?(ارخص|اوفر)( |$)/.test(arN(lastIn)) ? G[0] : null;
+  if (gC && (gC.all || []).some(p => p.id === lastC.sku)) {
+    const A = gC.want.length && gC.hit.length ? gC.hit : gC.all, pr = (p) => Number(p.price_usd) || 0, idsOf = (f) => (r._koLatest || []).filter(id => { const x = A.find(p => p.id === d.koGet(id)?.sku); return x && f(x); });
+    if (A.some(p => pr(p) && pr(p) < lastC._usd - 0.01)) { const ok = new Set(A.filter(p => pr(p) < lastC._usd - 0.01).map(p => p.id)); ids = ids.filter(id => ok.has(d.koGet(id)?.sku)); if (!ids.length) ids = idsOf(p => ok.has(p.id)); }
+    else { const sent = cid ? d.koSent(cid) : new Set(), twin = idsOf(p => Math.abs(pr(p) - lastC._usd) <= 0.01 && p.id !== lastC.sku).filter(id => !sent.has(id)); ids = twin.slice(0, 1); lowest = !ids.length; text = `هاد أرخص سعر عنا (${gC.label}): ${usd(lastC._usd)} 🙏${ids.length ? '\nوفي كمان هاد بنفس السعر 👇' : ''}`; }
+  }
   if (kx.linked) ids = kx.linked._in ? [kx.linked.id] : []; // بعت رابط منتج: كرتو هوي
   // 3) إذا الموديل وعد بصور (👇) أو الزبون طلب صورة أو سأل عن منتج ونسي يحط أرقام: المنتجات المطابقة لآخر رسالة، أو آخر منتجات انحكى عنها
-  if (!ids.length && !handoff && !one && !sum && (/👇/u.test(text) || wantsPhoto || (F && G.length && !kx.quoted && !asksFacts(lastIn).length)))
+  if (!ids.length && !handoff && !one && !sum && !lowest && (/👇/u.test(text) || wantsPhoto || (F && G.length && !kx.quoted && !asksFacts(lastIn).length)))
     ids = ((r._koLatest || []).length ? r._koLatest : wantsPhoto ? pool.slice(0, d.KO_CARDS).map(p => p.id) : []).filter(id => d.koGet(id)?._in);
   // المقاس/الطول/اللون: إذا مو موجود فعلاً بالمنتج، ممنوع نقول إي. منحوّل لمدير المبيعات
   const spec = d.koAskedSpec(lastIn);

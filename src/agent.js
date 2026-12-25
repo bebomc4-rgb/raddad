@@ -377,7 +377,7 @@ function koCtx(tenant, contact, history) {
   if (!gov && contact?.id) gov = C.govOf(q.get('SELECT address FROM orders WHERE contact_id = ? ORDER BY id DESC LIMIT 1', contact.id)?.address || '', { answer: true })?.gov || '';
   const cards = koCardsIn(history), news = history.slice(history.map(m => m.direction).lastIndexOf('out') + 1).filter(m => m.direction === 'in').map(m => m.body || '').join('\n');
   const linked = koLinked(noQuote(news)), quoted = koQuoted(history.filter(m => m.direction === 'in').at(-1)?.body) || linked;
-  return { phone: ph, name: saved.split(' - ')[0] || '', gov, area, fee: null, girl: ins.some(t => GIRL.test(t)) || /(^|\|\s*)بنت(\s|$)/.test(String(contact?.notes || '')), cards, quoted, linked, outs,
+  return { phone: ph, name: saved.split(' - ')[0] || '', gov, area, fee: null, girl: ins.some(t => GIRL.test(t)) || /(^|\|\s*)بنت(\s|$)/.test(String(contact?.notes || '')), cards, quoted, linked, outs, ins,
     find: (i) => { const p = koGet(i?.product_id), nm = String(i?.name || ''); if (p && (!nm || near(p.name, nm))) return p; const b = nm && koByName(nm); if (b) return b; if (quoted) return quoted; if (p) return p; return cards.length === 1 || /^(هاد|هي|هاي|هيدا|هدول|المنتج)?$/.test(nm.trim()) ? cards[0] || null : null; } };
 }
 // «قديش التوصيل على جرمانا؟» و«كيف الشحن لحلب؟»: الأجرة وشركات الشحن من إعدادات الموقع نفسو
