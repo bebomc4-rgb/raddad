@@ -240,6 +240,10 @@ export async function koFinish(d, tenant, contact, r) {
     }
     // الذكاء حط order لمنتج انبعت كرتو قبل، والزبون حكى متل يلي قرر («طيب بدي الأرخص، أنا بحلب»)
     const known = ord && ord.items.length && !/[؟?]/.test(lastIn) && !d.ASKS_PHOTO.test(lastIn) && !/( |^)(غير|غيرو|غيرها|غيره|تاني|تانيه|شوف|فرجيني|ورجيني|كمان)( |$)/.test(arN(lastIn)) && /( |^)(بدي|بدنا|تمام|اوك|اوكي|خلص|موافق|يلا|ماشي|حلو|عجبني|عجبتني)( |$)/.test(arN(lastIn)) && ord.items.every(i => { const p = kx.find ? kx.find(i) : null; return p && kx.cards.some(c => c.id === p.id); });
+    // «بدي ياه» وما شاف ولا كرت لهلق (الذكاء نصحو بالحكي بس): منفرجيه المنتج أول، وما منبلّش طلب بشي ما شافو
+    if (!pend && ord && ord.items.length && !kx.cards.length && !kx.quoted && !kx.linked && !own && kx.find && /( |^)(ياه|ياها|هاد|هادا|هيدا|هاي|هي|منو|منها)( |$)/.test(arN(lastIn))) {
+      const p = kx.find(ord.items[0]) || null; if (p && p._in) return { text: `قصدك هاد؟ 👇\nإذا إي ${girl ? 'اكتبيلي' : 'اكتبلي'} «بدي ياه» ومنكمّل الطلب.`, ids: [p.id], handoff: false, ordering: true, lastIn };
+    }
     const buy = ord && ord.items.length && (pend || buyNow || wish || known || forced);
     // اللون والقياس: بس يلي قالو الزبون، أو القياس يلي نصحناه فيه (الذكاء كان يختار لون من راسو)
     const said = (kx.ins || []).slice(-8).concat(lastIn), advised = kx.outs.slice(-4).filter(o => !/🛒|الموجود:/u.test(o)).join(' ');
@@ -299,7 +303,7 @@ export async function koFinish(d, tenant, contact, r) {
     ids = ((r._koLatest || []).length ? r._koLatest : wantsPhoto ? pool.slice(0, d.KO_CARDS).map(p => p.id) : []).filter(id => d.koGet(id)?._in);
   // المقاس/الطول/اللون: إذا مو موجود فعلاً بالمنتج، ممنوع نقول إي. منحوّل لمدير المبيعات
   const spec = d.koAskedSpec(lastIn);
-  if (r._koAskWhich) ids = [];
+  if (r._koAskWhich) { ids = []; if (F?.ask && !handoff && !sentences(text).some(x => /[؟?]$/.test(x) && F.groups.length && / (لشو|لاي|ولا|جيم|ملاكمه|راس|اسنان|قصبه|قدم|سله|ظهر) /.test(` ${arN(x)} `))) text = [dropSentences(text, (x) => /[؟?]$/.test(x)), `${F.ask}؟`].filter(Boolean).join('\n'); }
   if (spec && !r._koAskWhich && !(F && F.none)) {
     const ok = pool.filter(p => d.koMatchSpec(p, spec));
     // «دامبل 10 كيلو»: الوزن مكتوب باسم كل منتج، فمنعرف أكيد إنو مو موجود، ومنقول شو الموجود
@@ -319,7 +323,9 @@ export async function koFinish(d, tenant, contact, r) {
   const many = F && !F.ask && !one && !sum && !handoff && G.length > 1 && G.length <= 3 && G.length === F.groups.length && !kx.quoted && !spec;
   if (many) {
     const inG = (id, g) => (g.all || []).some(p => p.id === d.koGet(id)?.sku), pick = G.map(g => fresh(ids).find(id => inG(id, g)) || fresh((r._products || []).filter(p => p._group === g.k && p._in).map(p => p.id))[0]).filter(Boolean);
-    if (pick.length > 1) { const q = sentences(text).filter(x => /[؟?]$/.test(x) && !/(شو رأيك|بدك نطلب)/.test(x)).slice(-1); ids = pick; text = [`${girl ? 'تكرمي' : 'تكرم'} 🙏 هي وحدة من كل نوع 👇`, ...G.map(g => { const [a, b] = g.want.length && g.hit.length ? [g.hmin, g.hmax] : [g.min, g.max]; return `• ${g.label}: ${a === b ? usd(a) : `من ${usd(a)} لـ ${usd(b)}`}`; }), ...factBlocks(lastIn, { gov, girl, fee: kx.fee, ways: kx.ways }).map(b => b.text), ...q].join('\n'); }
+    const compare = / (فرق|الفرق|فرقهن|احسن|الاحسن|افضل|الافضل|انسب|الانسب|بتنصح\S*|تنصح\S*|شو يعني|ليش|كيف|مقارنه) /.test(` ${arN(lastIn)} `); // «شو الفرق بينهن؟»: الشرح بيضل، ومعو كرت من كل نوع
+    if (pick.length > 1 && compare && text) ids = pick;
+    else if (pick.length > 1) { const q = sentences(text).filter(x => /[؟?]$/.test(x) && !/(شو رأيك|بدك نطلب)/.test(x)).slice(-1); ids = pick; text = [`${girl ? 'تكرمي' : 'تكرم'} 🙏 هي وحدة من كل نوع 👇`, ...G.map(g => { const [a, b] = g.want.length && g.hit.length ? [g.hmin, g.hmax] : [g.min, g.max]; return `• ${g.label}: ${a === b ? usd(a) : `من ${usd(a)} لـ ${usd(b)}`}`; }), ...factBlocks(lastIn, { gov, girl, fee: kx.fee, ways: kx.ways }).map(b => b.text), ...q].join('\n'); }
   }
   ids = (wantsPhoto ? ids : fresh(ids)).slice(0, many && ids.length > 1 ? 3 : d.KO_CARDS); // صورة وحدة بس لكل نوع. إذا طلب صورة منبعتها حتى لو انبعتت قبل
   if (!ids.length) text = text.replace(/\s*👇/gu, '').trim();

@@ -41,6 +41,7 @@ export function askFor(P, r, girl) {
   if (r.need === 'governorate') return P.governorate && r.govs ? `التوصيل لـ${P.governorate} مو متوفر هلق 🙏 عنا توصيل لـ: ${r.govs.join('، ')}.` : `لوين التوصيل؟ ${g(girl, 'اكتبلي', 'اكتبيلي')} المحافظة والمنطقة.`;
   if (r.need === 'address') return r.type === 'branch' && r.branches?.length ? `لأي فرع منبعتلك الطلب بـ${P.governorate}؟\n${r.branches.map(b => '• ' + b.replace(/^فرع /, '')).join('\n')}` : r.type === 'branch' ? `${g(girl, 'اكتبلي', 'اكتبيلي')} المدينة أو المنطقة بالزبط بـ${P.governorate}.` : `${g(girl, 'اكتبلي', 'اكتبيلي')} المنطقة بالزبط (متل: المزة، جرمانا، قدسيا) لنحسبلك أجرة التوصيل.`;
   if (r.need === 'name') return P.name ? `بدنا الاسم الثلاثي لو سمحت${g(girl, '', 'ي')} (الاسم واسم الأب والعيلة).` : `شو الاسم الثلاثي لنكتبو عالطلب؟ (الاسم واسم الأب والعيلة)`;
+  if (r.need === 'opt' && P.tries > 0) { const L = optList(r.options), q = optAsk(L).replace('شو ', ''); return `${g(girl, 'تمام', 'تمام')} 👌 بقي بس ${q} لـ*${it.name || r.item}*.\n${g(girl, 'اكتبلي', 'اكتبيلي')} واحد منهن: ${L.join('، ')}${q === 'اللون' ? '، أو «أي لون»' : ''}`; }
   if (r.need === 'opt') { const L = optList(r.options); return `${optAsk(L)} يلي بدك ياه لـ*${it.name || r.item}*؟\nالموجود: ${L.join('، ')}`; }
   if (r.need === 'phone') return `${g(girl, 'اكتبلي', 'اكتبيلي')} رقم موبايلك لننزل الطلب عليه.`;
   if (r.need === 'stock') return `*${r.item}* خلص هلق 🙏 بدك شوفلك شي قريب منو؟`;
@@ -92,7 +93,7 @@ export function fillFrom(P, text, strict) {
     return false;
   }
   if (P.need === 'name') { const nm = nameFrom(text); if (!nm) return false; P.name = nm; return true; }
-  if (P.need === 'opt') { const o = optFrom(text, P.options); if (!o || (strict && w > 5)) return false; const it = P.items.find(i => i.name === P.needItem) || P.items.find(i => !i.opt) || P.items[0]; if (it) it.opt = o; return true; }
+  if (P.need === 'opt') { let o = optFrom(text, P.options); if (!o && w <= 6 && !q0 && optAsk(optList(P.options)) === 'شو اللون' && / (اي لون|اي واحد|اي وحده|ما بتفرق|ما بيفرق|ما بتفرق معي|متل بعضو|علي ذوقك|علي ذوقكن|انتو اختارو|اختارلي|يلي بدك ياه|عادي) /.test(` ${t} `)) { o = P.options[0]; if (!/أي لون/.test(P.notes || '')) P.notes = [P.notes, 'أي لون متوفر بيمشي الحال'].filter(Boolean).join(' · ').slice(0, 300); } if (!o || (strict && w > 5)) return false; const it = P.items.find(i => i.name === P.needItem) || P.items.find(i => !i.opt) || P.items[0]; if (it) it.opt = o; return true; }
   if (P.need === 'phone') { const d = String(text).replace(/[٠-٩]/g, x => '٠١٢٣٤٥٦٧٨٩'.indexOf(x)).replace(/\D/g, ''); if (d.length < 9 || d.length > 15) return false; P.phone = d; return true; }
   return false;
 }

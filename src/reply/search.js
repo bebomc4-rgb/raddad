@@ -91,14 +91,17 @@ export function koTypes(text) {
     const box = has(t, BOX), mma = has(t, MMA), gym = has(t, GYM);
     if (keeper || (foot && !box && !gym && !mma)) push('keeper', 'كفوف حراسة مرمى', inN(/(كف|كفوف) (حراسه|حارس)/));
     if (mma) push('mmaglove', 'قفازات MMA', inC('قفاز mma'));
-    if (gym && !box && !mma) push('gymglove', 'كفوف جيم', inC('كفوف جيم'));
+    const two = gym && box && !mma && (t.match(new RegExp(`(?<=\\s)${PRE}(?:${GLOVE})(?=\\s)`, 'g')) || []).length > 1; // «كفوف جيم وكفوف ملاكمة»: نوعين
+    if ((gym && !box && !mma) || two) push('gymglove', 'كفوف جيم', inC('كفوف جيم'));
     if (box && !mma) push('boxglove', 'قفازات ملاكمة', inC('قفازات ملاكمه'));
     if (!out.length) { push('boxglove', 'قفازات ملاكمة', inC('قفازات ملاكمه')); ask = 'كفوف لشو: ملاكمة، ولا جيم، ولا MMA، ولا حارس مرمى'; }
   }
   const nets = has(t, 'مضرب|مضارب|تنس|بينغ|بونغ|بينج|بونج');
   if (ball && !(glove && (keeper || foot)) && !nets) {
-    if (has(t, 'سله|باسكت|باسكيت|basket|basketball')) push('basket', 'كرات سلة', inN(/^كره سله/));
-    else if (foot) push('soccer', 'كرات قدم', inN(/^كره قدم/));
+    const bas = has(t, 'سله|باسكت|باسكيت|basket|basketball');
+    if (bas) push('basket', 'كرات سلة', inN(/^كره سله/));
+    if (foot) push('soccer', 'كرات قدم', inN(/^كره قدم/));
+    if (bas || foot) { /* وحدة منهن أو التنتين */ }
     else if (has(t, 'طايره|طائره|فولي|volleyball|يد')) push('novolley', 'كرة طائرة', () => false, { none: 1 });
     else if (has(t, 'توازن|بوسو|بيلاتس|يوغا|مرتده|تاهيل')) push('gymball', 'كرات توازن وتمرين', inN(/كره (توازن|تمرين)/));
     else if (has(t, 'تركيز|رد الفعل|ريفلكس|reflex')) push('reflex', 'كرات تركيز', inN(/تركيز|رد الفعل/));
