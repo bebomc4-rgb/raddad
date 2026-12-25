@@ -7,14 +7,17 @@ import { q } from './db.js';
 import { Live as C } from './ko-live.js';
 
 const TTL = 24 * 3600;
+// «جرّب المجيب» باللوحة: محادثة وهمية (رقمها نص «sim:…») طلبها بالذاكرة، والموقع بيحسبلها المجموع بس وما بينزّل شي أبداً
+const SIM = new Map(), isSim = (cid) => typeof cid === 'string';
 export function koPend(cid) {
   if (!cid) return null;
+  if (isSim(cid)) return SIM.has(cid) ? JSON.parse(SIM.get(cid)) : null;
   const r = q.get('SELECT data, at FROM ko_pending WHERE contact_id = ?', cid); if (!r) return null;
   if (r.at < Date.now() / 1000 - TTL) { koPendDel(cid); return null; }
   try { return JSON.parse(r.data); } catch { return null; }
 }
-export const koPendDel = (cid) => { if (cid) q.run('DELETE FROM ko_pending WHERE contact_id = ?', cid); };
-const save = (cid, P) => { if (cid) q.run('INSERT INTO ko_pending (contact_id, data, at) VALUES (?, ?, unixepoch()) ON CONFLICT(contact_id) DO UPDATE SET data = excluded.data, at = excluded.at', cid, JSON.stringify(P)); };
+export const koPendDel = (cid) => { if (isSim(cid)) SIM.delete(cid); else if (cid) q.run('DELETE FROM ko_pending WHERE contact_id = ?', cid); };
+const save = (cid, P) => { if (isSim(cid)) SIM.set(cid, JSON.stringify(P)); else if (cid) q.run('INSERT INTO ko_pending (contact_id, data, at) VALUES (?, ?, unixepoch()) ON CONFLICT(contact_id) DO UPDATE SET data = excluded.data, at = excluded.at', cid, JSON.stringify(P)); };
 
 // الموقع: بيرجّع {order, syp} أو {need…}، وإذا ما ردّ منرمي خطأ (البوت بيقول «ثواني وبرد عليك» وبيرجع يجرّب لحالو)
 async function site(b) {
@@ -47,7 +50,7 @@ async function step(cid, P, ctx) {
 export async function koOrderAnswer(cid, text, ctx = {}) {
   const P = koPend(cid); if (!P) return null;
   if (P.done) return { text: P.done, order: P.order, items: P.items }; // نزل الطلب بس الرسالة ما وصلت: منعيد الرسالة، مو الطلب
-  const call = ctx.call || site;
+  const sim = isSim(cid), call = sim ? async (b) => { const r = await (ctx.call || site)({ ...b, dry: 1, rid: undefined }); if (r.order) r.order.id = 'KO-تجربة'; return r; } : ctx.call || site;
   if (P.quoted && C.orderYes(text)) {
     const base = { phone: P.phone, name: P.name || '', governorate: P.governorate || '', address: P.address || '', carrier: P.carrier || '', any: P.any ? 1 : 0, notes: P.notes || '', items: P.items.map(i => ({ id: i.id, qty: i.qty, opt: i.opt || '' })) };
     if (!P.placing) { // المجموع تغيّر من وقت ما شافو؟ (سعر أو أجرة): لازم يشوف الجديد قبل

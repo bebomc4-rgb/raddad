@@ -856,7 +856,8 @@ r.post('/api/playground', async ctx => {
   const msgs = Array.isArray(ctx.body.messages) ? ctx.body.messages : [];
   need(msgs.length && msgs[msgs.length - 1].role === 'user', 400, 'اكتب رسالة');
   need(rateLimit('pg:' + ctx.tenant.id, 30, 60_000), 429, 'شوي شوي 😅');
-  try { return await playground(ctx.tenant, msgs); } catch (e) { throw new HttpError(400, e.message); }
+  const sim = String(ctx.body.sim || '').replace(/[^\w-]/g, '').slice(0, 40); // محادثة تجربة كاملة متل الواتساب (طلب وتأكيد)
+  try { return await playground(ctx.tenant, msgs, { sim }); } catch (e) { throw new HttpError(400, e.message); }
 });
 
 // ===== الاشتراك والدفع (يدوي حالياً، جاهز لبوابة دفع لاحقاً) =====

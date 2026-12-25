@@ -2,7 +2,10 @@
 // (25/12/2026) كل ملفات src/reply/ بتتحمّل لحالها بلا إعادة تشغيل (src/ko-live.js): التعديل هون ما بيوقّف البوت ولا ثانية.
 // بلا قاعدة بيانات ولا شبكة: يلي بدو ياه من برّا بيجي بـ d (agent.js).
 import { arN, koTypes } from './search.js';
-import { sentences, dropSentences, claimsOrder, cleanManners, applyFacts, factBlocks, asksFacts, onlyFacts, asksBot, botText, orderIntent, wantsHuman, talksJob, complains, govOf, fixPrices, moneyIn, retText } from './care.js';
+import { sentences, dropSentences, claimsOrder, cleanManners, applyFacts, factBlocks, asksFacts, onlyFacts, asksBot, botText, orderIntent, wantsHuman, talksJob, complains, govOf, fixPrices, moneyIn, retText, haggles, onlyHaggle, noCut, fixedPrice, offersCut, asksDetails, promises, qtyIn, asksItsPrice } from './care.js';
+import { fixTypos } from './words.js';
+
+export const BRAIN = { temperature: 0.35 }; // أقل = أغلاط إملائية أقل
 
 const clamp = (t, n) => { t = String(t ?? ''); return t.length > n ? t.slice(0, n) : t; };
 const kv = (k, v) => (v ? `- ${k}: ${clamp(v, 1500)}\n` : '');
@@ -12,6 +15,11 @@ export function koSystem({ k = {}, s = {}, products, cat, contact, prevOrders = 
   const now = new Date(Date.now() + (Number(s.timezone_offset) || 0) * 3600_000);
   const nowStr = now.toISOString().slice(0, 16).replace('T', ' ');
   const lines = [];
+  // تعليمات صاحب المتجر بلوحة البوت هي الحكم: «ممنوع تنزيل السعر» = ولا خصم. وإلا قواعد الخصم القديمة (5% ثم 8% ثم 10%)
+  const CUTS = noCut(s) ? `- **الأسعار ثابتة متل الموقع:** ممنوع أي خصم أو مفاصلة أو «منتفاهم عالسعر»، مهما ترجّى («راعيني»، «آخر سعر؟»، «غالي»، «لقيت أرخص»، «إذا أخدت قطعتين»). قول بلطف إنو السعر ثابت والحسم الموجود محسوب فيه، واشرح قيمة المنتج بجملة، أو اقترح شي أوفر من القائمة.`
+    : `- **الخصم من عندك (آخر حد 10% نهائياً):** ما تعرض خصم من حالك. إذا الزبون قال غالي أو لقى أرخص: أول شي اشرحلو قيمة المنتج (جودة، تحمّل، خصم الموقع إذا موجود). إذا ضل مصرّ اعرض **5%**. إذا رجع طلب **8%**. آخر شي **10%** وقلّو إنو هاد آخر سعر. خطوة وحدة بكل رد، وما تنزل خطوتين سوا، وما تعطي أكتر من 10% أبداً مهما صار. خصمك بيكون فوق سعر الموقع الحالي. لما تسجل الطلب حط بالـ note قديش الخصم يلي اتفقتو عليه.`;
+  const CUTS2 = noCut(s) ? '- إذا الزبون قال «غالي»: لا تعتذر ولا توعد بشي، اقترح موديل أوفر من نفس النوع.' : `- **«راعيني»، «مشّيني»، «نزّلي شوي»، «آخر سعر؟»، «كرمالي»، «حطها بقلبك»:** هي كلها طلب خصم، وبتمشي عليها نفس خطوات الخصم فوق بالزبط (أول مرة بس شرح القيمة). **أقل خصم بتعطيه 5%** — ممنوع نهائياً تعطي 1% أو 2% أو 3% أو 4%، وممنوع تنزّل مبلغ صغير بالدولار أو بالليرة (متل «بنزلك دولار» أو «بنقصلك 5000»). الخصم بس بالنسبة: 5% بعدين 8% بعدين 10%.
+- **أول مرة بيقول «غالي»:** ممنوع تعطي خصم. اشرح القيمة بس، أو اقترح شي أرخص. الخصم بيبلش بس إذا رجع أصرّ.`;
   lines.push(`أنت ${s.agent_name || 'سارة'}، المساعد الآلي لمتجر *KO SPORT* (أدوات وملابس رياضية بسوريا). بترد على زباين المتجر على واتساب، بتساعدهن يختارو وبتبيع بلطف وذكاء.`);
   lines.push(`الوقت الحالي: ${nowStr}.`);
   lines.push(`
@@ -60,7 +68,7 @@ ${s.goal}
 - إذا المنتج المطلوب مو موجود بالقائمة، قول بلطف إنه مو متوفر حالياً واقترح بديل قريب إذا في.
 - لا تعطي معلومات عن متاجر تانية، ولا تحكي بالسياسة أو بمواضيع ما إلها علاقة بالمتجر — رجّع الحديث بلطف للمتجر.
 - لا تطلب معلومات بطاقات بنكية أو كلمات سر أبداً.
-- حوّل لموظف (handoff=true) إذا: العميل زعلان أو عنده شكوى، أو طلب شي خارج صلاحيتك (خصم خاص، استرجاع، مشكلة بطلب سابق)، أو سأل سؤال ما إلك جواب عليه. إذا بدو يحكي مع موظف أو مدير أو «حدا مسؤول»: handoff=true. أما إذا حكى عن شغلو هوي («أنا موظف ببنك»، «أنا مدير مدرسة»): هاد مو طلب موظف، كمّل معو عادي.كمّل معو عادي.' : ''}
+- حوّل لموظف (handoff=true) إذا: العميل زعلان أو عنده شكوى، أو طلب شي خارج صلاحيتك (خصم خاص، استرجاع، مشكلة بطلب سابق)، أو سأل سؤال ما إلك جواب عليه. إذا بدو يحكي مع موظف أو مدير أو «حدا مسؤول»: handoff=true. أما إذا حكى عن شغلو هوي («أنا موظف ببنك»، «أنا مدير مدرسة»): هاد مو طلب موظف، كمّل معو عادي.
 ${s.extra_instructions ? `\n## تعليمات خاصة من صاحب المتجر\n${s.extra_instructions}\n` : ''}${s.style_profile && s.use_examples !== false ? `\n## أسلوب صاحب المتجر (احكي متله بالضبط)\n${clamp(s.style_profile, 2500)}\n` : ''}
 ## معلومات المتجر
 - اسم المتجر: KO SPORT
@@ -81,7 +89,7 @@ ${prevOrders[0] && (prevOrders[0].customer_name || prevOrders[0].address) ? `- �
 ## شكل الرد — أرجع JSON فقط بهالشكل بالضبط:
 {"reply":"نص الرسالة للعميل","images":[أرقام المنتجات يلي بدك تبعت صورها، أقصى ${s.send_images ? 1 : 0}],"order":null,"handoff":false,"customer_name":null,"customer_area":null,"note":null}
 - images: ${s.send_images ? 'ابعت صور فقط لما تقترح منتج لأول مرة أو العميل طلب يشوف. لا تكرر صور سبق انبعتت.' : 'دائماً [] (إرسال الصور مطفي).'}
-- order: بس لما الزبون يقرر يشتري منتج محدد (مو لما يسأل عن سعر أو يتفرج): {"items":[{"product_id":رقم المنتج من القائمة,"name":"اسم المنتج","qty":1,"options":"القياس أو اللون يلي اختارو"}],"name":"الاسم الثلاثي إذا كتبو","governorate":"المحافظة","address":"المنطقة أو الفرع","phone":"رقم تاني إذا عطاك ياه","notes":"أي طلب خاص"}. يلي ما بتعرفو خليه "" وما تألّفو. إذا في طلب عم يتجهّز تحت والزبون غيّر أو كمّل شي: رجّع order كامل.
+- order: بس لما الزبون يقرر يشتري منتج محدد (مو لما يسأل عن سعر أو يتفرج): {"items":[{"product_id":رقم المنتج من القائمة,"name":"اسم المنتج","qty":1,"options":"القياس أو اللون يلي اختارو"}],"name":"الاسم الثلاثي إذا كتبو","governorate":"المحافظة","address":"المنطقة أو الفرع","phone":"رقم تاني إذا عطاك ياه","notes":"أي طلب خاص"}. يلي ما بتعرفو خليه "" وما تألّفو. أمثلة: بعد ما انبعتلو كرت وقال «بدي ياه» أو «تمام بدي وحدة على حمص» أو «بدي الأرخص، أنا بحلب» أو «نزلي طلب» ← حط order فيه هالمنتج، والـ reply جملة قصيرة بس («تكرم عينك 🙏»). إذا في طلب عم يتجهّز تحت والزبون غيّر أو كمّل شي: رجّع order كامل.
 - customer_name: اسم العميل إذا كتبو (حتى لو اسم واحد بس).
 - customer_area: المنطقة أو المحافظة إذا ذكرها (متل: جرمانا، حمص، ريف دمشق) وإلا null.
 - note: معلومة مفيدة قصيرة عن العميل للمستقبل (مثلاً: "مقاسه 43، بيحب الأسود") أو null.`);
@@ -100,13 +108,13 @@ ${prevOrders[0] && (prevOrders[0].customer_name || prevOrders[0].address) ? `- �
   - إذا في خصم على البديل، ذكّرو فيه بلطف.
   - اعرض مرة وحدة بس. إذا قال لأ أو ما عجبو، احترم رأيو وقلّو «ولا يهمك، إذا بدك شي تاني أنا هون» واسألو سؤال واحد يساعدك تلاقيلو شي أنسب (شو بيلعب، شو الميزانية، شو المقاس).
   - **ممنوع الإلحاح:** لا تعيد نفس الاقتراح، ولا تضغط عليه، ولا تقول «آخر قطعة» أو «العرض بيخلص» إلا إذا مكتوب بالقائمة.
-- **الخصم من عندك (آخر حد 10% نهائياً):** ما تعرض خصم من حالك. إذا الزبون قال غالي أو لقى أرخص: أول شي اشرحلو قيمة المنتج (جودة، تحمّل، خصم الموقع إذا موجود). إذا ضل مصرّ اعرض **5%**. إذا رجع طلب **8%**. آخر شي **10%** وقلّو إنو هاد آخر سعر. خطوة وحدة بكل رد، وما تنزل خطوتين سوا، وما تعطي أكتر من 10% أبداً مهما صار. خصمك بيكون فوق سعر الموقع الحالي. لما تسجل الطلب حط بالـ note قديش الخصم يلي اتفقتو عليه.
+${CUTS}
 - **التوصيل:** بدمشق وريفها سعر التوصيل حسب المنطقة، وبيطلع لحالو بملخص الطلب قبل ما يأكّد (ممنوع تقول رقم من راسك). باقي المحافظات حسب «شركات الشحن» فوق.
   - **ممنوع تقول إنو الشحن علينا أو مجاني**: أجرة الشحن بتنحسب بملخص الطلب من الموقع. إذا الزبون متردد أقنعو بالجودة والتحمّل.
 - **كلمة «زبون/زبونة» ممنوعة بالرد نهائياً** (لا تناديه فيها ولا تمدحه فيها). نادي البنت «يا غالية/يا بطلة» والشب «يا غالي/يا بطل».
-- **ما تطلب اسم وعنوان** إلا إذا الزبون قال بهالمحادثة صراحةً إنو بدو يطلب منتج محدد. ما تذكّرو بطلب قديم من حالك.
-- **«راعيني»، «مشّيني»، «نزّلي شوي»، «آخر سعر؟»، «كرمالي»، «حطها بقلبك»:** هي كلها طلب خصم، وبتمشي عليها نفس خطوات الخصم فوق بالزبط (أول مرة بس شرح القيمة). **أقل خصم بتعطيه 5%** — ممنوع نهائياً تعطي 1% أو 2% أو 3% أو 4%، وممنوع تنزّل مبلغ صغير بالدولار أو بالليرة (متل «بنزلك دولار» أو «بنقصلك 5000»). الخصم بس بالنسبة: 5% بعدين 8% بعدين 10%.
-- **أول مرة بيقول «غالي»:** ممنوع تعطي خصم. اشرح القيمة بس، أو اقترح شي أرخص. الخصم بيبلش بس إذا رجع أصرّ.
+- **ممنوع تسأل الزبون بالـ reply عن اسمو الثلاثي أو رقمو أو عنوانو أو محافظتو لتسجّل طلب**: حط order بس، والسيستم بيسألو عن الناقص سؤال سؤال. ما تذكّرو بطلب قديم من حالك.
+- **ممنوع تقول «رح نجهزو» أو «رح نبعتو» أو «كل شي جاهز»**: الطلب ما بينزل إلا لما الزبون يأكّد الملخص يلي بيبعتو السيستم.
+${CUTS2}
 - إذا رسالة الزبون فيها «↩️ (الزبون عم يرد على هالرسالة: «…»)» يعني هوي سحب هديك الرسالة وردّ عليها: جوابو عن هالشي بالزبط (مثلاً إذا كانت كرت منتج، كلامو عن هالمنتج). ما تعيد كتابة هالسطر بردّك.
 - **كيف تختار المنتجات:** نوّع بالموديلات والماركات، وما تبعت نفس المنتجات يلي انبعتت قبل بالمحادثة إذا في غيرها.
 - **اسأل لتعرف شو بيناسبو (سؤال واحد بكل رد):** إذا الزبون ما حدد شي مهم، اسألو قبل ما تقترح. مثلاً: شو الرياضة؟ للتمرين ولا للنزال؟ لمين (إلو، لولد، لبنت)؟ شو الميزانية؟
@@ -151,7 +159,7 @@ export function koShort({ products, koNote = '', orderNote = '', govNote = '', g
   return `أنت ${s.agent_name || 'سارة'}، المساعد الآلي لمتجر KO SPORT للأدوات والملابس الرياضية بسوريا، بترد على زباين المتجر على واتساب.
 - احكي سوري شامي بسيط، جملة أو جملتين بس. إيموجي وحدة بالكتير. ممنوع التكرار.
 - كون لطيف ومرح بلا غزل. ما تقول إنك موظف أو إنسان.
-- ممنوع تخترع سعر أو منتج أو قياس أو مدة. الأسعار بس من القائمة تحت. إذا ما بتعرف قول «بتأكدلك وبخبرك».
+- ممنوع تخترع سعر أو منتج أو قياس أو مدة.${noCut(s) ? ' **الأسعار ثابتة: ممنوع أي خصم أو تفاوض عالسعر.**' : ''} ممنوع تسألو عن اسمو أو رقمو أو عنوانو. الأسعار بس من القائمة تحت. إذا ما بتعرف قول «بتأكدلك وبخبرك».
 - ما تكتب أرقام المنتجات ولا روابط بالنص. المنتج بينبعت كرت لحالو: حط رقمو بـ images (واحد بس).
 - إذا الزبون قرر يشتري منتج محدد: حط order، وما تقول إنو الطلب انسجل.
 ${koNote ? '\n' + clamp(koNote, 1500) : ''}
@@ -170,12 +178,14 @@ export function koQuick(tenant, text, ctx) {
   const parts = String(text || '').split(/[\n؟?!.]+/).map(x => x.trim()).filter(Boolean), hello = parts.some(x => HELLO.test(arN(x))) ? 'أهلين فيك 🙏\n'.replace('فيك', ctx.girl ? 'فيكي' : 'فيك') : '';
   if (asksBot(text) && parts.every(x => asksBot(x) || asksBot(x + '؟') || arN(x).replace(HELLO, '').trim().split(' ').filter(Boolean).length <= 1)) return hello + botText(tenant.settings.agent_name || '', text);
   if (onlyFacts(text, { hasProduct: !!koTypes(text).types.length })) return hello + factBlocks(text, ctx).map(b => b.text).join('\n');
+  // مفاصلة بس: السعر ثابت (تعليمات صاحب المتجر). إذا رجع أصرّ، الذكاء بيجاوبو بكلام تاني
+  if (noCut(tenant.settings) && onlyHaggle(text) && !koTypes(text).types.length && !(ctx.outs || []).slice(-6).some(o => /الأسعار ثابتة متل الموقع/.test(o))) return hello + fixedPrice(ctx.girl);
   return '';
 }
 
 // Ko Sport: من رد الذكاء للرد يلي بيوصل للزبون (نص + كروت). بلا أي إرسال، فـ «ساحة التجربة» باللوحة بتشوف نفس الشي بالزبط
 export async function koFinish(d, tenant, contact, r) {
-  let text = d.koCleanReply(r.reply, r._products || []);
+  let text = fixTypos(d.koCleanReply(r.reply, r._products || []));
   const kx = r._kx || { outs: [], cards: [], gov: '', girl: false }, F = r._koF, cid = contact?.id || 0;
   const lastIn = r._said ?? d.noQuote(r._lastIn), pool = (r._products || []).filter(p => p._ko);
   const gov = kx.gov || (r.customer_area && govOf(String(r.customer_area), { answer: true })?.gov) || '', girl = !!r._isGirl;
@@ -184,13 +194,31 @@ export async function koFinish(d, tenant, contact, r) {
   // ===== كلام لازم يكون صح =====
   text = text.split('\n').filter(l => !/🧾|ملخص (ال)?طلب|انبعت للزبون كرت|السيستم (بعت|نزل|نزّل)|^\s*(المجموع|الإجمالي|المجموع الكلي)\b/u.test(l)).join('\n'); // الملخص والمجموع من السيستم بس
   text = cleanManners(text);                             // بلا غزل، وبلا «أنا موظف، أنا مو بوت»
-  text = dropSentences(text, claimsOrder);             // «سجلتلك الطلب»: بس لما ينزل عن جد
-  text = applyFacts(text, lastIn, { gov, girl, fee: kx.fee }); // الدفع، المدة، الأجرة، التبديل: النص الأكيد
+  const pend = d.koPend(cid), info = sentences(text).some(asksDetails), buyNow = orderIntent(lastIn, { quoted: !!kx.quoted });
+  // «سجلتلك الطلب»، «رح نبعتو»: بس لما ينزل عن جد. و«عطيني اسمك وعنوانك»: السيستم بيسأل (order.js)
+  text = dropSentences(text, (x) => claimsOrder(x) || promises(x) || asksDetails(x) || (info && /^(\d+ )?(الاسم|العنوان|الرقم|رقم الموبايل|رقم التلفون|رقم الهاتف|المحافظه|المنطقه|المدينه|الكميه)( \S+){0,3}$/.test(arN(x))));
+  text = applyFacts(text, lastIn, { gov, girl, fee: kx.fee, ways: kx.ways }); // الشحن، الدفع، المدة، الأجرة، التبديل: النص الأكيد
+  if (noCut(tenant.settings)) { // ولا وعد بخصم، وإذا الزبون عم يفاصل لازم يسمع إنو السعر ثابت
+    const site = new Set(pool.map(p => p._disc).filter(Boolean));
+    text = dropSentences(text, (x) => offersCut(x) || (/(خصم|حسم|تنزيل|بنزل|بنقص)/.test(x) && [...x.matchAll(/(\d{1,3})\s*(?:%|٪|بالمي[ةه]|بالمئ[ةه])/g)].some(m => !site.has(+m[1]))));
+    if (haggles(lastIn) && !/(ثابت|متل الموقع|نفس (ال)?موقع)/.test(text)) text = [fixedPrice(girl).split('\n')[0], text].filter(Boolean).join('\n');
+  }
   // ===== الطلب =====
   let draft = null;
   if (!handoff) {
-    const buy = r.order && Array.isArray(r.order.items) && (d.koPend(cid) || orderIntent(lastIn, { quoted: !!kx.quoted }));
-    draft = await d.koOrderDraft(cid, buy ? r.order : null, lastIn, { ...kx, text: lastIn, gov, girl, name: kx.name || '', phone: contact ? kx.phone : '0900000000' });
+    let ord = r.order && Array.isArray(r.order.items) ? r.order : null;
+    const wish = info && /( |^)(بدي|بدنا|تمام|اوك|اوكي|خلص|موافق|عجبني|عجبتني|نزل|نزلي|سجل|سجلي|اطلب|باخد|يلا|ماشي|اي)( |$)/.test(arN(lastIn)); // الذكاء فهمها شراء وصار يسأل عن المعلومات، والزبون حكى متل يلي بدو
+    // الزبون قرر («نزلي طلب»، «بدي ياه») والذكاء نسي order أو صار يسأل عن الاسم والعنوان لحالو: منبلّش الطلب من هون بالمنتج المعروف
+    if (!pend && !(ord && ord.items.length) && (buyNow || wish)) {
+      const t = arN(lastIn), in1 = (id) => { const p = d.koGet(Number(id)); return p && p._in ? p : null; }, last = kx.cards[0] || null, own = kx.quoted || kx.linked;
+      const points = /( |^)(ياه|ياها|ياهن|هاد|هادا|هيدا|هاي|هي|هدول|منو|منها|وحده|واحد|قطعه|قطعتين|تنين|تنتين)( |$)/.test(t);
+      const p = own || (last && (points || !F) ? last : null) || (Array.isArray(r.images) ? r.images.map(in1).find(Boolean) : null) || (F ? (r._koLatest || []).map(in1).find(Boolean) : null) || last;
+      const G1 = F && F.groups.length === 1 ? F.groups[0] : null;
+      if (p && !(F && F.none) && (p === own || kx.cards.some(c => c.id === p.id) || (G1 && (G1.hit.length === 1 || G1.total === 1)) || /( |^)(ال)?(ارخص|اغلي)( |$)/.test(t)))
+        ord = { items: [{ product_id: p.id, name: p.name, qty: qtyIn(lastIn) }], name: (lastIn.match(/باسم\s+([^\d،,.\n]{5,45})/) || [])[1] || '' };
+    }
+    const buy = ord && ord.items.length && (pend || buyNow || wish);
+    draft = await d.koOrderDraft(cid, buy ? ord : null, lastIn, { ...kx, text: lastIn, gov, girl, name: kx.name || '', phone: contact ? kx.phone : '0900000000' });
     if (draft) {
       const facts = factBlocks(lastIn, { gov, girl }).filter(b => b.k === 'ret').map(b => b.text), keep = !r.order && !asksFacts(lastIn).length ? sentences(text).filter(x => !/[؟?]/.test(x)).slice(0, 2).join(' ') : '';
       return { text: [...facts, keep.length > 200 ? '' : keep, draft.text].filter(Boolean).join('\n\n'), ids: [], handoff: false, ordering: true, lastIn };
@@ -206,8 +234,14 @@ export async function koFinish(d, tenant, contact, r) {
   if (rate) for (const n of nums) syp.add(Math.round(n * rate));
   const fx = fixPrices(text, { usd: [...nums], syp: [...syp], said: lastIn }); text = fx.text;
   const G = (F?.groups || []).filter(g => g.total && !g.none), asksPrice = /(قديش|اديش|كم|بكم|سعر|اسعار|أسعار|من كم|حق)/.test(lastIn), usd = (n) => (Math.round(n * 100) / 100) + '$';
+  const one = asksItsPrice(lastIn) && !koTypes(lastIn).types.length ? kx.quoted || kx.cards[0] || null : null;
   // سأل عن سعر نوع كامل («قديش كفوف الجيم؟»): المدى الحقيقي دايماً، مو كرت واحد وبس
-  if (asksPrice && G.length === 1 && !kx.quoted && (fx.cut || !moneyIn(text).length) && (G[0].want.length && G[0].hit.length ? G[0].hit.length : G[0].total) > 1) { const g = G[0], h = g.want.length && g.hit.length; const [a, b] = h ? [g.hmin, g.hmax] : [g.min, g.max]; text = [`${g.label}: ${a === b ? `السعر ${usd(a)}` : `الأسعار من ${usd(a)} لـ ${usd(b)}`} حسب الموديل 👌`, text].filter(Boolean).join('\n'); }
+  if (!one && asksPrice && G.length === 1 && !kx.quoted && (fx.cut || !moneyIn(text).length) && (G[0].want.length && G[0].hit.length ? G[0].hit.length : G[0].total) > 1) { const g = G[0], h = g.want.length && g.hit.length; const [a, b] = h ? [g.hmin, g.hmax] : [g.min, g.max]; text = [`${g.label}: ${a === b ? `السعر ${usd(a)}` : `الأسعار من ${usd(a)} لـ ${usd(b)}`} حسب الموديل 👌`, text].filter(Boolean).join('\n'); }
+  // «قديش؟» بعد كرت: سعر هالمنتج بالذات، مو سعر منتج تاني من القائمة
+  if (one) {
+    const right = (m) => (m.cur === 'usd' ? [one._usd, one._old].some(v => v && Math.abs(v - m.n) <= 0.06) : m.cur === 'syp' ? !!one._syp && Math.abs(one._syp - m.n) <= one._syp * 0.02 : false), M = moneyIn(text);
+    if (!M.some(right) || !M.every(right)) { text = dropSentences(text, (x) => { const y = moneyIn(x); return y.length && !y.every(right); }); if (!moneyIn(text).some(right)) text = [`سعر *${one.name}*: ${usd(one._usd)}${one._syp ? ` (${Number(one._syp).toLocaleString('en-US')} ل.س)` : ''}${one._in ? '' : '، بس خالص هلق 🙏'}`, text].filter(Boolean).join('\n'); }
+  }
   // «للأسف مو متوفرة» وهي عنا (كان يقولها عن طابات كرة القدم): الجملة بتنشال
   const DENY = /(مو|غير|مش|ما عاد|ما) (متوفر|موجود)|(^|\s)(ما في|ما) (عنا|عندنا)(\s|$)|خالص[ةه]?( |$|[.،!])|خلصان|نفد|ما منبيع/;
   if (G.length && F.groups.every(g => g.total && (!g.want.length || g.hit.length)) && DENY.test(text)) { text = dropSentences(text, (x) => DENY.test(x)); text = [`إي عنا ${G.map(g => g.label).join(' و')} 👌`, text].filter(Boolean).join('\n'); }
@@ -218,6 +252,7 @@ export async function koFinish(d, tenant, contact, r) {
   const wantsPhoto = d.ASKS_PHOTO.test(lastIn);
   // إذا منعرف شو النوع يلي بدو ياه: ولا كرت من نوع تاني (كان يبعت كفوف حارس لـ «كفوف ملاكمة»)
   if (F) { const all = new Set(F.none ? [] : F.groups.flatMap(g => g.all || []).map(p => p.id)); ids = ids.filter(id => all.has(d.koGet(id)?.sku) || kx.cards.some(c => c.id === id)); }
+  if (one && !wantsPhoto) ids = []; // كرتو انبعت قبل
   if (kx.linked) ids = kx.linked._in ? [kx.linked.id] : []; // بعت رابط منتج: كرتو هوي
   // 3) إذا الموديل وعد بصور (👇) أو الزبون طلب صورة أو سأل عن منتج ونسي يحط أرقام: المنتجات المطابقة لآخر رسالة، أو آخر منتجات انحكى عنها
   if (!ids.length && !handoff && (/👇/u.test(text) || wantsPhoto || (F && G.length && !kx.quoted && !asksFacts(lastIn).length)))
@@ -227,7 +262,10 @@ export async function koFinish(d, tenant, contact, r) {
   if (r._koAskWhich) ids = [];
   if (spec && !r._koAskWhich && !(F && F.none)) {
     const ok = pool.filter(p => d.koMatchSpec(p, spec));
-    if (!ok.length) { if (!/مدير المبيعات/.test(text) && pool.length) text = d.koManagerMsg(spec, girl); ids = []; } // نصيحة القياس من الموديل بتضل إذا فيها التحويل للمدير
+    // «دامبل 10 كيلو»: الوزن مكتوب باسم كل منتج، فمنعرف أكيد إنو مو موجود، ومنقول شو الموجود
+    const kg = spec.nums.find(x => x.u === 'kg'), G1 = kg && F && F.groups.length === 1 && !F.ask ? F.groups[0] : null, W = G1 && (G1.all || []).some(p => /\d\s*(كيلو|كغ|kg)/.test(p._n)) ? G1.all.slice(0, 4) : null;
+    if (!ok.length && W) { text = `وزن ${kg.n} كيلو مو موجود هلق 🙏 الموجود من ${G1.label}: ${W.map(p => `*${p.name}* (${usd(p.price_usd)})`).join('، ')}.`; ids = pool.filter(p => p.sku === W[0].id).map(p => p.id); }
+    else if (!ok.length) { if (!/مدير المبيعات/.test(text) && pool.length) text = d.koManagerMsg(spec, girl); ids = []; } // نصيحة القياس من الموديل بتضل إذا فيها التحويل للمدير
     else { ids = ids.filter(id => ok.some(p => p.id === id)); if (!ids.length && !kx.quoted) ids = ok.map(p => p.id); }
   }
   // الخصم من عندنا ما بيتجاوز 10% (خصومات الموقع نفسها بتضل متل ما هي)
@@ -249,7 +287,8 @@ export async function koFinish(d, tenant, contact, r) {
   }
   if (asksBot(lastIn) && !/المساعد الآلي/.test(text)) text = [botText(tenant.settings.agent_name || '', lastIn), text].filter(Boolean).join('\n');
   // نضّفنا الرد وما ضل فيه شي؟ جملة عادية بدل السكوت
+  if (!text && pend) text = d.nag(cid, girl).trim();
   if (!text) text = handoff ? 'أكيد 🙏 حوّلت محادثتك لفريقنا وبيرد عليك حدا بأقرب وقت.' : ids.length ? 'تكرم، هاد من يلي عنا 👇' : F?.ask ? `تكرم، ${F.ask}؟` : girl ? 'تكرمي 🙏 قوليلي شو بدك تشوفي؟' : 'تكرم 🙏 قلّي شو بدك تشوف؟';
-  if (!handoff && cid) text += d.nag(cid, girl);
+  if (!handoff && cid && !/ولنكمل طلبك|ناطر تأكيدك/.test(text)) text += d.nag(cid, girl);
   return { text, ids, handoff, lastIn };
 }

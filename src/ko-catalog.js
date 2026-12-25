@@ -259,6 +259,12 @@ export async function koShipLine() {
   return [...groups].map(([k, G]) => `${G.join('، ')}: ${k}`).join('. ');
 }
 
+// شركات الشحن لمحافظة وحدة (الفروع بس، بلا يلا غو): ['القدموس', 'مسارات']. null = ما منعرف
+export async function koWays(gov) {
+  const car = ((((await siteSettings()) || {}).shipping || {}).carriers || []).filter(c => c.on !== false); if (!gov || !car.length) return null;
+  return [...new Set(car.filter(c => c.type !== 'door' && (c.govs || []).some(g => g.name === gov)).map(c => String(c.name || '').replace(/^شركة\s+/, '').replace(/\s+للشحن$/, '')).filter(Boolean))];
+}
+
 // أجرة التوصيل من الموقع نفسو (إعدادات الشحن، وحاسبة يلا غو حسب المنطقة). '' = ما قدرنا، فالجواب بيضل بلا رقم
 export async function koFee(gov, area) {
   const car = ((((await siteSettings()) || {}).shipping || {}).carriers || []).filter(c => c.on !== false), usd = (n) => Math.round(n * 100) / 100 + '$';

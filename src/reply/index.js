@@ -4,19 +4,24 @@ import * as search from './search.js';
 import * as care from './care.js';
 import * as order from './order.js';
 import * as talk from './talk.js';
+import * as words from './words.js';
 export * from './search.js';
 export * from './care.js';
 export * from './order.js';
 export * from './talk.js';
+export * from './words.js';
 
 // فحص سريع قبل ما تستلم أي نسخة جديدة: '' = تمام، وإلا السبب
 export function selfTest() {
-  const C = { ...search, ...care, ...order, ...talk }, no = [], is = (n, a, b) => { if (JSON.stringify(a) !== JSON.stringify(b)) no.push(n); };
+  const C = { ...search, ...care, ...order, ...talk, ...words }, no = [], is = (n, a, b) => { if (JSON.stringify(a) !== JSON.stringify(b)) no.push(n); };
   try {
     is('موظف', [C.wantsHuman('بدي موظف'), C.wantsHuman('أنا موظف ببنك وبدي كفوف')], [true, false]);
     is('بوت', [C.asksBot('انت بوت؟'), C.asksBot('بدي كفوف')], [true, false]);
     is('محافظة', [C.govOf('أنا من جرمانا')?.gov, C.govOf('شام كاش'), C.govOf('بحمص')?.gov], ['ريف دمشق', null, 'حمص']);
     is('دفع', [/شام كاش قبل الشحن/.test(C.payText('درعا')), /عند الاستلام/.test(C.payText('دمشق'))], [true, true]);
+    is('مفاصلة', [C.haggles('راعيني شوي'), C.haggles('تكرم يا غالي'), C.offersCut('بنزلك 10 بالمية'), C.noCut({ extra_instructions: 'ممنوع المفاصلة وتنزيل السعر' })], [true, false, true, true]);
+    is('إملاء', [C.fixTypos('المحافظات الشورية'), C.fixTypos('أهلين فيك، قفازات الملاكمة من 8$')], ['المحافظات السورية', 'أهلين فيك، قفازات الملاكمة من 8$']);
+    is('معلومات', [C.asksDetails('عطيني اسمك الثلاثي وعنوانك'), C.asksDetails('شو القياس يلي بدك ياه؟'), C.promises('رح نجهزو ونبعتو')], [true, false, true]);
     is('خربان', [!!C.replyBad('هون يا غالي '.repeat(30)), C.replyBad('إي أكيد عنا 👌', 'مرحبا')], [true, '']);
     is('تأكيد', [C.orderYes('أكّد'), C.orderYes('تمام بس بدي أحمر'), C.orderNo('لا')], [true, false, true]);
     const p = (name, cat, price) => ({ id: name, in_stock: true, price_usd: price, _n: C.arN(name), _c: C.arN(cat), _o: '', _d: '' });

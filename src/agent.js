@@ -7,7 +7,7 @@ import { getTenant, aiAllowance, subscriptionExpired } from './tenants.js';
 import { trialStatus } from './trial.js';
 import { chat, resolveAI, parseJSON, brainRest } from './ai.js';
 import { searchProducts, catalogSummary, featuredProducts, productForAI } from './products.js';
-import { isKoTenant, koSearch, koFeatured, koGet, koCaption, koFresh, koSent, koMentioned, koCleanReply, koImage, koSpellNote, koIdsInText, koHistoryText, koColors, ASKS_COLOR, koAskedSpec, koMatchSpec, koManagerMsg, ASKS_PHOTO, koLearn, koLearnedNote, koStripColors, KO_CARDS, ASKS_PRODUCT, koWant, koByName, koCardsIn, koQuoted, koShipLine, koRate, koCatSummary, koFee, koLinked } from './ko-catalog.js';
+import { isKoTenant, koSearch, koFeatured, koGet, koCaption, koFresh, koSent, koMentioned, koCleanReply, koImage, koSpellNote, koIdsInText, koHistoryText, koColors, ASKS_COLOR, koAskedSpec, koMatchSpec, koManagerMsg, ASKS_PHOTO, koLearn, koLearnedNote, koStripColors, KO_CARDS, ASKS_PRODUCT, koWant, koByName, koCardsIn, koQuoted, koShipLine, koRate, koCatSummary, koFee, koLinked, koWays } from './ko-catalog.js';
 import { Live as C } from './ko-live.js';
 import { koPend, koPendDel, koOrderAnswer, koOrderDraft, koOrderNag, koOrderNote } from './ko-order.js';
 import { normalize, clamp, phoneFromJid } from './text.js';
@@ -269,7 +269,7 @@ async function runReply(tenantId, contactId, key) {
         if (await koMenu(contact, noQuote(asked.at(-1).body || ''), menuSend)) { done(); return; }
       } catch (e) { console.error('[ko-menu]', e.message); }
       const ctx = koCtx(tenant, contact, q.all("SELECT direction, body FROM (SELECT id, direction, body FROM messages WHERE contact_id = ? AND COALESCE(ai_via, '') <> ? ORDER BY id DESC LIMIT ?) ORDER BY id", contactId, WAIT_VIA, HISTORY));
-      if (C.asksFacts(text).includes('fee')) ctx.fee = await koFee(ctx.gov, ctx.area).catch(() => null); // «قديش التوصيل على جرمانا؟»: الرقم من الموقع
+      await koShipFacts(ctx, text);
       // «أكّد» أو جواب عن معلومة ناقصة بالطلب
       const a = await koOrderAnswer(contactId, text, ctx);
       if (a) {
@@ -379,6 +379,12 @@ function koCtx(tenant, contact, history) {
   const linked = koLinked(noQuote(news)), quoted = koQuoted(history.filter(m => m.direction === 'in').at(-1)?.body) || linked;
   return { phone: ph, name: saved.split(' - ')[0] || '', gov, area, fee: null, girl: ins.some(t => GIRL.test(t)) || /(^|\|\s*)بنت(\s|$)/.test(String(contact?.notes || '')), cards, quoted, linked, outs,
     find: (i) => { const p = koGet(i?.product_id), nm = String(i?.name || ''); if (p && (!nm || near(p.name, nm))) return p; const b = nm && koByName(nm); if (b) return b; if (quoted) return quoted; if (p) return p; return cards.length === 1 || /^(هاد|هي|هاي|هيدا|هدول|المنتج)?$/.test(nm.trim()) ? cards[0] || null : null; } };
+}
+// «قديش التوصيل على جرمانا؟» و«كيف الشحن لحلب؟»: الأجرة وشركات الشحن من إعدادات الموقع نفسو
+async function koShipFacts(kx, text) {
+  const a = C.asksFacts(text);
+  if (a.includes('fee')) kx.fee = await koFee(kx.gov, kx.area).catch(() => null);
+  if (a.includes('ship') && kx.gov) kx.ways = await koWays(kx.gov).catch(() => null);
 }
 const near = (a, b) => { const A = new Set(normalize(a).split(' ')), B = normalize(b).split(' ').filter(x => x.length > 1); return !B.length || B.filter(x => A.has(x)).length / B.length >= 0.5; };
 
@@ -493,7 +499,7 @@ export async function think(tenant, contact, history, { tries = 0 } = {}) {
   const nameNote = isKoTenant(tenant) && contact && !personNote ? (knownName ? `\n\n## اسم الزبون الحقيقي: ${knownName}\nناديه فيه بلطف بين فترة وفترة.` : `\n\n## اسم الزبون مو معروف\nبأول المحادثة (أو بأول رد إذا لسا ما سألت)، اسألو مرة وحدة بس بلطف وبشكل طبيعي عن اسمو، متل: «تشرفنا، شو الاسم الكريم؟ 🌹»، وكمّل جوابك عادي بنفس الرسالة. لما يقلّك حطّو بـ customer_name. إذا سألتو قبل وما جاوب، لا تعيد.`) : '';
   const girlNote = isGirl ? `\n\n## مهم جداً: يلي عم تحكي معها بنت\nاحكيها بصيغة المؤنث السورية بكل جملة، بلا تشكيل (بلا كسرة وفتحة وشدّة): تكرمي، فيكي، عساكي بخير، شو بتحبي، بدك تشوفي، اختاري، ابعتيلي، عجبك، منختارلك. راجع الرد قبل ما تبعتو.` : '';
   const ship = ko ? await koShipLine().catch(() => '') : '';
-  if (ko && C.asksFacts(history.slice(history.map(m => m.direction).lastIndexOf('out') + 1).map(m => spoken(m.body)).join('\n')).includes('fee')) kx.fee = await koFee(kx.gov, kx.area).catch(() => null);
+  if (ko) await koShipFacts(kx, history.slice(history.map(m => m.direction).lastIndexOf('out') + 1).map(m => spoken(m.body)).join('\n'));
   const orderNote = ko && contact?.id ? koOrderNote(contact.id) : '', govNote = ko && kx.gov ? `\n\n## الزبون من: ${kx.gov}\n(لا ترجع تسألو عن المحافظة إلا إذا قال غيرها.)` : '';
   const helpNote = ko && contact?.needs_human && /حوّلت محادثتك|حوّلتك/.test(history.filter(m => m.direction === 'out').at(-1)?.body || '') ? '\n\n## انتبه\nهالزبون طلب موظف من شي ساعة وما حدا رد عليه لهلق. اعتذر بجملة وساعدو بيلي بتقدر عليه.' : '';
   const system = (ko ? C.koSystem({ k, s, products, cat, contact, prevOrders, examples, ship, line: (p) => productForAI(p, k.currency) }) : buildSystemPrompt({ tenant, k, s, products, cat, contact, prevOrders, examples })) + orderNote + govNote + helpNote + girlNote + nameNote + (koNote ? `\n\n## انتبه للإملاء والمعاني\n${koNote}` : '')
@@ -526,7 +532,7 @@ export async function think(tenant, contact, history, { tries = 0 } = {}) {
     // العقل الاحتياطي (Cloudflare) بياخد تعليمات قصيرة (الطويلة كانت تخربو)، وبس إذا كل مفاتيح Gemini مرتاحة أو من المحاولة التانية
     const check = (t) => { const o = parseJSON(t), rep = typeof o?.reply === 'string' ? o.reply : extractReply(t); return (o?.order || o?.handoff || o?.images?.length) && !String(rep).trim() ? '' : C.replyBad(koCleanReply(cleanReply(rep), products), asked) || C.replyBad(rep.length > 1100 ? rep : 'تمام', asked); };
     const weak = all.filter(b => b.kind !== 'gemini' && b.kind !== 'mock'), strong = weak.length === all.length ? all : all.filter(b => !weak.includes(b)), ready = strong.filter(b => brainRest(b) < 1000);
-    const opt = { json: true, temperature: 0.5, tenantId: tenant.id, check };
+    const opt = { json: true, temperature: C.BRAIN?.temperature ?? 0.5, tenantId: tenant.id, check };
     const big = () => chat((ready.length ? ready : strong).slice(0, 5), { ...opt, system, messages: [...shots, ...merged], timeout: 15_000, budget: 25_000 });
     const small = () => chat(weak, { ...opt, system: C.koShort({ products, koNote, orderNote, govNote, girlNote, s }), messages: merged.slice(-6), timeout: 35_000, budget: 35_000, temperature: 0.3 });
     if (!strong.length || strong === all) res = await big();
@@ -861,7 +867,33 @@ export async function notifyOwner(tenant, text) {
 }
 
 // ===== ساحة التجربة (بدون واتساب) =====
-export async function playground(tenant, convo) {
+// (25/12/2026) متل الواتساب بالزبط: محادثة كاملة بالذاكرة (قائمة، كروت، طلب، تأكيد، تحويل) بنفس طريق الزبون. ولا رسالة بتطلع، ولا طلب بينزل، ولا خبر بيوصل لحدا
+const sims = new Map(); // رقم المحادثة ← { contact, H, at }
+async function simTurn(tenant, sim, text) {
+  for (const [k, S] of sims) if (Date.now() - S.at > 2 * 3600_000 || sims.size > 200) { koPendDel(S.contact.id); sims.delete(k); }
+  let S = sims.get(sim); if (!S) sims.set(sim, S = { contact: { id: 'sim:' + sim, jid: '', phone: '0900000000', name: null, notes: '', bot_paused_until: 0 }, H: [] });
+  const { contact, H } = S, out = []; S.at = Date.now(); if (H.length > 80) H.splice(0, H.length - 60);
+  const say = (body, image = '') => { H.push({ direction: 'out', body: body || '' }); out.push({ text: body || '', image: image || '' }); };
+  const done = (via, x = {}) => ({ reply: out.filter(m => !m.image).map(m => m.text).join('\n\n'), images: out.filter(m => m.image).map(m => ({ image_url: m.image, name: m.text.split('\n')[0].replace(/\*/g, '') })), messages: out, order: null, handoff: false, note: null, customer_name: null, route: 'fixed', via, used_products: [], ...x });
+  H.push({ direction: 'in', body: clamp(text, 2000) });
+  const said = spoken(text), history = H.slice(-HISTORY);
+  if (C.wantsHuman(said, tenant.settings.handoff_keywords)) { say('أكيد 🙏 حوّلت محادثتك لفريقنا وبيرد عليك حدا بأقرب وقت.'); return done('جواب جاهز', { handoff: true }); }
+  if (await koMenu(contact, noQuote(text), (t, image) => say(t, image ? koCardsIn([{ direction: 'out', body: t }])[0]?.image_url : ''))) return done('قائمة الأقسام');
+  const kx = koCtx(tenant, contact, history); await koShipFacts(kx, said);
+  const a = await koOrderAnswer(contact.id, said, kx);
+  if (a) { say([...C.factBlocks(said, kx).filter(b => b.k === 'ret').map(b => b.text), a.text].join('\n\n')); if (a.order) koPendDel(contact.id); return done('الطلب', { order: a.order || null }); }
+  const quick = C.koQuick(tenant, said, kx); if (quick) { say(quick + nag(contact.id, kx.girl)); return done('جواب جاهز'); }
+  const r = await think(tenant, contact, history, { tries: 1 }); bumpUsage(tenant.id, 'ai_replies');
+  if (r.note) contact.notes = clamp([contact.notes, r.note].filter(Boolean).join(' | '), 600);
+  const f = await C.koFinish(deps, tenant, contact, r); if (f.ids.length) koFresh(contact.id, f.ids);
+  const hint = !f.ordering && !f.handoff ? koMenuHint(contact.id) : '';
+  if (f.text) say(f.text + (hint && !/(^|\s)ko(\s|$)/i.test(f.text) ? '\n\n' + hint : ''));
+  const note = KO_APP_NOTE && f.ids.length ? koAllProductsNote(contact.id) : '';
+  f.ids.forEach((id, i) => { const p = koGet(id); say(koCaption(p) + (note && i === f.ids.length - 1 ? '\n\n' + note : ''), p.image_url); });
+  return done(f.ordering ? 'الطلب' : r._via, { order: f.ordering ? r.order || null : null, handoff: f.handoff, note: r.note || null, customer_name: r.customer_name || null, route: r._route, used_products: r._products.map(p => ({ id: p.id, name: p.name })) });
+}
+export async function playground(tenant, convo, { sim = '' } = {}) {
+  if (sim && isKoTenant(tenant)) { const allow = aiAllowance(tenant); if (!allow.ok) throw new Error(`وصلت للحد اليومي (${allow.limit} رد). ضيف مفتاحك الخاص أو ارجع بكرا.`); return simTurn(tenant, sim, convo.at(-1).content); }
   const history = convo.slice(-HISTORY).map(m => ({ direction: m.role === 'user' ? 'in' : 'out', body: clamp(m.content, 2000) }));
   const allow = aiAllowance(tenant);
   if (!allow.ok) throw new Error(`وصلت للحد اليومي (${allow.limit} رد). ضيف مفتاحك الخاص أو ارجع بكرا.`);
@@ -870,7 +902,7 @@ export async function playground(tenant, convo) {
   if (C.wantsHuman(said, tenant.settings.handoff_keywords)) return fixed('أكيد 🙏 حوّلت محادثتك لفريقنا وبيرد عليك حدا بأقرب وقت.', { handoff: true });
   if (ko) {
     if (/🧾/u.test(history.filter(m => m.direction === 'out').at(-1)?.body || '') && C.orderYes(said)) return fixed('(تجربة) هون بينزل الطلب بلوحة الموقع، والزبون بيوصلو رقم الطلب ✅');
-    const kx = koCtx(tenant, null, history); if (C.asksFacts(said).includes('fee')) kx.fee = await koFee(kx.gov, kx.area).catch(() => null);
+    const kx = koCtx(tenant, null, history); await koShipFacts(kx, said);
     const quick = C.koQuick(tenant, said, kx); if (quick) return fixed(quick);
   }
   const r = await think(tenant, null, history, { tries: 1 });

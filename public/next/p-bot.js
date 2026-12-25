@@ -289,7 +289,7 @@ export async function settings(view) {
 // ===== جرّبو =====
 export async function tryout(view) {
   view.title('جرّب المجيب', 'احكي معو متل زبون. ما بيوصل شي على واتساب.', '/bot');
-  const convo = [];
+  const convo = [], newSim = () => Math.random().toString(36).slice(2, 12) + Date.now().toString(36); let sim = newSim(); // محادثة وحدة متل الواتساب: بتقدر تكمّل طلب لحد «أكّد» (وما بينزل شي عن جد)
   view.html(html`<div class="inbox has-thread" style="grid-template-columns:1fr;max-width:820px;margin:auto"><div class="thread">
     <div class="thread-h"><span class="avatar">${ic('bot')}</span><span class="grow"><b>المجيب</b><br><span class="tiny faint">تجربة</span></span><button class="btn btn-sm btn-ghost" data-reset>${ic('refresh')} من جديد</button></div>
     <div class="thread-b" data-msgs><div class="empty" style="margin:auto"><div class="ico">${ic('chat')}</div><p>اكتب متل ما بيكتبلك زبون، مثلاً: «مرحبا شو عندكن؟»</p></div></div>
@@ -299,12 +299,14 @@ export async function tryout(view) {
     mb.innerHTML = str(html`${convo.map(m => html`<div class="msg ${m.role === 'user' ? 'in' : 'out'}">${(m.images || []).map(p => html`<img src="${p.image_url}" alt="">`)}${m.content}${m.via ? html`<span class="meta">${m.via}</span>` : ''}</div>`)}${typing ? html`<div class="msg out" style="opacity:.7">…</div>` : ''}`);
     mb.scrollTop = mb.scrollHeight;
   };
-  view.on('click', '[data-reset]', () => { convo.length = 0; draw(); });
+  view.on('click', '[data-reset]', () => { convo.length = 0; sim = newSim(); draw(); });
   view.on('keydown', '[data-send] textarea', e => { if (e.key === 'Enter' && !e.shiftKey && !/Android|iPhone/i.test(navigator.userAgent)) { e.preventDefault(); e.target.form.requestSubmit(); } });
   view.on('submit', '[data-send]', async (e, f) => {
     e.preventDefault(); const text = f.text.value.trim(); if (!text) return;
     convo.push({ role: 'user', content: text }); f.text.value = ''; draw(true);
-    try { const r = await api('/api/playground', { method: 'POST', body: { messages: convo.map(({ role, content }) => ({ role, content })) } }); convo.push({ role: 'assistant', content: r.reply, images: r.images, via: r.order ? '🛒 سجّل طلب' : '' }); }
+    try { const r = await api('/api/playground', { method: 'POST', body: { messages: convo.map(({ role, content }) => ({ role, content })), sim } });
+      if (r.messages) r.messages.forEach((m, i) => convo.push({ role: 'assistant', content: m.text, images: m.image ? [{ image_url: m.image }] : [], via: i === r.messages.length - 1 && r.handoff ? '🙋 بيوصلك خبر' : '' }));
+      else convo.push({ role: 'assistant', content: r.reply, images: r.images, via: r.order ? '🛒 سجّل طلب' : '' }); }
     catch (err) { convo.pop(); fail(err); }
     draw();
   });
