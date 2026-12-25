@@ -4,6 +4,10 @@ import { govOf, govLabel, isDam, orderYes, orderNo, timeText } from './care.js';
 
 export const usd = (n) => (Math.round(n * 100) / 100) + '$', num = (n) => Number(n).toLocaleString('en-US');
 const g = (girl, a, b) => (girl ? b : a);
+// خيارات المنتج بالموقع أوقات مكررة أو ألوان، مو قياسات: السؤال بينكتب حسبها
+const COL = /^(ال)?(اسود|سودا|احمر|حمرا|ازرق|زرقا|ابيض|بيضا|اخضر|خضرا|اصفر|صفرا|زهري|وردي|رمادي|رصاصي|بني|كحلي|بنفسجي|موف|برتقالي|ذهبي|فضي|سماوي|تركواز|فسفوري|زيتي|خمري|مموه)( |$)/;
+const optList = (L) => [...new Map((L || []).map(o => [arN(optShort(o)), optShort(o)])).values()].filter(Boolean);
+const optAsk = (L) => (L.length && L.every(o => COL.test(arN(o))) ? 'شو اللون' : L.some(o => COL.test(arN(o))) ? 'شو اللون والقياس' : 'شو القياس');
 const optShort = (o) => String(o || '').replace(/^\s*(ال)?قياس\s*:?\s*/, '');
 const way = (d) => (d.method === 'door' || /يلا/.test(d.carrier || '') ? 'لباب البيت مع يلا غو' : 'مع ' + String(d.carrier || 'شركة الشحن').replace(/^شركة\s+/, '').replace(/\s+للشحن$/, ''));
 export function summary(o, syp, girl = false) {
@@ -16,8 +20,11 @@ export function summary(o, syp, girl = false) {
   L.push(`*المجموع: ${usd(o.total)}*${syp ? ` (${num(syp)} ل.س)` : ''}${d.fee === null || d.fee === undefined ? ' + أجرة التوصيل' : ''}`);
   L.push(`الدفع: ${isDam(o.customer.governorate) || /دمشق/.test(o.customer.governorate) ? 'عند الاستلام' : (o.payment && o.payment.name) || 'شام كاش قبل الشحن'}`);
   L.push(`الاسم: ${o.customer.name}، ${o.customer.governorate}`);
+  // توصيل لباب البيت: العنوان يلي رح يروحلو المندوب، وإذا كتب المنطقة بس منطلب منو علامة قريبة (مو شرط)
+  const door = d.method === 'door' || /يلا/.test(d.carrier || ''), addr = String(o.customer.address || '').trim(), short = !addr || arN(addr) === arN((d.yg && d.yg.area) || '') || arN(addr).split(' ').length < 2;
+  if (door && addr && !short) L.push(`العنوان: ${addr}`);
   if (o.customer.notes) L.push(`ملاحظة: ${o.customer.notes}`);
-  return L.join('\n') + `\n\n${g(girl, 'إذا كلو تمام اكتبلي *أكّد* وبينزل طلبك، وإذا بدك تغيّر شي قلّي.', 'إذا كلو تمام اكتبيلي *أكّد* وبينزل طلبك، وإذا بدك تغيري شي قوليلي.')}`;
+  return L.join('\n') + `\n\n${g(girl, 'إذا كلو تمام اكتبلي *أكّد* وبينزل طلبك، وإذا بدك تغيّر شي قلّي.', 'إذا كلو تمام اكتبيلي *أكّد* وبينزل طلبك، وإذا بدك تغيري شي قوليلي.')}${door && short ? `\n📍 ${g(girl, 'وإذا فيك اكتبلي', 'وإذا فيكي اكتبيلي')} أقرب علامة لبيتك (شارع، مدرسة…) ليوصلك المندوب أسرع.` : ''}`;
 }
 export function placed(o, syp, girl = false) {
   const dam = /دمشق/.test(o.customer.governorate), fee = (o.delivery || {}).fee;
@@ -31,7 +38,7 @@ export function askFor(P, r, girl) {
   if (r.need === 'governorate') return P.governorate && r.govs ? `التوصيل لـ${P.governorate} مو متوفر هلق 🙏 عنا توصيل لـ: ${r.govs.join('، ')}.` : `لوين التوصيل؟ ${g(girl, 'اكتبلي', 'اكتبيلي')} المحافظة والمنطقة.`;
   if (r.need === 'address') return r.type === 'branch' && r.branches?.length ? `لأي فرع منبعتلك الطلب بـ${P.governorate}؟\n${r.branches.map(b => '• ' + b.replace(/^فرع /, '')).join('\n')}` : r.type === 'branch' ? `${g(girl, 'اكتبلي', 'اكتبيلي')} المدينة أو المنطقة بالزبط بـ${P.governorate}.` : `${g(girl, 'اكتبلي', 'اكتبيلي')} المنطقة بالزبط (متل: المزة، جرمانا، قدسيا) لنحسبلك أجرة التوصيل.`;
   if (r.need === 'name') return P.name ? `بدنا الاسم الثلاثي لو سمحت${g(girl, '', 'ي')} (الاسم واسم الأب والعيلة).` : `شو الاسم الثلاثي لنكتبو عالطلب؟ (الاسم واسم الأب والعيلة)`;
-  if (r.need === 'opt') return `شو القياس يلي بدك ياه لـ*${it.name || r.item}*؟\nالموجود: ${(r.options || []).map(optShort).join('، ')}`;
+  if (r.need === 'opt') { const L = optList(r.options); return `${optAsk(L)} يلي بدك ياه لـ*${it.name || r.item}*؟\nالموجود: ${L.join('، ')}`; }
   if (r.need === 'phone') return `${g(girl, 'اكتبلي', 'اكتبيلي')} رقم موبايلك لننزل الطلب عليه.`;
   if (r.need === 'stock') return `*${r.item}* خلص هلق 🙏 بدك شوفلك شي قريب منو؟`;
   return `أي منتج بدك تطلب${g(girl, '', 'ي')}؟ ${g(girl, 'رد على صورتو أو ابعتلي اسمو', 'ردي على صورتو أو ابعتيلي اسمو')} 🙏`;

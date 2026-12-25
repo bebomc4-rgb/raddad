@@ -132,10 +132,17 @@ export function koTypes(text) {
   for (const [words, re, label] of JOINT) if (has(t, words) && !out.some(o => ['shin', 'head'].includes(o.k))) push('joint:' + label, label, (p) => re.test(p._n) && /مشد|واقي|رباط|حزام كاحل/.test(p._n));
   if (!out.length && has(t, 'ظهر|ضهر|ظهري|ضهري') && !has(t, 'شنطه|حقيبه')) push('backbelt', 'أحزمة ظهر ورفع', or(inC('حزام ظهر'), inN(/حزام رفع/)));
   // «ابني بدو يبلّش ملاكمة، شو بيلزمو؟»: عدة البداية
-  if (!out.length && has(t, 'ملاكمه|بوكس|بوكسينغ|كيك بوكسينغ|مواي تاي') && has(t, 'بيلزم|بيلزمني|بيلزمو|بيلزمها|لازم|لازمني|يلعب|العب|بلش|ابلش|يبلش|مبتدي|بدايه|عده|معدات|غراض|ادوات')) { push('boxglove', 'قفازات ملاكمة', inC('قفازات ملاكمه')); push('wrap', 'باندج', inC('باندج')); push('tooth', 'واقيات أسنان', inC('واقيه اسنان')); }
+  if (!out.length && has(t, 'ملاكمه|بوكس|بوكسينغ|كيك بوكسينغ|مواي تاي') && has(t, 'بيلزم|بيلزمني|بيلزمو|بيلزمها|لازم|لازمني|يلعب|العب|بيلعب|بتلعب|بلش|ابلش|يبلش|مبتدي|بدايه|عده|معدات|غراض|ادوات|هديه|هدايا|بيحب|بتحب|بحب')) { push('boxglove', 'قفازات ملاكمة', inC('قفازات ملاكمه')); push('wrap', 'باندج', inC('باندج')); push('tooth', 'واقيات أسنان', inC('واقيه اسنان')); }
   if (out.some(o => o.none) && out.some(o => /^joint|shin|head|tooth/.test(o.k))) out.splice(0, out.length, ...out.filter(o => !o.none)); // «واقي ركبة للكرة الطايرة»
   if (guard && !out.length) { push('head', 'واقيات راس', inC('واقيه راس')); push('tooth', 'واقيات أسنان', inC('واقيه اسنان')); push('shin', 'واقيات قصبة', inC('واقيه قصبه')); ask = 'واقية لشو: راس، ولا أسنان، ولا قصبة'; }
   return { types: out, ask, none: out.length > 0 && out.every(o => o.none) };
+}
+// ميزانية الزبون: «بحدود 20 دولار»، «معي 3000 ليرة»
+export function budgetOf(text) {
+  const t = String(text || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/(\d),(?=\d{3})/g, '$1');
+  const u = t.match(/(\d{1,4}(?:\.\d+)?)\s*(?:\$|دولار|usd)/i) || t.match(/\$\s*(\d{1,4}(?:\.\d+)?)/); if (u && +u[1] > 1) return { n: +u[1], syp: false };
+  const s = t.match(/(\d{1,7})\s*(ألف|الف|آلاف|الاف)?\s*(?:ليرة|ليره|ل\.?\s?س)/) || t.match(/(\d{1,3})\s*(ألف|الف|آلاف|الاف)(?![\u0621-\u064A])/); if (s && +s[1] * (s[2] ? 1000 : 1) >= 300) return { n: +s[1] * (s[2] ? 1000 : 1), syp: true };
+  return null;
 }
 // الماركة واللون والقياس والعمر… (كل واحد لازم ينلاقى بالمنتج نفسو)
 export function koRefine(text) {
@@ -145,7 +152,9 @@ export function koRefine(text) {
   const oz = t.match(/(?:^|\s)(\d{1,2})\s*(?:oz|اونص|اونصه|اونز)(?=\s)/); if (oz) R.push({ w: oz[1] + 'oz', size: 1, test: (p) => new RegExp(`(^|\\s)${oz[1]}\\s*(oz|اونص|اونصه)?(\\s|$)`).test(p._o + ' ' + p._n) });
   const kg = t.match(/(?:^|\s)(\d{1,3}(?:\.\d)?)\s*(?:كيلو|كغ|kg)(?=\s)/); if (kg && !/(وزني|وزنو|وزنه|وزنها|وزن ابني)/.test(t)) R.push({ w: kg[1] + ' كيلو', size: 1, soft: 1, test: (p) => new RegExp(`(^|\\s)${kg[1].replace('.', ' ')}\\s*(كيلو|كغ|kg)`).test(p._n) });
   for (const c of ['ريال مدريد', 'الريال', 'برشلونه', 'ليفربول', 'مانشستر', 'باريس', 'ميسي', 'رونالدو', 'منتخب', 'يوفنتوس', 'ميلان']) if (has(t, c.replace(/^ال/, ''))) { R.push({ w: c, test: (p) => p._n.includes(c) }); break; }
-  if (has(t, KIDS)) R.push({ w: 'ولادي', soft: 1, test: (p) => /ولادي|(^|\s)(4|6)\s*oz/.test(p._n + ' ' + p._o) });
+  const money = budgetOf(text); if (money) R.push({ w: `بحدود ${money.n}${money.syp ? ' ل.س' : '$'}`, soft: 1, budget: 1, test: (p) => (money.syp ? Number(p.price_syp) || 1e12 : Number(p.price_usd)) <= money.n * 1.05 });
+  const age = t.match(/ (?:عمرو|عمره|عمرها|عمر) (\d{1,2}) /) || t.match(/ (\d{1,2}) (?:سنين|سنوات|سنه) /);
+  if (has(t, KIDS) || (age && +age[1] >= 3 && +age[1] <= 12)) R.push({ w: 'ولادي', soft: 1, test: (p) => /ولادي|(^|\s)(4|6)\s*oz/.test(p._n + ' ' + p._o) });
   for (const m of t.matchAll(new RegExp(`(?<=\\s)(?:ال)?(${EXTRA})(?=\\s)`, 'g'))) if (!R.some(r => r.w === m[1])) R.push({ w: m[1], soft: 1, test: (p) => p._n.includes(m[1].replace(/ه$/, '')) || p._d.includes(m[1]) });
   return R;
 }

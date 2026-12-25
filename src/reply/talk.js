@@ -1,8 +1,8 @@
 // talk.js — كيف بيحكي البوت مع زباين KO SPORT: التعليمات للذكاء، والرد الأخير يلي بيوصل للزبون.
 // (25/12/2026) كل ملفات src/reply/ بتتحمّل لحالها بلا إعادة تشغيل (src/ko-live.js): التعديل هون ما بيوقّف البوت ولا ثانية.
 // بلا قاعدة بيانات ولا شبكة: يلي بدو ياه من برّا بيجي بـ d (agent.js).
-import { arN, koTypes } from './search.js';
-import { sentences, dropSentences, claimsOrder, cleanManners, applyFacts, factBlocks, asksFacts, onlyFacts, asksBot, botText, orderIntent, wantsHuman, talksJob, complains, govOf, fixPrices, moneyIn, retText, haggles, onlyHaggle, noCut, fixedPrice, offersCut, asksDetails, promises, qtyIn, asksItsPrice } from './care.js';
+import { arN, koTypes, budgetOf } from './search.js';
+import { sentences, dropSentences, claimsOrder, cleanManners, applyFacts, factBlocks, asksFacts, onlyFacts, asksBot, botText, orderIntent, wantsHuman, talksJob, complains, govOf, fixPrices, moneyIn, retText, haggles, onlyHaggle, noCut, fixedPrice, offersCut, asksDetails, promises, qtyIn, asksItsPrice, asksTotal, gotBroken, sorryText } from './care.js';
 import { fixTypos } from './words.js';
 
 export const BRAIN = { temperature: 0.35 }; // أقل = أغلاط إملائية أقل
@@ -190,7 +190,8 @@ export async function koFinish(d, tenant, contact, r) {
   const lastIn = r._said ?? d.noQuote(r._lastIn), pool = (r._products || []).filter(p => p._ko);
   const gov = kx.gov || (r.customer_area && govOf(String(r.customer_area), { answer: true })?.gov) || '', girl = !!r._isGirl;
   // «أنا موظف ببنك وبدي كفوف»: الذكاء أوقات بيحوّل على الكلمة
-  const handoff = !!r.handoff && !(talksJob(lastIn) && !wantsHuman(lastIn) && !complains(lastIn));
+  const handoff = (!!r.handoff && !(talksJob(lastIn) && !wantsHuman(lastIn) && !complains(lastIn))) || gotBroken(lastIn);
+  if (handoff && complains(lastIn)) return { text: sorryText(lastIn, girl), ids: [], handoff: true, lastIn }; // زبون زعلان: جواب ثابت بشروط المتجر، والباقي على الفريق
   // ===== كلام لازم يكون صح =====
   text = text.split('\n').filter(l => !/🧾|ملخص (ال)?طلب|انبعت للزبون كرت|السيستم (بعت|نزل|نزّل)|^\s*(المجموع|الإجمالي|المجموع الكلي)\b/u.test(l)).join('\n'); // الملخص والمجموع من السيستم بس
   text = cleanManners(text);                             // بلا غزل، وبلا «أنا موظف، أنا مو بوت»
@@ -217,7 +218,9 @@ export async function koFinish(d, tenant, contact, r) {
       if (p && !(F && F.none) && (p === own || kx.cards.some(c => c.id === p.id) || (G1 && (G1.hit.length === 1 || G1.total === 1)) || /( |^)(ال)?(ارخص|اغلي)( |$)/.test(t)))
         ord = { items: [{ product_id: p.id, name: p.name, qty: qtyIn(lastIn) }], name: (lastIn.match(/باسم\s+([^\d،,.\n]{5,45})/) || [])[1] || '' };
     }
-    const buy = ord && ord.items.length && (pend || buyNow || wish);
+    // الذكاء حط order لمنتج انبعت كرتو قبل، والزبون حكى متل يلي قرر («طيب بدي الأرخص، أنا بحلب»)
+    const known = ord && ord.items.length && !/[؟?]/.test(lastIn) && !d.ASKS_PHOTO.test(lastIn) && !/( |^)(غير|غيرو|غيرها|غيره|تاني|تانيه|شوف|فرجيني|ورجيني|كمان)( |$)/.test(arN(lastIn)) && /( |^)(بدي|بدنا|تمام|اوك|اوكي|خلص|موافق|يلا|ماشي|حلو|عجبني|عجبتني)( |$)/.test(arN(lastIn)) && ord.items.every(i => { const p = kx.find ? kx.find(i) : null; return p && kx.cards.some(c => c.id === p.id); });
+    const buy = ord && ord.items.length && (pend || buyNow || wish || known);
     draft = await d.koOrderDraft(cid, buy ? ord : null, lastIn, { ...kx, text: lastIn, gov, girl, name: kx.name || '', phone: contact ? kx.phone : '0900000000' });
     if (draft) {
       const facts = factBlocks(lastIn, { gov, girl }).filter(b => b.k === 'ret').map(b => b.text), keep = !r.order && !asksFacts(lastIn).length ? sentences(text).filter(x => !/[؟?]/.test(x)).slice(0, 2).join(' ') : '';
@@ -234,7 +237,10 @@ export async function koFinish(d, tenant, contact, r) {
   if (rate) for (const n of nums) syp.add(Math.round(n * rate));
   const fx = fixPrices(text, { usd: [...nums], syp: [...syp], said: lastIn }); text = fx.text;
   const G = (F?.groups || []).filter(g => g.total && !g.none), asksPrice = /(قديش|اديش|كم|بكم|سعر|اسعار|أسعار|من كم|حق)/.test(lastIn), usd = (n) => (Math.round(n * 100) / 100) + '$';
-  const one = asksItsPrice(lastIn) && !koTypes(lastIn).types.length ? kx.quoted || kx.cards[0] || null : null;
+  // «قديش الكل سوا؟»: مجموع الكروت يلي انبعتت (بلا التوصيل)، بالحساب مو بالذكاء
+  const sum = asksTotal(lastIn) && kx.cards.length > 1 ? kx.cards.filter(c => c._in) : null;
+  if (sum && sum.length > 1) { const T = sum.reduce((a, c) => a + c._usd, 0), S = sum.reduce((a, c) => a + (c._syp || 0), 0); text = [...sum].reverse().map(c => `• ${c.name}: ${usd(c._usd)}`).join('\n') + `\n*المجموع: ${usd(T)}*${S ? ` (${S.toLocaleString('en-US')} ل.س)` : ''} بلا التوصيل.\n${girl ? 'إذا بدك تطلبيهن قوليلي' : 'إذا بدك تطلبهن قلّي'} لوين التوصيل 👌`; }
+  const one = !sum && asksItsPrice(lastIn) && !koTypes(lastIn).types.length ? kx.quoted || kx.cards[0] || null : null;
   // سأل عن سعر نوع كامل («قديش كفوف الجيم؟»): المدى الحقيقي دايماً، مو كرت واحد وبس
   if (!one && asksPrice && G.length === 1 && !kx.quoted && (fx.cut || !moneyIn(text).length) && (G[0].want.length && G[0].hit.length ? G[0].hit.length : G[0].total) > 1) { const g = G[0], h = g.want.length && g.hit.length; const [a, b] = h ? [g.hmin, g.hmax] : [g.min, g.max]; text = [`${g.label}: ${a === b ? `السعر ${usd(a)}` : `الأسعار من ${usd(a)} لـ ${usd(b)}`} حسب الموديل 👌`, text].filter(Boolean).join('\n'); }
   // «قديش؟» بعد كرت: سعر هالمنتج بالذات، مو سعر منتج تاني من القائمة
@@ -252,10 +258,13 @@ export async function koFinish(d, tenant, contact, r) {
   const wantsPhoto = d.ASKS_PHOTO.test(lastIn);
   // إذا منعرف شو النوع يلي بدو ياه: ولا كرت من نوع تاني (كان يبعت كفوف حارس لـ «كفوف ملاكمة»)
   if (F) { const all = new Set(F.none ? [] : F.groups.flatMap(g => g.all || []).map(p => p.id)); ids = ids.filter(id => all.has(d.koGet(id)?.sku) || kx.cards.some(c => c.id === id)); }
-  if (one && !wantsPhoto) ids = []; // كرتو انبعت قبل
+  if ((one || sum) && !wantsPhoto) ids = []; // كرتو انبعت قبل
+  // ميزانيتو: ولا كرت أغلى منها إذا في عنا ضمنها («بحدود 20 دولار» كان يبعت 25.65$)
+  const top = budgetOf(lastIn), can = top && F ? G.flatMap(g => g.all || []).filter(p => (top.syp ? Number(p.price_syp) || 1e12 : Number(p.price_usd)) <= top.n * 1.05) : [];
+  if (can.length) { const okB = new Set(can.map(p => p.id)), inB = (L) => L.filter(id => okB.has(d.koGet(id)?.sku)); ids = inB(ids); if (!ids.length && !one && !sum) ids = inB(r._koLatest || []); }
   if (kx.linked) ids = kx.linked._in ? [kx.linked.id] : []; // بعت رابط منتج: كرتو هوي
   // 3) إذا الموديل وعد بصور (👇) أو الزبون طلب صورة أو سأل عن منتج ونسي يحط أرقام: المنتجات المطابقة لآخر رسالة، أو آخر منتجات انحكى عنها
-  if (!ids.length && !handoff && (/👇/u.test(text) || wantsPhoto || (F && G.length && !kx.quoted && !asksFacts(lastIn).length)))
+  if (!ids.length && !handoff && !one && !sum && (/👇/u.test(text) || wantsPhoto || (F && G.length && !kx.quoted && !asksFacts(lastIn).length)))
     ids = ((r._koLatest || []).length ? r._koLatest : wantsPhoto ? pool.slice(0, d.KO_CARDS).map(p => p.id) : []).filter(id => d.koGet(id)?._in);
   // المقاس/الطول/اللون: إذا مو موجود فعلاً بالمنتج، ممنوع نقول إي. منحوّل لمدير المبيعات
   const spec = d.koAskedSpec(lastIn);
@@ -264,7 +273,7 @@ export async function koFinish(d, tenant, contact, r) {
     const ok = pool.filter(p => d.koMatchSpec(p, spec));
     // «دامبل 10 كيلو»: الوزن مكتوب باسم كل منتج، فمنعرف أكيد إنو مو موجود، ومنقول شو الموجود
     const kg = spec.nums.find(x => x.u === 'kg'), G1 = kg && F && F.groups.length === 1 && !F.ask ? F.groups[0] : null, W = G1 && (G1.all || []).some(p => /\d\s*(كيلو|كغ|kg)/.test(p._n)) ? G1.all.slice(0, 4) : null;
-    if (!ok.length && W) { text = `وزن ${kg.n} كيلو مو موجود هلق 🙏 الموجود من ${G1.label}: ${W.map(p => `*${p.name}* (${usd(p.price_usd)})`).join('، ')}.`; ids = pool.filter(p => p.sku === W[0].id).map(p => p.id); }
+    if (!ok.length && W) { text = `وزن ${kg.n} كيلو مو موجود هلق 🙏 الموجود عنا: ${W.map(p => `*${p.name}* (${usd(p.price_usd)})`).join('، ')}.`; ids = pool.filter(p => p.sku === W[0].id).map(p => p.id); }
     else if (!ok.length) { if (!/مدير المبيعات/.test(text) && pool.length) text = d.koManagerMsg(spec, girl); ids = []; } // نصيحة القياس من الموديل بتضل إذا فيها التحويل للمدير
     else { ids = ids.filter(id => ok.some(p => p.id === id)); if (!ids.length && !kx.quoted) ids = ok.map(p => p.id); }
   }
@@ -275,7 +284,13 @@ export async function koFinish(d, tenant, contact, r) {
   text = text.replace(/(?<![\d.])(\d+(?:[.,]\d+)?)\s*(%|٪|بالمي[هة]|بالمئ[هة]|بالمية)/g, (m, n, u) => { const v = +String(n).replace(',', '.'); return v > 0 && v < 5 && !siteDisc.has(v) ? '5' + (u.length > 1 ? ' ' : '') + u : m; });
   ids = [...new Set(ids)].filter(id => d.koGet(id)?._in);
   const fresh = (L) => { if (!cid) return L; const f = d.koSent(cid); return L.filter(id => !f.has(id)); };
-  ids = (wantsPhoto ? ids : fresh(ids)).slice(0, d.KO_CARDS); // صورة وحدة بس. إذا طلب صورة منبعتها حتى لو انبعتت قبل
+  // طلب كذا نوع برسالة وحدة («شورت وواقي أسنان وباندج»): كرت من كل نوع (3 بالكتير) مع أسعار كل نوع
+  const many = F && !F.ask && !one && !sum && !handoff && G.length > 1 && G.length <= 3 && G.length === F.groups.length && !kx.quoted && !spec;
+  if (many) {
+    const inG = (id, g) => (g.all || []).some(p => p.id === d.koGet(id)?.sku), pick = G.map(g => fresh(ids).find(id => inG(id, g)) || fresh((r._products || []).filter(p => p._group === g.k && p._in).map(p => p.id))[0]).filter(Boolean);
+    if (pick.length > 1) { const q = sentences(text).filter(x => /[؟?]$/.test(x) && !/(شو رأيك|بدك نطلب)/.test(x)).slice(-1); ids = pick; text = [`${girl ? 'تكرمي' : 'تكرم'} 🙏 هي وحدة من كل نوع 👇`, ...G.map(g => { const [a, b] = g.want.length && g.hit.length ? [g.hmin, g.hmax] : [g.min, g.max]; return `• ${g.label}: ${a === b ? usd(a) : `من ${usd(a)} لـ ${usd(b)}`}`; }), ...factBlocks(lastIn, { gov, girl, fee: kx.fee, ways: kx.ways }).map(b => b.text), ...q].join('\n'); }
+  }
+  ids = (wantsPhoto ? ids : fresh(ids)).slice(0, many && ids.length > 1 ? 3 : d.KO_CARDS); // صورة وحدة بس لكل نوع. إذا طلب صورة منبعتها حتى لو انبعتت قبل
   if (!ids.length) text = text.replace(/\s*👇/gu, '').trim();
   // صورة وحدة بس: الموديل أحياناً بيكتب «أحلى 5 خيارات» → منصلّح العدد
   if (ids.length === 1) text = text.replace(/(أحلى|أفضل|أقوى|أجمل)\s+(?:\d+|[٠-٩]+|تلات|ثلاث|أربع|خمس|ست)[^\s]*\s+(خيارات|منتجات|موديلات|قطع)(\s+ل[^\s👇]*(?:\s+ال[^\s👇]*)?)?/u, '$1 خيار');

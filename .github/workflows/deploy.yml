@@ -14,13 +14,14 @@ jobs:
           TK: ${{ github.token }}
         run: |
           V="${GITHUB_SHA::7}"
-          for u in https://k-fast-ai.pages.dev https://k-fast-ai.sfa7al3asme.workers.dev; do
-            curl -fsS -m 20 -H "x-gh-token: $TK" "$u/api/deploy-hook?t=$(date +%s)" && break || true
-          done
+          # السيرفر ممكن يكون عم يعيد التشغيل بهاللحظة: منضل ندق لحد ما يستلم (الريبو الخاص ما بيتحدّث إلا من هون)
+          hook() { for u in https://k-fast-ai.pages.dev https://k-fast-ai.sfa7al3asme.workers.dev; do curl -fsS -m 20 -H "x-gh-token: $TK" "$u/api/deploy-hook?t=$(date +%s)" && return 0; done; return 1; }
+          OK=0; hook && OK=1
           for i in $(seq 1 30); do
             sleep 6
+            [ "$OK" = 1 ] || { hook && OK=1; }
             got=$(curl -fsS -m 10 "https://k-fast-ai.pages.dev/api/whoami?t=$(date +%s)" || true)
             echo "$got"
-            if [ "$(git -C . log -1 --format=%s 2>/dev/null)" = x ] || echo "$got" | grep -q "\"version\":\"$V\"" || { [ "$i" -ge 2 ] && echo "$MSG" | head -1 | grep -qE '^diag|\(no restart\)'; }; then echo "✓ the server runs $V"; sleep 40; curl -fsS -m 10 "https://k-fast-ai.pages.dev/api/whoami?t=$(date +%s)" || true; echo; echo "DIAG-BEGIN"; curl -fsS -m 30 "https://k-fast-ai.pages.dev/api/diag?t=$(date +%s)" || true; echo; echo "DIAG-END"; exit 0; fi
+            if [ "$(git -C . log -1 --format=%s 2>/dev/null)" = x ] || echo "$got" | grep -q "\"version\":\"$V\"" || { [ "$i" -ge 2 ] && [ "$OK" = 1 ] && echo "$MSG" | head -1 | grep -qE '^diag|\(no restart\)'; }; then echo "✓ the server runs $V"; sleep 40; curl -fsS -m 10 "https://k-fast-ai.pages.dev/api/whoami?t=$(date +%s)" || true; echo; echo "DIAG-BEGIN"; curl -fsS -m 30 "https://k-fast-ai.pages.dev/api/diag?t=$(date +%s)" || true; echo; echo "DIAG-END"; exit 0; fi
           done
           echo "✗ the server did not take $V within 3 minutes"; exit 1

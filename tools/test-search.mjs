@@ -1,5 +1,5 @@
 // فحص بحث المنتجات (src/ko-search.js) على أسماء من الموقع: node tools/test-search.mjs
-import { arN, koFind, koFindNote, koTypes } from '../src/reply/search.js';
+import { budgetOf, arN, koFind, koFindNote, koTypes } from '../src/reply/search.js';
 const C = {
   'قفازات ملاكمة': '+قفاز ملاكمة إيليت 2027 أبيض وأسود - VENUM=45|+قفاز ملاكمة باكستاني - جلد لامع=22|+قفاز ملاكمة إيليت برو أحمر - VENUM=38|+قفاز ملاكمة شبح الحلبة أبيض - HOTZO=35|+قفاز جلد طبيعي لامع - Reebok=60|+قفاز ملاكمة أصفر - BUKA=12|+قفاز ملاكمة ألفا - جلد طبيعي=55|+قفاز ملاكمة جلد طبيعي زهري - TAIPAN=50|+قفاز ملاكمة ولادي 6oz - HOTZO=10|+قفاز ملاكمة ولادي 6oz أسود وذهبي - VENUM=8|+قفاز ملاكمة أسود فسفوري - VENUM=30|+قفاز ملاكمة إيليت أسود - VENUM=40|-قفاز ملاكمة قياس 14=20|+قفاز ملاكمة أحمر وأسود - VENUM=28|+قفاز فايرتكس - PINK=33',
   'كفوف جيم': '-كف جيم جلد طبيعي - GNG=8|+كف جيم - 507=6|+كف جيم - عضم=6|+كف جيم شامواه - VENUM=8|+كف جيم مانع للانزلاق - MARATON=7|-كفوف جيم زهري وأسود=5|-كفوف جيم - ADIDAS=5',
@@ -36,5 +36,8 @@ for (const [q, cats, first, ask, none] of T) {
   if (!ok) { bad++; console.log('✗', q, '→', F && F.groups.map(g => `${g.k}:${g.hit.length}/${g.total}`).join(' '), '| أول:', all[0] && all[0].name, '| ask:', F && F.ask, '| أقسام:', got.join(',')); }
 }
 for (const q of ['مرحبا كيفكن', 'وين محلكن', 'شكرا يسلمو', 'قديش التوصيل لحمص', 'بدي حدا مسؤول', 'انا موظف ببنك', 'كم سعرو', 'في منو قياس لارج؟', 'بدك هويه؟', 'اي تمام', 'كيف الدفع']) { const F = koTypes(q); if (F.types.length) { bad++; console.log('✗ مو منتج:', q, '→', F.types.map(t => t.k).join(',')); } }
+// ميزانية وعمر وهدية (25/12: «بحدود 20 دولار» كان يبعت 25.65$)
+const X = (n, c) => { if (!c) { bad++; console.log('✗', n); } };
+{ const F = koFind(LIST, 'كفوف ملاكمة بحدود 20 دولار', () => 0); X('ميزانية', F.groups[0].hit.length && F.groups[0].hit.every(p => p.price_usd <= 21)); const K = koFind(LIST, 'بدي هدية لأخي عمرو 10 سنين بيحب الملاكمة', () => 0); X('هدية ملاكمة', K && K.groups[0].k === 'boxglove' && K.groups[0].want.includes('ولادي')); const A = koFind(LIST, 'كفوف ملاكمة لأخي 25 سنة', () => 0); X('مو ولد', !A.groups[0].want.includes('ولادي')); X('ميزانية بالليرة', budgetOf('معي 3000 ليرة')?.syp && budgetOf('بـ 20 ألف')?.n === 20000 && budgetOf('تحت 30$')?.n === 30 && !budgetOf('قياس 12') && !budgetOf('بدي 3 قطع')); }
 const N = koFindNote(koFind(LIST, 'سعر كفوف الملاكمة')); if (!/من 8\$ لـ 60\$/.test(N)) { bad++; console.log('✗ المدى', N); }
 console.log(bad ? `✗ ${bad} غلط من ${T.length + 12}` : `✅ ${T.length + 12} مرقو`); if (process.argv[1]?.endsWith('test-search.mjs')) process.exit(bad ? 1 : 0);
