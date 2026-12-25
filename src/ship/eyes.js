@@ -1,19 +1,19 @@
-// عين الذكاء لوصولات الشحن (ko-ship.js): صورة + سؤال ← JSON. نفس مفاتيح ردود البوت المجانية وبنفس ترتيبها (resolveAI)، وبعدها Cloudflare بحد يومي.
+// عين الذكاء لوصولات الشحن (ko-ship.js): صورة + سؤال ← JSON. نفس مفاتيح ردود البوت المجانية وبنفس ترتيبها (resolveAI)، ومعها gemma على Cloudflare بحد يومي.
 // متل read.js: بيتحدّث بلا إعادة تشغيل. راحة المفاتيح هون لحالها، فما بتأثر على ردود الزباين.
 // gemMark (بيوقّف المفتاح عن الردود كمان وبيبعت تنبيه) بس لموديل الردود نفسو: رفض موديل تاني ما بيعني إنو المفتاح خربان.
 import { resolveAI, gemBlocked, gemMark, gemWhy, parseJSON } from '../ai.js';
 import { cfRun, cloudflareSlots } from '../media.js';
 
-const CF_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct', CF_DAY = 60, today = () => new Date().toISOString().slice(0, 10), nap = (ms) => new Promise((r) => setTimeout(r, ms));
+const CF_MODEL = '@cf/google/gemma-4-26b-a4b-it', CF_DAY = 60, today = () => new Date().toISOString().slice(0, 10), nap = (ms) => new Promise((r) => setTimeout(r, ms));
 // بيضل مع النسخة الجديدة. ko-ship.js بيعرض used (كم قراءة) وsec (كم ثانية) وwhy (آخر سبب رفض لكل موديل) على /api/whoami
-const G = (globalThis.__koShipEyes ||= { cool: new Map(), cf: ['', 0], used: {} }); G.form2 ||= {}; G.sec ||= {}; G.why ||= {};
+const G = (globalThis.__koShipEyes ||= { cool: new Map(), cf: ['', 0], used: {} }); G.form2 ||= {}; G.sec ||= {}; G.why ||= {}; G.hedge ??= 12_000; // قديش منستنى غوغل قبل ما نسأل Cloudflare كمان
 // HIGH = الكتابة الصغيرة بتنقرا. «التفكير» بالأقل. thinkingLevel لموديلات 3 وفوق، وthinkingBudget لـ 2.5.
 // إذا الموديل ما قبل خيار (400) مننزل للشكل يلي بعدو، ومنتذكرو
 const JS = { responseMimeType: 'application/json' }, HI = { ...JS, mediaResolution: 'MEDIA_RESOLUTION_HIGH' }, FORMS = [{ ...HI, thinkingConfig: { thinkingLevel: 'low' } }, { ...HI, thinkingConfig: { thinkingBudget: 0 } }, HI, JS, {}];
 // عيل بنفس المفاتيح المجانية: lite (ثانيتين، ودقيق)، flash وgemma (20 لـ 45 ثانية بالمجاني). كل موديل إلو حصتو، فإذا خلص واحد منروح عاللي بعدو. واحد مو موجود (404) أو حصتو صفر بيرتاح 6 ساعات.
-// Cloudflare (llama) بيغلط كتير بالأرقام العربي (25/12: 3 من 9)، فما منستعملو إلا بآخر محاولة (weak)
+// (llama على Cloudflare انشال 25/12: غلط بـ 3 من 9 أرقام)
 const FAM = { lite: ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite'], flash: ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-3.6-flash'], gemma: ['gemma-4-26b-a4b-it', 'gemma-4-31b-it'] };
-const fam = (m) => (m.startsWith('@cf') ? 'cf' : m.startsWith('gemma') ? 'gemma' : /lite/.test(m) ? 'lite' : 'flash');
+const fam = (m) => (/gemma/.test(m) ? 'gemma' : /lite/.test(m) ? 'lite' : 'flash');
 
 // موديلات عيلة وحدة ورا بعض، وكل موديل على كذا مفتاح ← { j, via }. off = عيلة تانية سبقت
 async function tryAll(models, { B, own, data, prompt, until, off }) {
@@ -50,28 +50,33 @@ async function tryAll(models, { B, own, data, prompt, until, off }) {
   throw new Error(last);
 }
 
+// نفس gemma بس على سيرفرات Cloudflare: ما بتعلّق لما غوغل يكون مضغوط. رخيصة كتير، وإلها حد يومي مشان نضل ضمن المجاني
+async function cfGemma(tenant, { data, prompt, off }) {
+  await nap(G.hedge); let last = 'no-key';
+  for (const p of cloudflareSlots(tenant)) {
+    if (off.aborted) throw new Error('off'); if (G.cf[0] !== today()) G.cf = [today(), 0]; if (G.cf[1] >= CF_DAY) throw new Error('cf cap');
+    G.cf[1]++; const t0 = Date.now(), fail = (w) => { last = 'cf ' + w; G.why.cf = `${w} ${Math.round((Date.now() - t0) / 100) / 10}s`; };
+    try {
+      const r = await Promise.race([nap(60_000).then(() => { throw new Error('timeout'); }), cfRun(p, CF_MODEL, { messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + data } }, { type: 'text', text: prompt }] }], max_tokens: 1500, temperature: 0, chat_template_kwargs: { enable_thinking: false } })]);
+      const t = r?.choices?.[0]?.message?.content ?? r?.response, j = t && typeof t === 'object' ? t : parseJSON(String(t || ''));
+      if (j && typeof j === 'object') { G.used.cf = (G.used.cf || 0) + 1; G.sec.cf = Math.round((Date.now() - t0) / 100) / 10; return { j: Array.isArray(j) ? j[0] || {} : j, via: CF_MODEL }; }
+      fail('bad-json ' + String(r?.choices?.[0]?.finish_reason || ''));
+    } catch (e) { fail(String(e.message).slice(0, 60)); if (/timeout|abort/i.test(e.message)) break; }
+  }
+  throw new Error(last);
+}
+
 // lane 0 = القراءة الأولى، 1 = التانية، 2 = التالتة. not = الموديلات يلي قرت قبل: لازم تكون من عيلة غيرهن (مشان ما يغلطو نفس الغلطة)
-export async function look(tenant, prompt, jpg, lane = 0, { not = [], weak = false } = {}) {
+export async function look(tenant, prompt, jpg, lane = 0, { not = [] } = {}) {
   const no = [].concat(not).filter(Boolean).map(fam), last = [];
   const B = resolveAI(tenant).filter((p) => p.kind === 'gemini' && p.key && !/مدفوع|paid|\$/i.test(p.name || '') && !gemBlocked(p.slot)), own = B[0]?.model || FAM.lite[0];
   const o = { B, own, data: jpg.toString('base64'), prompt, until: Date.now() + 110_000 };
   // lite لحالها أول شي (سريعة)، وبعدها flash وgemma سوا ومناخد أول جواب
   for (const step of [['lite'], ['flash', 'gemma']]) {
     const F = step.filter((f) => !no.includes(f)); if (!F.length) continue;
-    const ac = new AbortController();
-    try { return await Promise.any(F.map((f) => tryAll([...new Set([...(fam(own) === f ? [own] : []), ...FAM[f]])], { ...o, off: ac.signal }))); }
+    const ac = new AbortController(), run = { ...o, off: ac.signal };
+    try { return await Promise.any([...F.map((f) => tryAll([...new Set([...(fam(own) === f ? [own] : []), ...FAM[f]])], run)), ...(F.includes('gemma') ? [cfGemma(tenant, run)] : [])]); }
     catch (e) { last.push(...(e.errors || [e]).map((x) => x.message)); } finally { ac.abort(); }
-  }
-  if (G.cf[0] !== today()) G.cf = [today(), 0];
-  if (weak && !no.includes('cf') && G.cf[1] < CF_DAY) for (const p of cloudflareSlots(tenant)) {
-    const t0 = Date.now();
-    try {
-      G.cf[1]++;
-      const r = await Promise.race([nap(40_000).then(() => { throw new Error('timeout'); }), cfRun(p, CF_MODEL, { messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + o.data } }] }], max_tokens: 900, temperature: 0 })]);
-      const j = typeof r.response === 'object' && r.response ? r.response : parseJSON(String(r.response || ''));
-      if (j) { G.used.cf = (G.used.cf || 0) + 1; G.sec.cf = Math.round((Date.now() - t0) / 100) / 10; return { j, via: CF_MODEL }; }
-      G.why.cf = 'bad-json'; last.push('cf bad-json');
-    } catch (e) { G.why.cf = String(e.message).slice(0, 60); last.push('cf ' + G.why.cf); if (/timeout|abort/i.test(e.message)) break; }
   }
   throw new Error('no eyes: ' + last.join(' / '));
 }

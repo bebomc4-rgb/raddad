@@ -4,7 +4,7 @@
 //
 // القاعدة: الرقم الغلط = وصل زبون بيوصل لغريب. فما منبعت لحالنا إلا إذا موديلين مختلفين قرو نفس رقم المرسل إليه حرف بحرف،
 // أو قراءة وحدة وطلع رقم زبون معروف عنا. غير هيك منسأل صاحب المتجر.
-export const VERSION = 'a4';
+export const VERSION = 'a5';
 
 const lat = (s) => String(s ?? '').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
 // رقم موبايل سوري واحد ← 9639xxxxxxxx، أو '' (رقم ناقص، أرضي، أو فيه «?»)
@@ -79,14 +79,14 @@ export function decide({ a, b, same = false }, { store = new Set(), known = () =
 // قراءة كاملة. look(سؤال، حارة، {not}) ← { j: JSON, via: 'الموديل' }. الحارة 1 = موديل تاني غير الأول، و2 = تالت غيرهن.
 // last = آخر محاولة: منكتفي بيلي معنا. التالت بس إذا واحد شاف رقم والتاني ما شاف شي (إذا اختلفو برقم: منسأل صاحب المتجر، ما منصوّت)
 export async function read(look, ctx, last = false) {
-  const weak = !!last, a = await look(ASK_FULL, 0, { weak }); // weak = اسمح للموديل الضعيف (Cloudflare) بآخر محاولة بس
+  const a = await look(ASK_FULL, 0, {});
   if (a.j?.slip === false) return { ...decide({ a, b: null }, ctx), via: [a.via] };
-  let b = null; try { b = await look(ASK_PHONES, 1, { not: a.via, weak }); } catch (e) { if (!last && decide({ a, b: null }, ctx).kind !== 'send') throw e; } // القراءة التانية واقفة: منرجع نجرّب بعد شوي بدل ما نسأل فوراً
+  let b = null; try { b = await look(ASK_PHONES, 1, { not: a.via }); } catch (e) { if (!last && decide({ a, b: null }, ctx).kind !== 'send') throw e; } // القراءة التانية واقفة: منرجع نجرّب بعد شوي بدل ما نسأل فوراً
   const via = [a.via, b?.via || ''], r = decide({ a, b, same: !!b && b.via === a.via }, ctx);
   // «ما شاف شي» يعني ولا حدا قال عن هالرقم إنو للمرسل أو للشركة أو مو معروف لمين
   const clash = (p) => arr(b.j?.phones).some((x) => phone(x?.n) === p && x?.whose !== 'receiver') || [...arr(a.j?.from?.phones), ...arr(a.j?.other)].flatMap(phones).includes(p);
   if (b && r.why === 'unsure' && !r.seen.some(clash)) {
-    const c = await look(ASK_PHONES, 2, { not: via, weak }).catch(() => null), r3 = c && decide({ a: { j: { ...a.j, to: { ...(a.j?.to || {}), phones: r.seen.map(local) } } }, b: c }, ctx);
+    const c = await look(ASK_PHONES, 2, { not: via }).catch(() => null), r3 = c && decide({ a: { j: { ...a.j, to: { ...(a.j?.to || {}), phones: r.seen.map(local) } } }, b: c }, ctx);
     if (r3?.kind === 'send') return { ...r, ...r3, name: r.name, via: [...via, c.via] };
     if (r3?.why === 'differ') return { ...r, why: 'differ', seen: r3.seen, via: [...via, c.via] };
   }
