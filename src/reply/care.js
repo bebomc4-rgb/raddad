@@ -19,6 +19,7 @@ export function wantsHuman(text, keywords = '') {
   const kws = String(keywords || '').split(/[,،\n]/).map(arN).filter(k => k && k.length > 2);
   for (let c of clauses(raw)) {
     if (NOPE.test(c)) continue;
+    if (/(^| )(انت|انتي|انتو|حضرتك|هاد|هيدا|معي|عم احكي مع|بحكي مع|احكي مع)( \S+){0,3} (ولا|والا|او|لو) (مع |انك )?(حدا|شخص|واحد|انسان|انسانه|بني ادم|بشر|موظف|موظفه|عن جد|عنجد)( \S+){0,2}$/.test(c) && !new RegExp(`^(ال)?${WANT}`).test(c)) continue; // «إنت بوت ولا حدا حقيقي؟» = سؤال
     if (new RegExp(`(انت|انتي|حضرتك|معي|احكي مع|بحكي مع|عم احكي)( \\S+){0,2} ${WHO}( ولا | والا | او |$)`).test(c) && !new RegExp(`^(ال)?${WANT}`).test(c)) continue; // «انت موظف ولا بوت؟» = سؤال، مو طلب
     c = c.replace(SELF, ' ').replace(/\s+/g, ' ').trim(); if (!c) continue;
     const words = c.split(' ').length, w = ` ${c} `;
